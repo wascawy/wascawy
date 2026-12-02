@@ -1,0 +1,121 @@
+//! Prints a summary of an `.art` file.
+//!
+//!   cargo run -p art-format --example art-dump -- drawing.art [--actions] [--points] [--raw out.bin]
+//!
+//! `--actions` lists every action; `--points` prints every stroke point;
+//! `--raw` writes the decompressed document.
+
+use std::collections::BTreeMap;
+
+use art_format::{ActionKind, parse};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+        eprintln!("usage: art-dump <file.art> [--actions] [--raw out.bin]");
+        std::process::exit(2);
+    };
+    let bytes = std::fs::read(path)?;
+
+    if let Some(i) = args.iter().position(|a| a == "--raw") {
+        let out = args.get(i + 1).ok_or("--raw needs an output path")?;
+        let at = compressed_block_offset(&bytes).ok_or("can't locate compressed block")?;
+        std::fs::write(out, art_format::decompress(&bytes[at..])?)?;
+        eprintln!("wrote decompressed document to {out}");
+    }
+
+    let art = parse(&bytes)?;
+    let d = &art.document;
+    println!("file: {path} ({} bytes)", bytes.len());
+    println!("container: {:?} version {:#x}, {} pins", art.magic, art.container_version, art.pins.len());
+    for pin in &art.pins {
+        println!("  pin {:?}", pin.name);
+    }
+    println!("document version {}, background {:?} alpha {}", d.version, d.background_color, d.background_alpha);
+    println!("pen: kind {} color {:?} {:?} eraser {}", d.pen.kind, d.pen.color, d.pen.settings, d.pen.is_eraser);
+    println!("view zoom {}", d.view_zoom);
+    println!("layers ({}), order {:?}:", d.layers.len(), d.layer_order);
+    for (i, l) in d.layers.iter().enumerate() {
+        println!("  #{i} {:?} visible {} opacity {} zoom {}", l.name, l.visible, l.opacity, l.zoom);
+    }
+    println!("images: {}", d.images.len());
+    for (i, img) in d.images.iter().enumerate() {
+        println!("  #{i} kind {} {} bytes, starts {:02x?}", img.kind, img.data.len(), &img.data[..img.data.len().min(4)]);
+    }
+
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut points = 0;
+    for a in &d.actions {
+        if let ActionKind::Stroke(s) = &a.kind {
+            points += s.len();
+        }
+        *counts.entry(kind_name(&a.kind)).or_default() += 1;
+    }
+    println!("actions: {} ({points} stroke points)", d.actions.len());
+    for (name, n) in counts {
+        println!("  {name}: {n}");
+    }
+    if args.iter().any(|a| a == "--points") {
+        // One line per point: action index, x, y, pressure.
+        for (i, a) in d.actions.iter().enumerate() {
+            if let ActionKind::Stroke(s) = &a.kind {
+                for (x, y, p) in s.points() {
+                    println!("point {i} {x} {y} {p}");
+                }
+            }
+        }
+    }
+    if args.iter().any(|a| a == "--actions") {
+        for (i, a) in d.actions.iter().enumerate() {
+            match &a.kind {
+                ActionKind::Stroke(s) => println!("{i}: layer {} stroke, {} points, start {:?}", a.layer, s.len(), s.start),
+                other => println!("{i}: layer {} {other:?}", a.layer),
+            }
+        }
+    }
+    if !d.trailing.is_empty() {
+        println!("trailing bytes: {:02x?}", d.trailing);
+    }
+    Ok(())
+}
+
+fn kind_name(kind: &ActionKind) -> &'static str {
+    match kind {
+        ActionKind::Stroke(_) => "stroke",
+        ActionKind::Line(_) => "line",
+        ActionKind::Polyline { .. } => "polyline",
+        ActionKind::Rect { .. } => "rect",
+        ActionKind::Ellipse { .. } => "ellipse",
+        ActionKind::DrawImage { .. } => "draw_image",
+        ActionKind::Unknown08(_) => "unknown_08",
+        ActionKind::MergeLayer { .. } => "merge_layer",
+        ActionKind::LayerTransform { .. } => "layer_transform",
+        ActionKind::Cut { .. } => "cut",
+        ActionKind::Paste { .. } => "paste",
+        ActionKind::PenTransform { .. } => "pen_transform",
+        ActionKind::PenSettings { .. } => "pen_settings",
+        ActionKind::PenColor(_) => "pen_color",
+        ActionKind::PenEraser(_) => "pen_eraser",
+    }
+}
+
+/// Re-walks the header to find where the compressed block starts.
+fn compressed_block_offset(bytes: &[u8]) -> Option<usize> {
+    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let version = u32_at(4)?;
+    let mut at = 8 + match version {
+        v if v & 0xff == 0 => 0x08,
+        0x81 => 0x1c,
+        0x82 => 0x21,
+        _ => return None,
+    };
+    if version == 0x82 {
+        let pins = u32_at(at)?;
+        at += 4;
+        for _ in 0..pins {
+            at += 64;
+            at += 4 + u32_at(at)? as usize;
+        }
+    }
+    Some(at + 4)
+}

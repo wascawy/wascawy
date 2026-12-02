@@ -1,0 +1,126 @@
+# Mischief `.art` file format
+
+Status: **reading works for the known layout**; tested against one small
+sample only. Source: m1el's `artparser.py`
+(<https://github.com/m1el/mischief-re>, MIT), checked and extended here.
+Implementation: `crates/art-format`.
+
+All integers and floats are little-endian unless stated otherwise.
+
+## Container
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic: `c5 b3 8b e9` or `c5 b3 8b e7` (difference unknown) |
+| 4 | 4 | Container version: `0x81`, `0x82`, or any value with low byte `0` |
+| 8 | n | Unknown header bytes: 8 (`..00`), `0x1c` (`0x81`), `0x21` (`0x82`) |
+| | | Version `0x82` only: pins (below) |
+| | 4 | Compressed block length |
+| | len | Compressed block |
+
+Version `0x81` header bytes in the empty sample, as `u32`s:
+`0x00020020, 0, 0x00010003, 0, 1.0f, 0, 2`. Possibly thumbnail or window
+info; unknown.
+
+**Pins** (`0x82`): `u32` count, then each pin: 4x4 `f32` matrix, `u32`
+name length, name bytes (NUL-padded UTF-8).
+
+## Compressed block
+
+`u32` decompressed length, then a **raw LZMA1 stream** with the default
+properties lc=3, lp=0, pb=2. No properties header or dictionary size is
+stored; any dictionary at least as large as the data decodes it.
+
+Evidence: the binary contains the LZMA SDK (`LzmaCompress`, `LzmaEncode`,
+`LzmaDecode`, `LzmaUncompress`), and Python's `lzma` module decodes the
+sample when given a synthetic `.lzma` header (`5d`, dictionary size,
+`u64` length). m1el's decoder is a by-hand reconstruction of LZMA.
+
+**Writing:** any LZMA1 encoder with those properties, keeping only the raw
+stream after its 13-byte header. Not yet tested against Mischief itself:
+the next check is saving a file this way and opening it in Mischief.
+
+## Document (decompressed)
+
+| Offset | Type | Field |
+|---|---|---|
+| 0x00 | u32 | Document version (2 in sample) |
+| 0x04 | u32 | Active layer |
+| 0x08 | u32 | Unknown |
+| 0x0c | rgb (3 bytes) | Background color |
+| 0x0f | f32 | Background alpha |
+| 0x13 | 4 × u32 | Unknown (1, 1, 0, 0 in sample) |
+| 0x23 | pen | Current pen (below) |
+| 0x42 | u32 | Unknown (4 in sample) |
+| 0x46 | u32/f32 | Unknown (1.0 in sample) |
+| 0x4a | 16 × f32 | View matrix |
+| 0x8a | f32 | View zoom |
+| | u32 + n × u32 | Layer display order |
+| | u32 + n × layer | Layers |
+| | u32 + n × image | Images |
+| | u32 + n × action | Action log |
+| | rest | Trailing bytes (one `u32` 0 in sample) |
+
+**Pen:** `u32` brush type, rgb color, `f32` noise, size, size_min,
+opacity, opacity_min, `u32` is_eraser. Brush types: 0 marker, 1 pencil,
+2 marker with 45° cells. `size_min` and `opacity_min` are pressure
+sensitivity amounts: the min-to-max ratio is `1 − value` (see re-notes).
+
+**Layer:** `u32` visible, `f32` opacity, 256-byte NUL-padded name,
+`u32` unknown (called `action_count` by the reference, but 392 in a file
+with one action), 4x4 matrix, `f32` zoom.
+
+**Image:** `u32` type, `u32` length, data. Type codes unmapped.
+
+## Actions
+
+Each action: `u32` layer, `u32` code, then a code-specific payload. Sizes
+are not stored, so an unknown code stops parsing.
+
+| Code | Name | Payload |
+|---|---|---|
+| 0x01 | Stroke | `u32` point count, first point (3 × f32: x, y, pressure), then count−1 five-byte steps |
+| 0x02 | Line | 2 points (3 × f32 each) |
+| 0x03 | Polyline | `u32` count, points (3 × f32) |
+| 0x04 | Polyline (variant) | same as 0x03; difference unknown |
+| 0x05 | Rectangle | center x, center y, w, h, angle (f32) |
+| 0x06 | Ellipse | center x, center y, width, height, angle (f32); drawn with radii width/2, height/2 (see re-notes) |
+| 0x07 | Draw image | dst center (2 × f32), dst size (2 × f32), `u32` unknown, src size (2 × u32), `u32` image id |
+| 0x08 | Unknown | `u32` (0 in empty document) |
+| 0x0c | Merge layer | `u32` from layer, f32 src opacity, f32 dst opacity, matrix, zoom |
+| 0x0d | Layer transform | matrix, zoom |
+| 0x0e | Cut | rect (4 × f32) |
+| 0x0f | Paste | `u32` from layer, rect, matrix, zoom, matrix, zoom |
+| 0x33 | Pen transform | matrix, zoom: the frame the following strokes are recorded in |
+| 0x34 | Pen settings | `u32` brush type, noise, size, size_min, opacity, opacity_min |
+| 0x35 | Pen color | rgb |
+| 0x36 | Eraser | `u32` bool |
+
+**Stroke step** (5 bytes): `u32` bits then one `u8`.
+
+| Bits | Meaning |
+|---|---|
+| 0–13 | \|dx\| in 1/32 units |
+| 14 | dx negative |
+| 15–28 | \|dy\| in 1/32 units |
+| 29 | dy negative |
+| 30–31 + `u8` << 2 | 10-bit pressure (0–1023) |
+
+Note: m1el's Rust port reads the dy sign from bit 20, which is inside the
+dy magnitude. The Python version's bit 29 matches the layout.
+
+In all sample strokes the first point's pressure is exactly 20/255
+(0.0784), so it is probably a fixed value rather than a measurement.
+
+A stroke with point count 0 is rejected: the two references disagree on
+whether a first point follows, and no sample shows it.
+
+## Open questions
+
+- Header bytes (all three variants) and the two magic numbers
+- Document fields `0x08`, `0x13`–`0x1f`, `0x42`, `0x46`
+- Layer `unknown_count`
+- Brush type values, and how noise, size_min and opacity_min apply
+- Action `0x08`; `0x03` vs `0x04`; ellipse fields; image types
+- Whether stroke positions accumulate in `f32` or `f64` in Mischief
+- The compressor, for writing files

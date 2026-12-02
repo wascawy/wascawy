@@ -1,0 +1,29 @@
+# sh-nah-no-gains
+
+A remake of the Mischief drawing app (infinite canvas, pressure-sensitive
+strokes) that runs natively on Apple Silicon and Linux, with Windows, iOS
+and Android later. Working name.
+
+## Plan
+
+| Layer | Tech |
+|---|---|
+| Engine | Rust, no Qt: document model, `.art` files, action replay, strokes, brushes |
+| Canvas | Small C++ `QQuickRhiItem`: GPU drawing and tablet input, connected via `cxx` |
+| App model | CXX-Qt (may move to Qt Bridge for Rust after its 1.0) |
+| UI | QML (Qt 6.12) |
+
+## Layout
+
+- `crates/art-format`: reader for Mischief `.art` files
+  (`cargo run -p art-format --example art-dump -- file.art`)
+- `docs/art-format.md`: what is known about the file format
+- `docs/re-notes.md`: reverse-engineering notes on the original app
+
+## Credits
+
+The `.art` decompressor and layout come from m1el's
+[mischief-re](https://github.com/m1el/mischief-re) (MIT); see
+`crates/art-format/NOTICE.md`. Mischief is a product of Made With
+Mischief, Inc.; this project is not affiliated with it and uses none of its
+code or assets.

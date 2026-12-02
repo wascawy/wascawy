@@ -1,0 +1,7 @@
+[workspace]
+resolver = "3"
+members = ["crates/art-format", "crates/pen-core"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"

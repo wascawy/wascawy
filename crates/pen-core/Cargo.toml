@@ -1,0 +1,11 @@
+[package]
+name = "pen-core"
+version = "0.1.0"
+description = "Pen samples to stamp geometry (pen-input test app)"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]

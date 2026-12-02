@@ -1,0 +1,221 @@
+# Mischief reverse-engineering notes
+
+Target: Mischief 2.1.5 (`com.madewithmischief.mischief`), x86_64 Mach-O,
+SHA-256 `5c45fab269fd7da6dbe0e0b2434813b5a39521d90f35431a7483e532cef199c6`.
+Tools: `nm`/`c++filt` for symbols; Ghidra 12.2 via REA for decompiling.
+
+These notes describe **behavior in our own words** so it can be
+reimplemented. Don't paste decompiled code or Mischief's shader source into
+this repo.
+
+Labels: **observed** = read directly from code or strings;
+**inferred** = our interpretation; **unknown** = not yet checked.
+
+## Binary overview
+
+- 7,691 functions (Ghidra), ~5,400 after removing bundled libraries. Symbols
+  are not stripped, so names are meaningful.
+- Bundled libraries: LZMA SDK, libcurl, OpenSSL, libjpeg, lodepng, FreeType.
+- Qt 4.8 (QtCore, QtGui, QtNetwork) for the UI; Cocoa/ObjC for the app shell,
+  window and gestures; legacy OpenGL with GLSL 1.20 for drawing.
+
+### Subsystems by symbol prefix
+
+| Area | Symbols | Notes |
+|---|---|---|
+| Drawing engine (C) | `gfx*` (141), `Render*`, `Make*CellVertices`, `*Vexel*`, `CurveFitPointList` | Canvas, layers, ops, VBOs, undo/redo, PNG/JPEG I/O, transforms. Source file named `gfxSketchRender.c` in shader comments |
+| File format | `ReadCanvasFromByteStream`, `ReadOpFromByteStream`, `WriteLayerOpToByteStream`, `PackPointIntoByteStream`, `gfxCompress/DecompressByteStream` | |
+| App commands (C) | `app*` (195), `appProcess*` | One function per user command: undo, layers, pins, tools, pen settings, export |
+| UI (C++, Qt) | `GUI*` classes (~60), `GUIManager`, panels and controllers | Brush/color/layer/navigation/paper panels |
+| Presets | `BrushPresets`, `BrushPresetsIO`, `ColorPresets`, `ColorPresetsIO` | |
+| Pins | `PinSystem`, `Pin`, `pin*`, `GUIPin*` | Saved named views |
+| Input | `WacomTouchDevice`, `MultiTouchMgr`, `GestureInterpreter`, `TwoFingerFreeXformGes`, `appGestureRecognizer` (ObjC) | |
+| Paper | `GetPaperTexture`, `RenderCanvasPaper`, `GUIPaper*` | Textures in `Resources/Paper` |
+| Licensing/web | `Licensing`, `lic*`, `WebAPIInterface`, `Community`, `Analytics`, `SoftwareUpdate` | Not needed |
+| Editions | `AppVersionFree`, `AppVersionPaid`, `AppVersionSprout` | |
+
+## File compression (observed)
+
+`.art` bodies are **standard LZMA1** (lc=3, lp=0, pb=2) via the LZMA SDK
+(`LzmaCompress`/`LzmaUncompress`, used by `gfxCompressByteStream` at
+`0x1000b7d80` and `gfxDecompressByteStream` at `0x1000b7ff0`). Python's
+`lzma` decodes the sample with a synthetic header. See `art-format.md`.
+
+## Brush size curve (observed)
+
+`BrushSizeCurve` (`0x100068b40`) maps the size slider `x` in 0..1 to a width:
+
+| x | width |
+|---|---|
+| < 1e-8 | 0 |
+| [1e-8, 0.05) | 1 |
+| (0.05, 0.08) | 2 |
+| otherwise | 2^(6x + 1), so 2..128 |
+
+`InverseBrushSizeCurve` (`0x100068bb0`) is approximately
+`(log2(0.984375·w + 2) − 1) / 6`. It is not an exact inverse of the
+above (the 0.984375 = 63/64 factor). `ZoomPenWidth` (`0x100020250`) clamps
+the pen width to 2..128.
+
+## Rendering model
+
+### Overall (observed + inferred)
+
+Mischief is a **GPU vector renderer**, not a pixel painter. Each operation
+(stroke, shape, image) is turned into triangles in per-layer vertex buffers
+(`gfxAddDrawingOpToLayerVBO`, `0x1000ffa20`), and every frame redraws them
+through pen shaders. Cell geometry depends on the zoom scale, so strokes
+stay sharp at any zoom (inferred: geometry is rebuilt when zoom changes
+enough; unknown: the exact trigger).
+
+### Stroke centerline (observed)
+
+`GetVexelFromPointList` (`0x100038360`) turns consecutive recorded points
+into **cubic Bézier segments** ("vexels") of (x, y, pressure):
+
+- Segments shorter than 11 units are straight (control points = endpoints).
+- Otherwise handles are ⅓ of the segment length along a tangent estimated
+  from neighboring points; pressure handles move by ⅙ of the pressure
+  change.
+- If the turn into the next segment has direction dot product < 0.2, the
+  point is a corner and isn't smoothed.
+
+`gfxTessellatePointList` (`0x100038260`) / `TessellateVexel`
+(`0x100038710`) flatten the curves with a tolerance of
+`max(0.25 / scale, 0.0002)` where `scale` is the current zoom scale
+(observed in `MakeCellVertices`).
+
+### Input smoothing: `CurveFitPointList` (observed)
+
+`CurveFitPointList` (`0x100038b90`) rewrites a stroke's point list in place.
+It is called from `gfxUpdateDrawing` (while drawing) and
+`gfxFinalizeDrawing` (at pen-up), so it shapes what is stored in the file.
+
+1. Walks the points building the Bézier segments above. A segment ends a
+   "run" when it is the last one, shorter than 11 units, or followed by a
+   corner (or a short segment).
+2. Each segment is flattened back into points: normally with
+   `TessellateVexel` at tolerance 0.25; in mode 4 (a context setting at
+   `+0x70`, meaning unknown) by sampling at `min(10, round(length))` even
+   steps with linear pressure.
+3. Each run (≥ 3 points) then gets N in-place smoothing passes over x, y
+   and pressure: `v[j] = 0.2·(v[j−1] + v[j+1]) + 0.6·v[j]` with `v[j−1]`
+   already updated, endpoints fixed, pressure clamped to 0..1 (mode 4: plain
+   neighbor average). N is the third argument, inferred to be the user's
+   "curve-fit level" (`appProcessSetCFitLevel`).
+
+An earlier reading (runs break at every segment shorter than 11 units, so
+slow strokes get no smoothing) is **contradicted by data**: Mischief's
+stored strokes are 2–5× smoother than raw Sidecar input (median turn per
+sample 1.2–3.2° vs 5.5–14°; sideways deviation relative to step length
+0.014–0.05 vs 0.07–0.15). Applying 2–4 of the passes above to raw input
+reproduces Mischief's level on slow strokes, moving points < 1 pt. So
+slow strokes are smoothed; how exactly the runs work needs a closer read.
+Unknown: what `gfxUpdateDrawing` does to raw input first.
+
+### Sidecar input (observed, pen-input test app log)
+
+- About 130 samples per second; slow strokes step 1.3–1.8 pt, a fast one
+  up to 17.6 pt.
+- Positions are fractional; ~18% of samples repeat the previous position.
+- The first sample of every stroke has pressure 20/255 (0.0784), the same
+  value found at the start of every Mischief stroke, so it comes from
+  macOS/Sidecar, not Mischief.
+- Mischief's canvas units look about twice our logical points (its steps
+  average 2.6 units vs our 1.3–1.8 pt): inferred to be backing pixels.
+
+### Pen types (observed in `SetOpenGLPenShader`, `MakeCellVertices`)
+
+| `kind` | Shader | Cells |
+|---|---|---|
+| 0 | marker | Line cells along the stroke plus square corner cells (`MakeMarkerCellVertices`, `0x100104250`, not yet read) |
+| 1 | pencil | Axis-aligned square stamps along the centerline |
+| 2 | marker | Cells built on a fixed 45° diagonal: inferred chisel/calligraphy nib |
+
+### Pressure parameters (observed)
+
+The shader uniforms come from the pen settings:
+
+- `maxPenWidth = scale × canvasZoomFactor × size`
+- `widthMinToMaxRatio = 1 − size_min`
+- `opacityMinToMaxRatio = 1 − opacity_min`
+- `noiseScale = noise` (pencil only)
+
+So the file's `size_min` / `opacity_min` are **pressure sensitivity
+amounts** (0 = no effect, 1 = fades to zero at no pressure), not minimums.
+At pressure `p` both shaders use `width = maxPenWidth × (ratio·(1−p) + p)`
+and likewise for opacity.
+
+### Pencil shader (observed, paraphrased)
+
+Per fragment in a stamped square, with `d` = distance from the stamp
+center normalized to the pen radius:
+
+1. Noise: a per-pixel pseudo-random value in [−0.5, 0.5] × `noiseScale`,
+   seeded from the screen position scaled by `d` (the common
+   `fract(sin(dot(v, (12.9898, 78.233))) × 43758.5453)` hash). Its strength
+   is full in the middle and fades linearly to zero over the outer quarter
+   (`clamp(4(1 − d), 0, 1)`).
+2. Opacity ramp: `clamp(0.95 − d + noise, 0, 1)`, times the pressure opacity.
+3. Stamp-artifact correction: if the vertex alpha ≥ 0.3 and opacity ≤ 0.5,
+   square it relative to 0.5 (`o·o/0.5`); else if opacity ≤ 0.35, the same
+   relative to 0.35.
+4. Output premultiplied: `color × opacity`.
+
+Stamp spacing (`MakeCellVertices`): step = `max(0.2 × size × zoom, 0.1)`
+scaled by the pressure width factor (at least 0.1); position and pressure
+are interpolated linearly between points.
+
+### Marker shader (observed, paraphrased)
+
+- Edge anti-aliasing: a 1.6-pixel ramp centered on the edge,
+  `clamp((radius − dist + min(0.8, radius)) / 1.6, 0, 1)`, so thin strokes
+  fade out instead of vanishing.
+- Output premultiplied: `color × opacity × profile`.
+- **Self-overlap:** each stroke is drawn into its own depth band (band size
+  2⁻¹⁵ = `VBO_Z_BAND_INCREMENT`) and writes depth `zOffset + density ×
+  band`. With a depth test, overlapping parts of one stroke keep the
+  denser fragment instead of blending twice. Inferred: depth test is
+  `GREATER` or similar; unknown: confirm in `RenderDrawingOperation`
+  (`0x100103a80`).
+
+### Blending (observed, `SetOpenGLColorAndBlendState`, `0x1001038b0`)
+
+- Pen: vertex color premultiplied by alpha; blend `ADD` with
+  `(ONE, ONE_MINUS_SRC_ALPHA)` (premultiplied "over").
+- Eraser: color 0; `(ZERO, ONE_MINUS_SRC_ALPHA)`, which scales existing
+  coverage down by the eraser's density.
+- Shader comments mention compositing with an "under" operator in
+  `gfxSketchRender.c`; unknown: where (likely layer compositing).
+
+### Shapes (observed, `MakeCellVertices`)
+
+Shapes are built as point lists with pressure 1.0 and drawn by the pen:
+
+- Line (`0x02`) and polylines (`0x03`, `0x04`): points as stored.
+- Rectangle (`0x05`): fields are center x, y and width, height; a closed
+  5-point outline.
+- Ellipse (`0x06`): 120 points, one every 3°, center `(a, b)`, radii
+  `(c/2, d/2)`. **This contradicts** the Python reference's conversion
+  (`cx + rx/4`). The fifth field (angle) isn't used here; unknown: where.
+
+## Image export (observed from a sample)
+
+`samples/brushes.png` (exported by Mischief at zoom 1, 1920×1320): pixel
+coordinates equal file coordinates with y flipped (`png_y = 1320 − y`).
+For example the stroke starting at file (1281, 1071) starts at PNG
+(1281, 249). Usable as a reference image for rendering tests.
+
+## Not yet examined
+
+- `ReadOpFromByteStream` (`0x10002dfa0`, ~30k chars decompiled): confirm
+  action layouts, `0x08`, `0x03` vs `0x04`.
+- `ReadCanvasFromByteStream` (`0x10002ceb0`): header and unknown fields.
+- `MakeMarkerCellVertices`, `RenderDrawingOperation`, `RenderDrawingLayer`,
+  `RenderCanvasLayer`, `RenderCanvasPaper`, `GetPaperTexture`: depth setup,
+  layer compositing, paper.
+- `CurveFitPointList`, `TessellateVexel` details.
+- `canvasZoomFactor` (canvas field at `+0x74`) and how pen/layer matrices
+  and zoom combine into `scale`.
+- Wacom/tablet input path (`WacomTouchDevice`, `appMotionCB`): how pressure
+  is sampled and smoothed.
