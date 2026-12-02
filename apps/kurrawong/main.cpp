@@ -3,6 +3,7 @@
 //   kurrawong [file.art]
 //   kurrawong --export file.art out.png WIDTHxHEIGHT
 //   kurrawong --screenshot out.png [file.art]
+//   kurrawong --benchmark file.art [WIDTHxHEIGHT] [FRAMES]
 //   KURRAWONG_QML_DIR=apps/kurrawong kurrawong   (dev: live-reload panels)
 //
 // --export renders the document's saved view headlessly, for comparing the
@@ -22,6 +23,8 @@
 #include <QUrl>
 #include <rhi/qrhi.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <memory>
 
@@ -94,6 +97,79 @@ int exportImage(const QString &artPath, const QString &pngPath, QSize size)
     return 0;
 }
 
+// Times the GPU side headlessly: uploading the scene, then full redraws
+// while panning (each frame re-renders every stroke, as the canvas does).
+int benchmark(const QString &artPath, QSize size, int frames)
+{
+    using Clock = std::chrono::steady_clock;
+    auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+    auto t0 = Clock::now();
+    rust::Box<kw::Scene> scene = [&] {
+        try {
+            return kw::open_scene(artPath.toStdString());
+        } catch (const rust::Error &e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            std::exit(1);
+        }
+    }();
+    const double open = ms(Clock::now() - t0);
+
+    std::unique_ptr<QRhi> rhi;
+#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    QRhiMetalInitParams params;
+    rhi.reset(QRhi::create(QRhi::Metal, &params));
+#else
+    QRhiGles2InitParams params;
+    std::unique_ptr<QOffscreenSurface> surface(QRhiGles2InitParams::newFallbackSurface());
+    params.fallbackSurface = surface.get();
+    rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
+#endif
+    if (!rhi) {
+        std::fprintf(stderr, "couldn't create a GPU context\n");
+        return 1;
+    }
+    std::unique_ptr<QRhiTexture> tex(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
+    tex->create();
+    std::unique_ptr<QRhiRenderBuffer> ds(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
+    ds->create();
+    QRhiTextureRenderTargetDescription desc{QRhiColorAttachment(tex.get())};
+    desc.setDepthStencilBuffer(ds.get());
+    std::unique_ptr<QRhiTextureRenderTarget> rt(rhi->newTextureRenderTarget(desc));
+    std::unique_ptr<QRhiRenderPassDescriptor> rp(rt->newCompatibleRenderPassDescriptor());
+    rt->setRenderPassDescriptor(rp.get());
+    rt->create();
+
+    SceneRenderer renderer;
+    renderer.setScene(std::move(scene));
+    const Affine2 view = renderer.savedView();
+    auto frame = [&](const Affine2 &v) {
+        QRhiCommandBuffer *cb = nullptr;
+        rhi->beginOffscreenFrame(&cb);
+        renderer.render(rhi.get(), cb, rt.get(), v);
+        rhi->endOffscreenFrame(); // waits for the GPU
+    };
+    t0 = Clock::now();
+    frame(view);
+    const double first = ms(Clock::now() - t0);
+    std::vector<double> times;
+    for (int i = 0; i < frames; ++i) {
+        const auto t = Clock::now();
+        frame(Affine2::translate(4.0 * i, 2.0 * i) * view);
+        times.push_back(ms(Clock::now() - t));
+    }
+    std::sort(times.begin(), times.end());
+    double sum = 0;
+    for (double t : times)
+        sum += t;
+    renderer.releaseResources();
+    std::printf("%s at %dx%d (%s)\n", qPrintable(artPath), size.width(), size.height(), rhi->backendName());
+    std::printf("  open (Rust)                 %8.2f ms\n", open);
+    std::printf("  first frame (upload+draw)   %8.2f ms\n", first);
+    std::printf("  redraw: mean %.2f ms, median %.2f ms, worst %.2f ms over %d frames\n", sum / times.size(),
+                times[times.size() / 2], times.back(), frames);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -123,6 +199,11 @@ int main(int argc, char *argv[])
     // Panels use Roboto, like Mischief.
     if (QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/Roboto-Regular.ttf")) >= 0)
         QGuiApplication::setFont(QFont(QStringLiteral("Roboto")));
+
+    if (args.size() >= 3 && args[1] == QLatin1String("--benchmark")) {
+        const QStringList wh = args.value(3, QStringLiteral("2880x1800")).split(QLatin1Char('x'));
+        return benchmark(args[2], QSize(wh.value(0).toInt(), wh.value(1).toInt()), args.value(4, QStringLiteral("30")).toInt());
+    }
 
     // Deliver every tablet sample, and read native pen pressure on macOS.
     QCoreApplication::setAttribute(Qt::AA_CompressTabletEvents, false);
