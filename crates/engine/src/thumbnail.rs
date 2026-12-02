@@ -16,6 +16,9 @@ use crate::image::{Image, Px};
 use crate::render::{RenderOptions, render};
 use crate::replay::{Op, replay};
 
+/// Thumbnail strokes merge points closer than this (output pixels).
+pub const SIMPLIFY_PX: f64 = 0.5;
+
 /// Bounds `[x0, y0, x1, y1]` in canvas units.
 type Rect = [f64; 4];
 
@@ -145,7 +148,12 @@ impl Thumbnails {
     /// Renders each layer's thumbnail, `width × height`, rows top first:
     /// the layer alone at full opacity over the paper colour, its content
     /// scaled to fit (empty layers are blank paper).
-    pub fn render(mut self, width: usize, height: usize) -> Vec<(u32, Image)> {
+    pub fn render(self, width: usize, height: usize) -> Vec<(u32, Image)> {
+        self.render_with(width, height, RenderOptions { simplify_px: SIMPLIFY_PX, ..RenderOptions::default() })
+    }
+
+    /// [`Thumbnails::render`] with other renderer options.
+    pub fn render_with(mut self, width: usize, height: usize, opts: RenderOptions) -> Vec<(u32, Image)> {
         let bg = self.doc.background_color;
         let paper = Px { r: bg.r as f32 / 255.0, g: bg.g as f32 / 255.0, b: bg.b as f32 / 255.0, a: 1.0 };
         let mut full = replay(&self.doc);
@@ -184,7 +192,7 @@ impl Thumbnails {
                 (l.visible, l.opacity) = (true, 1.0);
             }
             self.doc.view_matrix = to_matrix(&fit(b, width as f64, height as f64));
-            out.push((layer, render(&self.doc, &full, width, height, RenderOptions::default())));
+            out.push((layer, render(&self.doc, &full, width, height, opts)));
         }
         out
     }

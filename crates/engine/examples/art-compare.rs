@@ -29,6 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let opts = RenderOptions {
         fit: !args.iter().any(|a| a == "--no-fit"),
         quantize: !args.iter().any(|a| a == "--no-quantize"),
+        ..RenderOptions::default()
     };
 
     let mut doc = art_format::parse(&std::fs::read(art)?)?.document;

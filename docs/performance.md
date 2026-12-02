@@ -167,9 +167,13 @@ At 50,000 strokes, opening took about 2.0 s on the UI thread:
 6. Layer thumbnails are drawn by the CPU reference renderer on a worker
    thread, 300 ms after editing pauses, only for layers that changed. The
    UI thread spends 2 ms (signatures) plus 10 ms (document copy) at
-   50,000 strokes; the worker takes 0.15 s at 5,000 strokes and 1.6 s at
-   50,000 (all of it in one layer). Not done: drawing only new strokes
-   onto the previous thumbnail.
+   50,000 strokes. Marker and chisel points closer than half a pixel are
+   merged first (`RenderOptions::simplify_px`; pencil keeps every stamp,
+   as its tone builds up from them): the worker takes 43 ms at 5,000
+   strokes and 0.43 s at 50,000 instead of 0.15 s and 1.6 s, and every
+   thumbnail stays within 40 dB of the exact one. Not done: drawing only
+   new strokes onto the previous thumbnail; simplifying on the GPU canvas
+   when zoomed out.
    Decompression (~30 ms per MB of body) remains.
 
 ## Adaptively sampled distance fields

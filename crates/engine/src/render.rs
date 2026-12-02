@@ -18,11 +18,16 @@ pub struct RenderOptions {
     pub fit: bool,
     /// Round to 8 bits after every blend, like an RGBA8 framebuffer.
     pub quantize: bool,
+    /// Merge marker and chisel stroke points closer together than this
+    /// (output pixels; 0 keeps them all). For thumbnails: far faster when
+    /// whole strokes are a few pixels long, and within a pixel of exact.
+    /// Pencil strokes are kept: their tone builds up from every stamp.
+    pub simplify_px: f64,
 }
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        RenderOptions { fit: true, quantize: true }
+        RenderOptions { fit: true, quantize: true, simplify_px: 0.0 }
     }
 }
 
@@ -202,7 +207,10 @@ fn draw_image(layer: &mut Image, src: &Image, xf: &Affine, opts: RenderOptions) 
 /// Draws one stroke into `layer`, mapping layer space to output with `xf`.
 fn draw_stroke(layer: &mut Image, coverage: &mut Coverage, stroke: &StrokeOp, xf: &Affine, opts: RenderOptions) {
     // Fit in layer units (Mischief's thresholds), then map to output.
-    let points: Vec<_> = stroke_points(stroke, opts.fit).into_iter().map(|p| xf.apply(p)).collect();
+    let mut points: Vec<_> = stroke_points(stroke, opts.fit).into_iter().map(|p| xf.apply(p)).collect();
+    if opts.simplify_px > 0.0 && stroke.pen.kind != 1 {
+        points = simplify(&points, opts.simplify_px);
+    }
     let mut pen = stroke.pen.clone();
     pen.settings.size *= xf.scale() as f32;
     match pen.kind {
@@ -210,6 +218,26 @@ fn draw_stroke(layer: &mut Image, coverage: &mut Coverage, stroke: &StrokeOp, xf
         2 => draw_chisel(layer, coverage, &points, &pen, opts),
         _ => draw_marker(layer, coverage, &points, &pen, opts),
     }
+}
+
+/// Drops points closer than `min_dist` to the last kept one (keeping the
+/// first and last), carrying the highest pressure of each dropped run to
+/// the next kept point so the stroke doesn't get thinner.
+fn simplify(pts: &[(f64, f64, f64)], min_dist: f64) -> Vec<(f64, f64, f64)> {
+    let Some((&first, rest)) = pts.split_first() else { return Vec::new() };
+    let mut out = vec![first];
+    let mut carried = f64::MIN;
+    for (i, &(x, y, p)) in rest.iter().enumerate() {
+        let last = *out.last().expect("first is kept");
+        let far = (x - last.0).hypot(y - last.1) >= min_dist;
+        if far || i == rest.len() - 1 {
+            out.push((x, y, p.max(carried)));
+            carried = f64::MIN;
+        } else {
+            carried = carried.max(p);
+        }
+    }
+    out
 }
 
 /// Applies one fragment of `density` (0..1) for `pen` onto `dst`.
