@@ -7,7 +7,7 @@ layout(std140, binding = 0) uniform U {
     mat4 toOut;    // geom -> output pixels (y up)
     vec4 color;    // premultiplied pen colour
     vec4 pen;      // size, size ratio, opacity ratio, noise
-    vec4 misc;     // px per geom unit, depth band, strong (pencil), unused
+    vec4 misc;     // px per geom unit, depth band, strong (pencil), nib scale (chisel)
     vec4 clip;     // x, y, w, h in geom units
     vec4 flags;    // has clip, AA pad (px), opacity (composite), unused
     vec4 paper[4]; // paper texture passes: (scale, alpha) pairs

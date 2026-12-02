@@ -101,8 +101,13 @@ fn bench(path: &str) {
     let mut editor = Editor::from_bytes(&bytes).expect("parse");
     let open = t.elapsed();
     let scene = editor.scene();
-    let vertices = (scene.marker.len() / 12 + scene.chisel.len() / 20 + scene.pencil.len() / 8) as f64;
-    println!("{path}: {} actions, {} GPU ops, {:.2} M vertices", editor.document().actions.len(), scene.ops.len(), vertices / 1e6);
+    let floats = scene.marker.len() + scene.chisel.len() + scene.pencil.len() + scene.fill.len();
+    println!(
+        "{path}: {} actions, {} GPU ops, {:.1} MB geometry",
+        editor.document().actions.len(),
+        scene.ops.len(),
+        (floats * 4) as f64 / 1e6
+    );
     println!("  open (parse + replay + GPU geometry) {}", ms(open));
 
     let t = Instant::now();

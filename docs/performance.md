@@ -97,6 +97,38 @@ Zoomed in, culling cuts the full redraw by about 3× rather than 16×,
 because the remaining cost is fill (each visible stroke covers 16× more
 pixels).
 
+## After fix 4 (2026-12-03)
+
+Peak memory of `--benchmark` (whole process, `/usr/bin/time -l`) and the
+first frame, at 2880 × 1800:
+
+| Strokes | Geometry before | Geometry after | Peak memory before | Peak memory after | First frame before | First frame after |
+|--------:|----------------:|---------------:|-------------------:|------------------:|-------------------:|------------------:|
+|   1,000 |    ~70 MB |   3.4 MB |       — | 0.45 GB |   34 ms |  25 ms |
+|   5,000 |   ~370 MB |    19 MB |       — | 0.71 GB |  124 ms |  49 ms |
+|  20,000 |   ~1.4 GB |    74 MB |       — | 1.24 GB |  447 ms | 135 ms |
+|  50,000 |   ~3.5 GB |   178 MB | 23.6 GB | 2.43 GB | 1682 ms | 302 ms |
+
+Redraw times are unchanged (the cost is fill, not vertices). Opening
+still takes about 2 s at 50,000 strokes: that is curve fitting and
+replay, not geometry.
+
+How it works:
+- The buffers hold only points (marker, chisel: x, y, pressure) and
+  pencil stamps (x, y, pressure, radius), 12–16 bytes each instead of
+  six vertices of 32–80 bytes per segment.
+- Strokes are drawn instanced, six vertices per instance. Marker and
+  chisel bind the points buffer twice, one point apart, so instance `i`
+  sees the segment from point `i` to `i + 1`; each op's buffer offset
+  selects its first point, so no base-instance support is needed. The
+  vertex shaders build the same quads the CPU used to (the chisel nib
+  length uses the scale the scene was built at, `nib_scale`).
+- Cached vs full redraw can now differ by one level in a rare pixel
+  (`--benchmark` allows 1). Each stroke keeps its densest fragment by
+  writing `band + density × ε` to a 32-bit float depth buffer; at high
+  band numbers densities within about 6·10⁻⁵ tie, and culling changes
+  which band a stroke gets, so a tie can resolve to the other fragment.
+
 ## Plan
 
 1. Incremental scene. Done.
@@ -105,9 +137,8 @@ pixels).
    frames, showing the cached image moved meanwhile. Done. Not done:
    a spatial index, and simplifying strokes under a pixel when zoomed
    out.
-4. Memory: vertex data is large (a stroke's points are expanded on the
-   CPU, ~9 vertices per point; 50,000 strokes ≈ 3.5 GB). Generate
-   expanded geometry on the GPU from the points instead.
+4. Memory: generate the expanded geometry on the GPU from the points
+   instead of expanding strokes into quads on the CPU. Done.
 
 ## Adaptively sampled distance fields
 

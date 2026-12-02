@@ -24,7 +24,7 @@ struct Uniforms
     float toOut[16];
     float color[4];
     float pen[4];   // size, size ratio, opacity ratio, noise
-    float misc[4];  // px per geom unit, depth band, strong, unused
+    float misc[4];  // px per geom unit, depth band, strong, nib scale (chisel)
     float clip[4];  // x, y, w, h
     float flags[4]; // has clip, AA pad px, opacity, unused
     float paper[16];    // paper texture passes: (scale, alpha) pairs
@@ -48,15 +48,26 @@ QRhiVertexInputLayout layout(quint32 stride, std::initializer_list<QRhiVertexInp
 }
 
 using A = QRhiVertexInputAttribute;
-const QRhiVertexInputLayout markerLayout = layout(12 * 4, {A(0, 0, A::Float2, 0), A(0, 1, A::Float2, 8),
-                                                           A(0, 2, A::Float2, 16), A(0, 3, A::Float4, 24),
-                                                           A(0, 4, A::Float2, 40)});
-const QRhiVertexInputLayout chiselLayout = layout(20 * 4, {A(0, 0, A::Float2, 0), A(0, 1, A::Float2, 8),
-                                                           A(0, 2, A::Float2, 16), A(0, 3, A::Float4, 24),
-                                                           A(0, 4, A::Float4, 40), A(0, 5, A::Float4, 56),
-                                                           A(0, 6, A::Float2, 72)});
-const QRhiVertexInputLayout pencilLayout = layout(8 * 4, {A(0, 0, A::Float2, 0), A(0, 1, A::Float2, 8),
-                                                          A(0, 2, A::Float2, 16), A(0, 3, A::Float2, 24)});
+using B = QRhiVertexInputBinding;
+// Marker and chisel: the points buffer bound twice, one point apart, so
+// instance i sees segment (point i, point i + 1).
+QRhiVertexInputLayout segmentLayout()
+{
+    QRhiVertexInputLayout l;
+    l.setBindings({B(3 * 4, B::PerInstance), B(3 * 4, B::PerInstance)});
+    l.setAttributes({A(0, 0, A::Float3, 0), A(1, 1, A::Float3, 0)});
+    return l;
+}
+const QRhiVertexInputLayout markerLayout = segmentLayout();
+const QRhiVertexInputLayout chiselLayout = segmentLayout();
+QRhiVertexInputLayout stampLayout()
+{
+    QRhiVertexInputLayout l;
+    l.setBindings({B(4 * 4, B::PerInstance)});
+    l.setAttributes({A(0, 0, A::Float4, 0)});
+    return l;
+}
+const QRhiVertexInputLayout pencilLayout = stampLayout();
 const QRhiVertexInputLayout pointLayout = layout(2 * 4, {A(0, 0, A::Float2, 0)});
 
 std::unique_ptr<QRhiBuffer> staticBuffer(QRhi *rhi, QRhiResourceUpdateBatch *u, rust::Slice<const float> data)
@@ -70,13 +81,13 @@ std::unique_ptr<QRhiBuffer> staticBuffer(QRhi *rhi, QRhiResourceUpdateBatch *u, 
 }
 
 // Rough GPU cost of an op, for spreading redraws over frames: vertices
-// drawn (marker and chisel draw theirs twice); full-layer passes count as
-// a few thousand.
+// drawn (six per instance; marker and chisel draw theirs twice);
+// full-layer passes count as a few thousand.
 size_t opCost(const kw::Op &op)
 {
     switch (op.kind) {
     case 0:
-        return size_t(op.count) * (op.brush == kPencil ? 1 : 2) + 32;
+        return size_t(op.count) * 6 * (op.brush == kPencil ? 1 : 2) + 32;
     case 3:
         return 20000;
     default:
@@ -716,6 +727,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             un.misc[0] = float(toOut.uniformScale());
             un.misc[1] = float(band) * kBandStep;
             un.misc[2] = op.strong ? 1.0f : 0.0f;
+            un.misc[3] = op.nib_scale;
             un.clip[0] = op.clip.r;
             un.clip[1] = op.clip.g;
             un.clip[2] = op.clip.b;
@@ -880,18 +892,24 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         }
         const int brush = std::clamp<int>(op.brush, 0, 2);
         QRhiBuffer *vbuf = brush == kMarker ? markerBuf[source] : brush == kPencil ? pencilBuf[source] : chiselBuf[source];
-        const QRhiCommandBuffer::VertexInput vin(vbuf, 0);
+        if (op.count == 0)
+            continue; // a pencil stroke with no stamps
+        // Instance i reads point (or stamp) first + i; segments also read
+        // the next point through the second binding.
+        const quint32 stride = brush == kPencil ? 16 : 12;
+        const QRhiCommandBuffer::VertexInput vin[2] = {{vbuf, op.first * stride}, {vbuf, (op.first + 1) * stride}};
+        const int bindings = brush == kPencil ? 1 : 2;
         if (brush != kPencil) {
             cb->setGraphicsPipeline(m_maxPipelines[brush].get());
             cb->setShaderResources(m_strokeSrb.get(), 1, &ofs);
-            cb->setVertexInput(0, 1, &vin);
-            cb->draw(op.count, 1, op.first, 0);
+            cb->setVertexInput(0, bindings, vin);
+            cb->draw(6, op.count);
             cb->setStencilRef(quint32(band + 1));
         }
         cb->setGraphicsPipeline(m_strokePipelines[brush][op.eraser ? 1 : 0].get());
         cb->setShaderResources(m_strokeSrb.get(), 1, &ofs);
-        cb->setVertexInput(0, 1, &vin);
-        cb->draw(op.count, 1, op.first, 0);
+        cb->setVertexInput(0, bindings, vin);
+        cb->draw(6, op.count);
         if (brush != kPencil)
             ++band;
     }

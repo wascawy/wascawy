@@ -3,31 +3,32 @@
 //! formulas) happens in the shaders, which mirror `render.rs`.
 //!
 //! Geometry is in each operation's own units ("geom space": layer units,
-//! or sketch units for pastes). Quads carry two extrusions: one in geom
-//! units (the brush radius) and one in output pixels (anti-aliasing room),
-//! which the vertex shader scales by the current zoom. That keeps the
-//! buffers valid for any view.
+//! or sketch units for pastes). The buffers hold only the stroke's points
+//! (or pencil stamps); the vertex shaders expand each segment or stamp into
+//! a quad (instanced drawing, six vertices per instance), adding the brush
+//! radius in geom units and a few pixels of anti-aliasing room scaled by
+//! the current zoom. That keeps the buffers small and valid for any view.
 //!
-//! Vertex layouts (f32):
-//! - marker, stride 12: base(2), extrude_geom(2), extrude_px(2),
-//!   segment start a(2), end b(2), pressure at a, at b
-//! - chisel, stride 20: base(2), extrude_geom(2), extrude_px(2),
-//!   swept quad corners(8), a(2), b(2), pressure at a, at b
-//! - pencil, stride 8: base(2), extrude_geom(2), stamp centre(2),
-//!   pressure, stamp radius (geom units)
-//! - fill, stride 2: position (layer units)
+//! Buffer layouts (f32):
+//! - marker and chisel, stride 3: points x, y, pressure. A stroke's
+//!   instance `i` is the segment from point `first + i` to `first + i + 1`,
+//!   so a stroke of `count` segments owns `count + 1` points (a single
+//!   point is stored twice).
+//! - pencil, stride 4: stamp centre x, y, pressure, radius (geom units);
+//!   one instance per stamp.
+//! - fill, stride 2: position (layer units), plain vertices.
 
 use std::collections::HashMap;
 
 use art_format::Document;
 
 use crate::affine::Affine;
-use crate::geometry::{P, chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
-use crate::replay::{Op, Pen, Replay, StrokeOp};
+use crate::geometry::{chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
+use crate::replay::{Op, Replay, StrokeOp};
 
-pub const MARKER_STRIDE: usize = 12;
-pub const CHISEL_STRIDE: usize = 20;
-pub const PENCIL_STRIDE: usize = 8;
+pub const MARKER_STRIDE: usize = 3;
+pub const CHISEL_STRIDE: usize = 3;
+pub const PENCIL_STRIDE: usize = 4;
 pub const FILL_STRIDE: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,9 +54,13 @@ pub struct DrawStroke {
     pub noise: f32,
     /// Pen opacity ≥ 0.3 (selects the pencil's stamp correction).
     pub strong: bool,
-    /// First vertex and vertex count in the brush's buffer.
+    /// First point (or stamp) and instance count in the brush's buffer
+    /// (segments for marker and chisel, stamps for pencil).
     pub first: u32,
     pub count: u32,
+    /// Output pixels per geom unit that the chisel nib length is chosen
+    /// for (the scale the scene was built at).
+    pub nib_scale: f32,
     /// Maps geom space to the layer (identity except for pastes).
     pub geom_to_layer: Affine,
     /// Keep only fragments inside this `[x, y, w, h]` rect (geom units).
@@ -259,18 +264,48 @@ pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine
     };
     let first = (buffer.len() / stride) as u32;
     let scale = px_per_unit * geom_to_layer.scale();
-    match brush {
-        Brush::Marker => marker_vertices(buffer, &pts, pen),
-        Brush::Chisel => chisel_vertices(buffer, &pts, pen, scale),
-        Brush::Pencil => pencil_vertices(buffer, &pts, pen),
-    }
-    let count = (buffer.len() / stride) as u32 - first;
-    // Every layout starts base(2), extrude_geom(2): the quad corners.
+    let radius = |p: f64| pen.settings.size as f64 * 0.5 * response(pen.settings.size_min, p);
+    // What the quads can cover, before the anti-aliasing room.
     let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for v in buffer[first as usize * stride..].chunks_exact(stride) {
-        let (x, y) = (v[0] + v[2], v[1] + v[3]);
-        bounds = [bounds[0].min(x), bounds[1].min(y), bounds[2].max(x), bounds[3].max(y)];
-    }
+    let mut cover = |x: f64, y: f64, r: f64| {
+        let (x0, y0, x1, y1) = ((x - r) as f32, (y - r) as f32, (x + r) as f32, (y + r) as f32);
+        bounds = [bounds[0].min(x0), bounds[1].min(y0), bounds[2].max(x1), bounds[3].max(y1)];
+    };
+    let count = match brush {
+        Brush::Marker | Brush::Chisel => {
+            let pts = if pts.len() == 1 { vec![pts[0], pts[0]] } else { pts };
+            for &(x, y, p) in &pts {
+                buffer.extend([x, y, p].map(|v| v as f32));
+            }
+            for w in pts.windows(2) {
+                let r = radius(w[0].2).max(radius(w[1].2));
+                if brush == Brush::Marker {
+                    // Segment quads extend r along and across the segment,
+                    // so their corners are within r·√2 of the end points.
+                    for &(x, y, _) in w {
+                        cover(x, y, r * std::f64::consts::SQRT_2);
+                    }
+                } else {
+                    for &(x, y, p) in w {
+                        cover(x, y, chisel_nib(radius(p), scale) + r);
+                    }
+                }
+            }
+            pts.len() as u32 - 1
+        }
+        Brush::Pencil => {
+            let mut n = 0;
+            for (cx, cy, p) in pencil_stamps(&pts, pen.settings.size as f64, pen.settings.size_min) {
+                let rad = radius(p);
+                if rad > 0.0 {
+                    buffer.extend([cx, cy, p, rad].map(|v| v as f32));
+                    cover(cx, cy, rad);
+                    n += 1;
+                }
+            }
+            n
+        }
+    };
     scene.ops.push(GpuOp::Stroke(DrawStroke {
         layer: stroke.layer,
         brush,
@@ -283,75 +318,18 @@ pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine
         strong: pen.settings.opacity >= 0.3,
         first,
         count,
+        nib_scale: scale as f32,
         geom_to_layer,
         clip,
         bounds,
     }));
 }
 
-/// Six vertices (two triangles) from four corners given as
-/// (base, extrude_geom, extrude_px) plus per-quad extra attributes.
-fn push_quad(buf: &mut Vec<f32>, corners: [([f64; 2], [f64; 2], [f64; 2]); 4], extra: &[f32]) {
-    for i in [0, 1, 2, 0, 2, 3] {
-        let (b, e, x) = corners[i];
-        buf.extend([b[0], b[1], e[0], e[1], x[0], x[1]].map(|v| v as f32));
-        buf.extend_from_slice(extra);
-    }
-}
-
-fn segments(pts: &[P]) -> Vec<(P, P)> {
-    if pts.len() == 1 { vec![(pts[0], pts[0])] } else { pts.windows(2).map(|w| (w[0], w[1])).collect() }
-}
-
-fn marker_vertices(buf: &mut Vec<f32>, pts: &[P], pen: &Pen) {
-    let radius = |p: f64| pen.settings.size as f64 * 0.5 * response(pen.settings.size_min, p);
-    for (a, b) in segments(pts) {
-        let r = radius(a.2).max(radius(b.2));
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let len = (dx * dx + dy * dy).sqrt();
-        let (d, n) = if len > 0.0 { ([dx / len, dy / len], [-dy / len, dx / len]) } else { ([1.0, 0.0], [0.0, 1.0]) };
-        let corner = |base: P, sd: f64, sn: f64| {
-            let dir = [d[0] * sd + n[0] * sn, d[1] * sd + n[1] * sn];
-            ([base.0, base.1], [dir[0] * r, dir[1] * r], dir)
-        };
-        let extra = [a.0, a.1, b.0, b.1, a.2, b.2].map(|v| v as f32);
-        push_quad(buf, [corner(a, -1.0, -1.0), corner(b, 1.0, -1.0), corner(b, 1.0, 1.0), corner(a, -1.0, 1.0)], &extra);
-    }
-}
-
-fn chisel_vertices(buf: &mut Vec<f32>, pts: &[P], pen: &Pen, px_per_unit: f64) {
-    let radius = |p: f64| pen.settings.size as f64 * 0.5 * response(pen.settings.size_min, p);
-    let diag = std::f64::consts::FRAC_1_SQRT_2;
-    let nib = |(x, y, p): P| {
-        // The nib length rule works in output pixels.
-        let l = chisel_half_length(radius(p) * px_per_unit) / px_per_unit * diag;
-        ((x + l, y + l), (x - l, y - l))
-    };
-    for (a, b) in segments(pts) {
-        let ((a1, a2), (b1, b2)) = (nib(a), nib(b));
-        let quad = [a1, b1, b2, a2];
-        let r = radius(a.2).max(radius(b.2));
-        let (x0, x1) = quad.iter().fold((f64::MAX, f64::MIN), |(lo, hi), q| (lo.min(q.0), hi.max(q.0)));
-        let (y0, y1) = quad.iter().fold((f64::MAX, f64::MIN), |(lo, hi), q| (lo.min(q.1), hi.max(q.1)));
-        let mut extra: Vec<f32> = quad.iter().flat_map(|q| [q.0 as f32, q.1 as f32]).collect();
-        extra.extend([a.0, a.1, b.0, b.1, a.2, b.2].map(|v| v as f32));
-        let corner = |x: f64, y: f64, sx: f64, sy: f64| ([x, y], [sx * r, sy * r], [sx, sy]);
-        push_quad(buf, [corner(x0, y0, -1.0, -1.0), corner(x1, y0, 1.0, -1.0), corner(x1, y1, 1.0, 1.0), corner(x0, y1, -1.0, 1.0)], &extra);
-    }
-}
-
-fn pencil_vertices(buf: &mut Vec<f32>, pts: &[P], pen: &Pen) {
-    let size = pen.settings.size as f64;
-    for (cx, cy, p) in pencil_stamps(pts, size, pen.settings.size_min) {
-        let rad = response(pen.settings.size_min, p) * size * 0.5;
-        if rad <= 0.0 {
-            continue;
-        }
-        for i in [0, 1, 2, 0, 2, 3] {
-            let (sx, sy) = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)][i];
-            buf.extend([cx, cy, sx * rad, sy * rad, cx, cy, p, rad].map(|v| v as f32));
-        }
-    }
+/// Offset of a chisel nib's ends from its centre along each axis (the
+/// nib is at 45°), for pen radius `r` in geom units at `scale` output
+/// pixels per unit. The shader computes the same.
+fn chisel_nib(r: f64, scale: f64) -> f64 {
+    chisel_half_length(r * scale) / scale * std::f64::consts::FRAC_1_SQRT_2
 }
 
 #[cfg(test)]
@@ -374,8 +352,8 @@ mod tests {
                     Brush::Chisel => (scene.chisel.len(), CHISEL_STRIDE),
                     Brush::Pencil => (scene.pencil.len(), PENCIL_STRIDE),
                 };
-                assert!(((s.first + s.count) as usize) * stride <= len);
-                assert_eq!(s.count % 6, 0);
+                let owned = if s.brush == Brush::Pencil { s.count } else { s.count + 1 };
+                assert!(((s.first + owned) as usize) * stride <= len);
                 assert!(s.bounds[0] <= s.bounds[2] && s.bounds[1] <= s.bounds[3]);
             }
         }

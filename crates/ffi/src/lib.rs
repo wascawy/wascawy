@@ -49,8 +49,11 @@ mod ffi {
         opacity_ratio: f32,
         noise: f32,
         strong: bool,
+        /// Strokes: first point (or pencil stamp) and instance count.
         first: u32,
         count: u32,
+        /// Strokes: output pixels per geom unit the chisel nib is sized for.
+        nib_scale: f32,
         geom_to_layer: Xf,
         has_clip: bool,
         /// x, y, w, h in geom units.
@@ -385,6 +388,7 @@ fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
             strong: true,
             first: 0,
             count: 0,
+            nib_scale: 1.0,
             geom_to_layer: xf(&Affine::IDENTITY),
             has_clip: false,
             clip: ffi::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
@@ -416,6 +420,7 @@ fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
                         strong: s.strong,
                         first: s.first,
                         count: s.count,
+                        nib_scale: s.nib_scale,
                         geom_to_layer: xf(&s.geom_to_layer),
                         has_clip: s.clip.is_some(),
                         clip: ffi::Rgba { r: clip[0], g: clip[1], b: clip[2], a: clip[3] },
