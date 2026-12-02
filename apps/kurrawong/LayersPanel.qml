@@ -30,7 +30,9 @@ KPanel {
         color: active ? T.panel : T.tab
         border.color: T.divider
         Row {
-            anchors.centerIn: parent
+            // Labelled tabs are left-aligned, like Mischief's; icon-only ones centred.
+            anchors.verticalCenter: parent.verticalCenter
+            x: t.label !== "" ? 8 / panel.fit : (parent.width - width) / 2
             spacing: 10
             KIcon { path: t.icon; width: 28; height: 28; anchors.verticalCenter: parent.verticalCenter }
             Text { text: t.label; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
