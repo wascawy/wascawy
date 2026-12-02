@@ -85,4 +85,29 @@ back to native pressure for pen input that arrives as mouse events. The real
 app needs this as a small pen-input layer rather than relying on item
 events.
 
-**Linux tablet:** not tested yet.
+**Linux (Fedora Bluefin, Wayland) + Wacom pen, Qt 6.11.2 in a Fedora 45
+distrobox, native Wayland backend (2026-12-02):**
+
+1. The pen is seen as a stylus (`Wacom HID 48CD Pen stylus`) and arrives
+   as proper tablet events: 2,992 samples over two runs, all tablet
+   events, 0 mouse events. No native fallback is needed; the window-level
+   tablet path is enough.
+2. Real pressure (0.010..0.634, hundreds of distinct values per run) and
+   tilt (x about -12..0, y 0..26) are reported. Pressure topped out near
+   0.62 with normal drawing, so the pressure curve may need per-device
+   tuning.
+3. Normally about 256 samples/s (median 3 ms apart, longest gap 25 ms),
+   for both slow (176 px/s) and fast (1,633 px/s) strokes. Input to render
+   was 4.5 ms.
+4. Once, the first stroke after launch came in at 139 samples/s (5-10 ms
+   apart) with tilt 0,0 throughout, and started with five samples handled
+   in the same millisecond. The next stroke was normal (256/s, real tilt).
+   In the other run the first stroke was normal from the start. Trigger
+   unknown; possibly whether the pen was in range at launch.
+5. The panel's "window tablet events" total includes hover moves; the log
+   records only samples while the pen is down, so the counts differ.
+
+Build note for immutable Fedora (Bluefin/Silverblue): install the Qt
+packages in a distrobox and build there, calling `/usr/bin/cmake`
+explicitly, since the host PATH (e.g. a Homebrew cmake) leaks into the
+container.
