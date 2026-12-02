@@ -21,19 +21,19 @@ fn compare_sample(name: &str) -> Option<Stats> {
 }
 
 // Thresholds sit a little below current results so a regression in any
-// brush shows up. Tighten as fidelity improves (the chisel brush is the
-// main remaining difference in the brushes samples).
+// brush shows up. Remaining differences: pencil grain (CPU vs GPU noise)
+// and single-pixel seams along chisel edges.
 
 #[test]
 fn brushes_matches_export() {
     let Some(s) = compare_sample("brushes") else { return };
-    assert!(s.psnr() > 36.0 && s.over[2] < 0.002, "{s}"); // today 38.6 dB, 0.09%
+    assert!(s.psnr() > 49.0 && s.over[2] < 0.0005, "{s}"); // today 51.5 dB, 0.00%
 }
 
 #[test]
 fn brushes_zoomed_and_panned_matches_export() {
     let Some(s) = compare_sample("brushes_zoom_pan") else { return };
-    assert!(s.psnr() > 33.0 && s.over[2] < 0.004, "{s}"); // today 34.7 dB, 0.24%
+    assert!(s.psnr() > 48.0 && s.over[2] < 0.0005, "{s}"); // today 50.1 dB, 0.00%
 }
 
 #[test]

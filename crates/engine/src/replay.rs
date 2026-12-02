@@ -5,7 +5,7 @@ use art_format::{ActionKind, Document, Matrix, PenSettings, Rgb};
 /// Pen state that applies to a stroke.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pen {
-    /// 0 marker, 1 pencil, 2 marker with 45° cells (chisel).
+    /// 0 marker, 1 pencil, 2 chisel (45° calligraphy nib).
     pub kind: u32,
     pub color: Rgb,
     pub settings: PenSettings,
@@ -68,9 +68,6 @@ pub fn replay(doc: &Document) -> Replay {
                     .points()
                     .map(|(x, y, p)| (m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13], p))
                     .collect();
-                if pen.kind == 2 {
-                    out.warnings.push(format!("action {i}: chisel pen (kind 2) drawn as a marker"));
-                }
                 out.strokes.push(StrokeOp { action: i, layer: action.layer, pen: pen.clone(), points, freehand: true });
             }
             ActionKind::Line(_)

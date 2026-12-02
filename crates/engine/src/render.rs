@@ -94,6 +94,7 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
         pen.settings.size *= xf.scale() as f32;
         match pen.kind {
             1 => draw_pencil(layer, &points, &pen, opts),
+            2 => draw_chisel(layer, &mut coverage, &points, &pen, opts),
             _ => draw_marker(layer, &mut coverage, &points, &pen, opts),
         }
     }
@@ -228,13 +229,18 @@ fn draw_marker(img: &mut Image, cov: &mut Coverage, pts: &[(f64, f64, f64)], pen
             }
         }
     }
-    if bx0 > bx1 {
+    apply_coverage(img, cov, (bx0, bx1, by0, by1), pen, opts);
+}
+
+/// Blends a stroke's accumulated coverage in `(x0, x1, y0, y1)` (inclusive;
+/// empty if x0 > x1) onto the layer and clears it.
+fn apply_coverage(img: &mut Image, cov: &mut Coverage, (x0, x1, y0, y1): (usize, usize, usize, usize), pen: &Pen, opts: RenderOptions) {
+    if x0 > x1 {
         return;
     }
-
     let color = pen_color(pen);
-    for py in by0..=by1 {
-        for px in bx0..=bx1 {
+    for py in y0..=y1 {
+        for px in x0..=x1 {
             let slot = &mut cov.values[py * cov.width + px];
             if *slot > 0.0 {
                 blend(img.get_mut(px, py), pen, color, *slot, opts.quantize);
@@ -242,6 +248,91 @@ fn draw_marker(img: &mut Image, cov: &mut Coverage, pts: &[(f64, f64, f64)], pen
             }
         }
     }
+}
+
+// ---- Chisel ---------------------------------------------------------------
+
+/// Half-length of the chisel nib for pen radius `r` (output pixels):
+/// 3 r, shortened for radii under 0.8 px and collapsing to a dot at
+/// 0.32 px (`MakeCellVertices`, pen kind 2).
+fn chisel_half_length(r: f64) -> f64 {
+    if r >= 0.8 {
+        3.0 * r
+    } else if r * 2.5 <= 0.8 {
+        0.0
+    } else {
+        3.0 * r + 2.0 * (r - 0.8)
+    }
+}
+
+type Pt = (f64, f64);
+
+fn segment_distance(q: Pt, a: Pt, b: Pt) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((q.0 - a.0) * dx + (q.1 - a.1) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    ((q.0 - a.0 - dx * t).powi(2) + (q.1 - a.1 - dy * t).powi(2)).sqrt()
+}
+
+/// Distance from `q` to a quadrilateral (0 inside, even-odd rule).
+fn quad_distance(q: Pt, quad: [Pt; 4]) -> f64 {
+    let mut inside = false;
+    for i in 0..4 {
+        let (a, b) = (quad[i], quad[(i + 1) % 4]);
+        if (a.1 > q.1) != (b.1 > q.1) && q.0 < a.0 + (q.1 - a.1) * (b.0 - a.0) / (b.1 - a.1) {
+            inside = !inside;
+        }
+    }
+    if inside {
+        return 0.0;
+    }
+    (0..4).map(|i| segment_distance(q, quad[i], quad[(i + 1) % 4])).fold(f64::MAX, f64::min)
+}
+
+/// Chisel pen: a flat nib at a fixed 45° diagonal, half-length 3 × pen
+/// radius, swept along the stroke. Shaded with the marker's edge profile at
+/// the pen radius around the swept shape.
+fn draw_chisel(img: &mut Image, cov: &mut Coverage, pts: &[(f64, f64, f64)], pen: &Pen, opts: RenderOptions) {
+    if pts.is_empty() {
+        return;
+    }
+    let size = pen.settings.size as f64;
+    let radius = |p: f64| size * 0.5 * response(pen.settings.size_min, p);
+    let diag = std::f64::consts::FRAC_1_SQRT_2;
+    let nib = |(x, y, p): (f64, f64, f64)| {
+        let l = chisel_half_length(radius(p)) * diag;
+        ((x + l, y + l), (x - l, y - l))
+    };
+
+    let (mut bx0, mut bx1, mut by0, mut by1) = (usize::MAX, 0, usize::MAX, 0);
+    let steps: Vec<_> = if pts.len() == 1 { vec![(pts[0], pts[0])] } else { pts.windows(2).map(|w| (w[0], w[1])).collect() };
+    for (a, b) in steps {
+        let ((a1, a2), (b1, b2)) = (nib(a), nib(b));
+        let quad = [a1, b1, b2, a2];
+        let reach = radius(a.2).max(radius(b.2)) + 1.6;
+        let xs = quad.map(|v| v.0);
+        let ys = quad.map(|v| v.1);
+        let (minx, maxx) = (xs.iter().cloned().fold(f64::MAX, f64::min), xs.iter().cloned().fold(f64::MIN, f64::max));
+        let (miny, maxy) = (ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max));
+        let Some((x0, x1, y0, y1)) = pixel_range(img, minx - reach, maxx + reach, miny - reach, maxy + reach) else {
+            continue;
+        };
+        (bx0, bx1, by0, by1) = (bx0.min(x0), bx1.max(x1), by0.min(y0), by1.max(y1));
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len2 = dx * dx + dy * dy;
+        for py in y0..=y1 {
+            for px in x0..=x1 {
+                let (x, y) = centre(img, px, py);
+                let t = if len2 > 0.0 { (((x - a.0) * dx + (y - a.1) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                let p = a.2 + (b.2 - a.2) * t;
+                let dist = quad_distance((x, y), quad);
+                let d = (response(pen.settings.opacity_min, p) * marker_profile(radius(p), dist)) as f32;
+                let slot = &mut cov.values[py * cov.width + px];
+                *slot = slot.max(d);
+            }
+        }
+    }
+    apply_coverage(img, cov, (bx0, bx1, by0, by1), pen, opts);
 }
 
 // ---- Pencil ---------------------------------------------------------------

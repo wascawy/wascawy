@@ -75,7 +75,7 @@ pub struct Document {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pen {
-    /// Brush type: 0 marker, 1 pencil, 2 marker with 45° (chisel) cells.
+    /// Brush type: 0 marker, 1 pencil, 2 chisel (45° calligraphy nib).
     pub kind: u32,
     pub color: Rgb,
     pub settings: PenSettings,

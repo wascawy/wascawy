@@ -130,7 +130,7 @@ Unknown: what `gfxUpdateDrawing` does to raw input first.
 |---|---|---|
 | 0 | marker | Line cells along the stroke plus square corner cells (`MakeMarkerCellVertices`, `0x100104250`, not yet read) |
 | 1 | pencil | Axis-aligned square stamps along the centerline |
-| 2 | marker | Cells built on a fixed 45° diagonal: inferred chisel/calligraphy nib |
+| 2 | marker | Chisel/calligraphy nib on a fixed 45° diagonal (see "Chisel pen") |
 
 ### Pressure parameters (observed)
 
@@ -145,6 +145,22 @@ So the file's `size_min` / `opacity_min` are **pressure sensitivity
 amounts** (0 = no effect, 1 = fades to zero at no pressure), not minimums.
 At pressure `p` both shaders use `width = maxPenWidth × (ratio·(1−p) + p)`
 and likewise for opacity.
+
+### Chisel pen (observed, confirmed against an export)
+
+Pen kind 2 (`MakeCellVertices`) sweeps a flat nib along the stroke:
+
+- The nib is a segment through each point along the fixed diagonal
+  `(√½, √½)`, half-length `3·r` where `r` is the pen radius at that
+  pressure (`size/2 × response`).
+- Thin pens: for `r` < 0.8 px the half-length becomes `5r − 1.6`, and for
+  `r` ≤ 0.32 px it is 0 (a dot).
+- Cells cover the quad swept between consecutive nibs, shaded by the
+  marker shader: coverage is the marker edge profile at radius `r` around
+  that swept shape, with the per-stroke self-overlap rule.
+
+Rendering it this way brings the chisel stroke in `samples/brushes.art` to
+43 dB; the remaining differences are isolated pixels along cell seams.
 
 ### Pencil shader (observed, paraphrased)
 
@@ -204,10 +220,10 @@ Shapes are built as point lists with pressure 1.0 and drawn by the pen:
 
 `crates/engine` replays `samples/brushes.art` with a CPU renderer built
 from the formulas in these notes and compares it with Mischief's PNG export
-(`examples/art-compare.rs`). Overall PSNR 38.6 dB, 0.09% of pixels off by
-more than 64 levels. Per brush: markers and plain erasers 46–57 dB, pencils
-46–48 dB (noise differences within ±15 levels), chisel 27 dB (drawn as a
-plain marker for now). This confirms:
+(`examples/art-compare.rs`). Overall PSNR 51.5 dB, no pixels off by more
+than 64 levels. Per brush: markers and plain erasers 46–57 dB, pencils
+46–48 dB (noise differences within ±15 levels), chisel 43 dB. This
+confirms:
 
 - Pen `size` is the stroke width in canvas units at full pressure, and at
   zoom 1 canvas units are export pixels (canvas zoom factor 1).
@@ -224,15 +240,15 @@ effectively pixel-identical. Confirms: shapes are point lists at pressure
 centre + size; ellipses are 120 points with radii width/2, height/2;
 polyline `0x03` is open and `0x04` closed; joins are round.
 
-**Views** (`samples/brushes_zoom_pan.art`, 34.7 dB): an export renders the
+**Views** (`samples/brushes_zoom_pan.art`, 50.1 dB): an export renders the
 current view. Output pixel (y up) = view matrix × layer matrix × layer
 point, with brush widths scaled by the same factor. Both matrices are in
 the document header. Layer-transform actions (`0x0d`) are undo history:
 the header already holds each layer's final matrix, which is not simply
 the product of the logged transforms.
 
-Not yet matched: chisel cells (kind 2), images, layer merge/cut/paste,
-paper textures, shape angles, multiple layers.
+Not yet matched: images, layer merge/cut/paste, paper textures, shape
+angles, multiple layers.
 
 ## Image export (observed from a sample)
 

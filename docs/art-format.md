@@ -63,7 +63,7 @@ the next check is saving a file this way and opening it in Mischief.
 
 **Pen:** `u32` brush type, rgb color, `f32` noise, size, size_min,
 opacity, opacity_min, `u32` is_eraser. Brush types: 0 marker, 1 pencil,
-2 marker with 45° cells. `size_min` and `opacity_min` are pressure
+2 chisel (45° calligraphy nib). `size_min` and `opacity_min` are pressure
 sensitivity amounts: the min-to-max ratio is `1 − value` (see re-notes).
 
 **Layer:** `u32` visible, `f32` opacity, 256-byte NUL-padded name,
