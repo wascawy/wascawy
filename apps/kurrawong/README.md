@@ -18,7 +18,8 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Tools (right): zoom, pan and rotate the view; brush; eraser; undo; redo.
   Colour picker, shapes and selection are shown but not yet available.
 - Layers and pins (bottom right): add, select, show/hide, rename
-  (double-click), reorder and set opacity of layers; add, delete and go to
+  (double-click), reorder, set opacity of, merge down, clear and delete
+  layers; add, delete and go to
   pins (saved views).
 - Input: pen (window tablet events, plus the macOS native fallback when Qt
   delivers the pen as a mouse) or left mouse button. Middle button or

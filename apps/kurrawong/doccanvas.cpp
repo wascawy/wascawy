@@ -6,6 +6,7 @@
 #include <QNativeGestureEvent>
 #include <QQuickWindow>
 #include <QTabletEvent>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -273,6 +274,42 @@ void DocCanvas::moveActiveLayer(bool up)
 {
     if (m_editor->move_layer(m_editor->active_layer(), up))
         edited();
+}
+
+void DocCanvas::deleteActiveLayer()
+{
+    if (m_editor->delete_active_layer())
+        edited();
+}
+
+// Shown when a command needs the layer visible (Mischief refuses too).
+static const QString kHiddenLayer =
+    QStringLiteral("The selected layer is hidden; show it to do that");
+
+// A status message that clears itself after a few seconds.
+void DocCanvas::flashStatus(const QString &s)
+{
+    setStatus(s);
+    QTimer::singleShot(3000, this, [this, s] {
+        if (m_status == s)
+            setStatus(QString());
+    });
+}
+
+void DocCanvas::clearActiveLayer()
+{
+    if (m_editor->clear_active_layer())
+        edited();
+    else
+        flashStatus(kHiddenLayer);
+}
+
+void DocCanvas::mergeActiveLayerDown()
+{
+    if (m_editor->merge_active_layer_down())
+        edited();
+    else
+        flashStatus(kHiddenLayer);
 }
 
 QVariantList DocCanvas::pins() const

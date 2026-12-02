@@ -77,9 +77,15 @@ KPanel {
                 Bar { icon: Icons.fit; tip: "Transform layer (not yet)"; enabled: false }
                 Bar { icon: Icons.pan; tip: "Move layer (not yet)"; enabled: false }
                 Bar { icon: Icons.rotate; tip: "Rotate layer (not yet)"; enabled: false }
-                Bar { icon: Icons.mergeDown; tip: "Merge down (not yet)"; enabled: false }
-                Bar { icon: Icons.clearLayer; tip: "Clear layer (not yet)"; enabled: false }
-                Bar { icon: Icons.trash; tip: "Delete layer (not yet)"; enabled: false }
+                Bar {
+                    icon: Icons.mergeDown; tip: "Merge down"
+                    // Not on the bottom layer (the list runs top to bottom).
+                    enabled: canvas.layers.length > 1
+                             && canvas.layers[canvas.layers.length - 1].index !== canvas.activeLayer
+                    onClicked: canvas.mergeActiveLayerDown()
+                }
+                Bar { icon: Icons.clearLayer; tip: "Clear layer"; onClicked: canvas.clearActiveLayer() }
+                Bar { icon: Icons.trash; tip: "Delete layer"; onClicked: canvas.deleteActiveLayer() }
             }
             Divider {}
             Column {

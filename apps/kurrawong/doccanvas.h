@@ -74,6 +74,9 @@ public:
     Q_INVOKABLE void renameLayer(int layer, const QString &name);
     // Moves the active layer up or down the stack.
     Q_INVOKABLE void moveActiveLayer(bool up);
+    Q_INVOKABLE void deleteActiveLayer();
+    Q_INVOKABLE void clearActiveLayer();
+    Q_INVOKABLE void mergeActiveLayerDown();
     Q_INVOKABLE void goToPin(int index);
     Q_INVOKABLE void addPin();
     Q_INVOKABLE void removePin(int index);
@@ -113,6 +116,7 @@ private:
     void setStatus(const QString &s);
     void setEditor(rust::Box<kw::Editor> editor, const QString &name);
     void applyTool();
+    void flashStatus(const QString &s);
     void edited();
     // Pen or mouse: `navigate` forces panning (middle button, Space).
     void pointer(Phase phase, QPointF itemPos, qreal pressure, bool navigate = false);

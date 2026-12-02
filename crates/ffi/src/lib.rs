@@ -157,6 +157,12 @@ mod ffi {
         fn set_layer_opacity(self: &mut Editor, layer: u32, opacity: f32);
         fn set_layer_name(self: &mut Editor, layer: u32, name: &str);
         fn move_layer(self: &mut Editor, layer: u32, up: bool) -> bool;
+        /// Delete, clear, merge down the active layer (as Mischief does);
+        /// false if refused (clear and merge need a visible layer, merge
+        /// one below).
+        fn delete_active_layer(self: &mut Editor) -> bool;
+        fn clear_active_layer(self: &mut Editor) -> bool;
+        fn merge_active_layer_down(self: &mut Editor) -> bool;
         fn pins(self: &Editor) -> Vec<PinInfo>;
         fn add_pin(self: &mut Editor, name: &str, matrix: Xf) -> bool;
         fn remove_pin(self: &mut Editor, index: usize);
@@ -354,6 +360,15 @@ impl Editor {
     }
     fn move_layer(&mut self, layer: u32, up: bool) -> bool {
         self.0.move_layer(layer, up)
+    }
+    fn delete_active_layer(&mut self) -> bool {
+        self.0.delete_active_layer()
+    }
+    fn clear_active_layer(&mut self) -> bool {
+        self.0.clear_active_layer()
+    }
+    fn merge_active_layer_down(&mut self) -> bool {
+        self.0.merge_active_layer_down()
     }
     fn pins(&self) -> Vec<ffi::PinInfo> {
         self.0

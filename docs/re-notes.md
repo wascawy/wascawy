@@ -324,6 +324,27 @@ rectangle by centre and size in that layer, through the pen transform.
 - Remaining differences in `image`: the shrunk, rotated photo shows fine
   grain differences (inferred: Mischief uses mipmaps when minifying).
 
+**Delete, clear, merge down** (from `appProcessDeleteActiveLayer`,
+`appProcessClearActiveLayer`, `appProcessMergeActiveLayerDown`,
+`gfxDeleteLayer`, `gfxClearLayer`, `gfxMergeLayerDown`, `gfxSaveCanvas`):
+- Delete removes the layer from the display order, decrements its
+  reference count and records canvas history entry 9; the layer below
+  becomes active. Deleting the only layer clears it instead.
+- Clear records reversible layer op 10 (the layer's first-op index,
+  matrix and zoom, 0x48 bytes), then sets the first-op index to the
+  current op count and resets the layer matrix to identity. Clear and
+  merge refuse a hidden layer ("…because it is not visible").
+- Merge down records op `0x0c` on the layer below: from layer, the upper
+  layer's opacity, the lower layer's opacity, a matrix and zoom from the
+  canvas operation-to-layer transform. The upper layer leaves the
+  display order and the lower one gets opacity 1.
+- Saving writes no action for codes 9, 10, 11 or 16; it skips every
+  action of a layer whose reference count is 0 (deleted) and actions
+  before a layer's first-op index (cleared). Saved files are compacted.
+- Kurrawong keeps the action log append-only instead: delete only leaves
+  the display order (as merged layers do) and clear appends a cut
+  covering the whole layer.
+
 **Action `0x08`** is "add layer": it appears exactly when a layer is
 created. The meaning of its argument is unknown.
 

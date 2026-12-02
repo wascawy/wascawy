@@ -108,7 +108,14 @@ struct Step {
     warnings: usize,
     replayer: Replayer,
     written: HashMap<u32, Written>,
+    /// Layer opacity and transforms, for steps that change them (clear,
+    /// merge); other steps leave them alone, as opacity changes aren't
+    /// undoable.
+    props: Option<Vec<LayerProps>>,
 }
+
+/// A layer's opacity, matrix and zoom.
+type LayerProps = (f32, Matrix, f32);
 
 /// What an undo removed, to put back.
 struct Redo {
@@ -116,6 +123,7 @@ struct Redo {
     layers: Vec<Layer>,
     order: Vec<u32>,
     active_layer: u32,
+    props: Option<Vec<LayerProps>>,
 }
 
 /// A layer as the layers panel shows it.
@@ -337,7 +345,26 @@ impl Editor {
             warnings: self.scene.warnings.len(),
             replayer: self.replayer.clone(),
             written: self.written.clone(),
+            props: None,
         }
+    }
+
+    fn layer_props(&self) -> Vec<LayerProps> {
+        self.art.document.layers.iter().map(|l| (l.opacity, l.matrix, l.zoom)).collect()
+    }
+
+    fn set_layer_props(&mut self, props: &[LayerProps]) {
+        for (l, &(opacity, matrix, zoom)) in self.art.document.layers.iter_mut().zip(props) {
+            (l.opacity, l.matrix, l.zoom) = (opacity, matrix, zoom);
+        }
+    }
+
+    /// Like `checkpoint`, also saving layer opacity and transforms.
+    fn checkpoint_with_props(&mut self) {
+        let mut step = self.step_here();
+        step.props = Some(self.layer_props());
+        self.undo.push(step);
+        self.redo.clear();
     }
 
     fn checkpoint(&mut self) {
@@ -439,6 +466,78 @@ impl Editor {
         order.swap(p, q);
         self.scene.order = order.clone();
         self.revision += 1;
+        true
+    }
+
+    /// Deletes the active layer, like Mischief: it leaves the display order
+    /// (it stays in the file, as merged layers do, so undo can bring it
+    /// back) and the layer below becomes active. The only layer is cleared
+    /// instead. Mischief doesn't save deleted layers at all; Kurrawong keeps
+    /// them out of view, which Mischief opens the same way.
+    pub fn delete_active_layer(&mut self) -> bool {
+        let order = &self.art.document.layer_order;
+        let Some(p) = order.iter().position(|&l| l == self.active_layer) else { return false };
+        if order.len() == 1 {
+            return self.clear_active_layer();
+        }
+        self.checkpoint();
+        let order = &mut self.art.document.layer_order;
+        order.remove(p);
+        self.active_layer = order[p.saturating_sub(1)];
+        self.sync_layers();
+        self.revision += 1;
+        true
+    }
+
+    /// Clears the active layer, like Mischief: everything on it so far is
+    /// erased and its transform reset. Mischief records no action (saving
+    /// drops the layer's earlier actions); Kurrawong appends a cut covering
+    /// the whole layer, which replays the same. Refused for hidden layers.
+    pub fn clear_active_layer(&mut self) -> bool {
+        let layer = self.active_layer;
+        if !self.art.document.layers.get(layer as usize).is_some_and(|l| l.visible) {
+            return false;
+        }
+        self.checkpoint_with_props();
+        let d = &mut self.art.document;
+        let l = &mut d.layers[layer as usize];
+        (l.matrix, l.zoom) = (IDENTITY, 1.0);
+        const FAR: f32 = 1.0e7;
+        d.actions.push(Action { layer, kind: ActionKind::Cut { rect: [-FAR, -FAR, 2.0 * FAR, 2.0 * FAR] } });
+        self.sync_layers();
+        self.extend_scene(self.art.document.actions.len() - 1);
+        true
+    }
+
+    /// Merges the active layer into the one below it, like Mischief: a
+    /// merge action on the layer below (with both opacities and the upper
+    /// layer's transform relative to it), the merged layer leaves the
+    /// display order, and the layer below becomes active at full opacity.
+    /// Refused for the bottom layer and hidden layers.
+    pub fn merge_active_layer_down(&mut self) -> bool {
+        let d = &self.art.document;
+        let upper = self.active_layer;
+        let Some(p) = d.layer_order.iter().position(|&l| l == upper) else { return false };
+        if p == 0 || !d.layers.get(upper as usize).is_some_and(|l| l.visible) {
+            return false;
+        }
+        let lower = d.layer_order[p - 1];
+        let (u, l) = (&d.layers[upper as usize], &d.layers[lower as usize]);
+        let (matrix, zoom) = if u.matrix == l.matrix {
+            (IDENTITY, 1.0)
+        } else {
+            let rel = Affine::from_matrix(&l.matrix).inverse().then_after(&Affine::from_matrix(&u.matrix));
+            (to_matrix(&rel), rel.scale() as f32)
+        };
+        let kind = ActionKind::MergeLayer { from_layer: upper, opacity_src: u.opacity, opacity_dst: l.opacity, matrix, zoom };
+        self.checkpoint_with_props();
+        let d = &mut self.art.document;
+        d.actions.push(Action { layer: lower, kind });
+        d.layer_order.remove(p);
+        d.layers[lower as usize].opacity = 1.0;
+        self.active_layer = lower;
+        self.sync_layers();
+        self.extend_scene(self.art.document.actions.len() - 1);
         true
     }
 
@@ -576,12 +675,17 @@ impl Editor {
     /// Undoes the last stroke or new layer from this session.
     pub fn undo(&mut self) -> bool {
         let Some(step) = self.undo.pop() else { return false };
+        let props_after = step.props.as_ref().map(|_| self.layer_props());
+        if let Some(props) = &step.props {
+            self.set_layer_props(props);
+        }
         let d = &mut self.art.document;
         self.redo.push(Redo {
             actions: d.actions.split_off(step.actions.min(d.actions.len())),
             layers: d.layers.split_off(step.layers.min(d.layers.len())),
             order: std::mem::replace(&mut d.layer_order, step.order),
             active_layer: self.active_layer,
+            props: props_after,
         });
         self.active_layer = step.active_layer;
         self.replayer = step.replayer;
@@ -598,13 +702,19 @@ impl Editor {
 
     pub fn redo(&mut self) -> bool {
         let Some(r) = self.redo.pop() else { return false };
-        let step = self.step_here();
+        let mut step = self.step_here();
+        if r.props.is_some() {
+            step.props = Some(self.layer_props());
+        }
         let from = step.actions;
         self.undo.push(step);
         let d = &mut self.art.document;
         d.layer_order = r.order;
         d.actions.extend(r.actions);
         d.layers.extend(r.layers);
+        if let Some(props) = &r.props {
+            self.set_layer_props(props);
+        }
         self.active_layer = r.active_layer;
         self.sync_layers();
         self.extend_scene(from);
@@ -834,3 +944,130 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+mod layer_command_tests {
+    use super::*;
+
+    fn draw(editor: &mut Editor, y: f32) {
+        let pts: Vec<Sample> = (0..=60).map(|i| Sample { x: 50.0 + i as f32 * 5.0, y, pressure: 0.9 }).collect();
+        editor.begin_stroke(&Affine::IDENTITY, pts[0]);
+        for &p in &pts[1..] {
+            editor.add_sample(p);
+        }
+        editor.end_stroke();
+    }
+
+    /// Darkness (0..1) at output (x, y) after saving and reopening.
+    fn ink_at(editor: &mut Editor, x: usize, y: usize) -> f32 {
+        let bytes = editor.to_bytes(&Affine::IDENTITY);
+        let doc = art_format::parse(&bytes).unwrap().document;
+        let img = render(&doc, &replay(&doc), 400, 300, RenderOptions::default());
+        1.0 - img.get(x, 300 - 1 - y).r
+    }
+
+    /// The incremental scene matches one rebuilt from the document.
+    fn assert_scene_fresh(e: &Editor) {
+        let d = e.document();
+        let fresh = gpu::build(d, &replay(d), e.px_per_unit);
+        let s = e.scene();
+        assert_eq!((&s.marker, &s.chisel, &s.pencil, &s.fill), (&fresh.marker, &fresh.chisel, &fresh.pencil, &fresh.fill));
+        assert_eq!(s.ops.len(), fresh.ops.len());
+        assert_eq!(s.order, fresh.order);
+    }
+
+    #[test]
+    fn clear_erases_the_layer_and_undoes() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        assert!(ink_at(&mut e, 200, 100) > 0.9);
+        assert!(e.clear_active_layer());
+        assert!(ink_at(&mut e, 200, 100) < 0.01, "cleared layer still has ink");
+        assert_scene_fresh(&e);
+        draw(&mut e, 200.0);
+        assert!(ink_at(&mut e, 200, 200) > 0.9, "can draw after clearing");
+        assert!(e.undo() && e.undo());
+        assert!(ink_at(&mut e, 200, 100) > 0.9, "undo brings the stroke back");
+        assert_scene_fresh(&e);
+        assert!(e.redo());
+        assert!(ink_at(&mut e, 200, 100) < 0.01);
+        assert_scene_fresh(&e);
+    }
+
+    #[test]
+    fn clear_and_merge_refuse_hidden_layers() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        e.add_layer();
+        e.set_layer_visible(1, false);
+        assert!(!e.clear_active_layer());
+        assert!(!e.merge_active_layer_down());
+        assert!(!e.can_redo());
+    }
+
+    #[test]
+    fn delete_hides_the_layer_and_undoes() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        let top = e.add_layer();
+        draw(&mut e, 200.0);
+        assert!(e.delete_active_layer());
+        assert_eq!(e.layer_order(), &[0]);
+        assert_eq!(e.active_layer(), 0);
+        assert!(ink_at(&mut e, 200, 200) < 0.01, "deleted layer still shown");
+        assert!(ink_at(&mut e, 200, 100) > 0.9);
+        assert!(e.undo());
+        assert_eq!(e.layer_order(), &[0, top]);
+        assert_eq!(e.active_layer(), top);
+        assert!(ink_at(&mut e, 200, 200) > 0.9);
+        assert!(e.redo());
+        assert_eq!(e.layer_order(), &[0]);
+    }
+
+    #[test]
+    fn deleting_the_only_layer_clears_it() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        assert!(e.delete_active_layer());
+        assert_eq!(e.layer_order(), &[0]);
+        assert!(ink_at(&mut e, 200, 100) < 0.01);
+    }
+
+    #[test]
+    fn merge_down_combines_layers_like_mischief() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        assert!(!e.merge_active_layer_down(), "bottom layer can't merge down");
+        let top = e.add_layer();
+        draw(&mut e, 200.0);
+        e.set_layer_opacity(top, 0.5);
+        let half = ink_at(&mut e, 200, 200);
+        assert!(e.merge_active_layer_down());
+        assert_eq!(e.layer_order(), &[0]);
+        assert_eq!(e.active_layer(), 0);
+        // Recorded on the layer below with both opacities, as in merge.art.
+        let last = e.document().actions.last().unwrap();
+        assert_eq!(last.layer, 0);
+        assert!(matches!(last.kind, ActionKind::MergeLayer { from_layer, opacity_src, opacity_dst, zoom, .. }
+            if from_layer == top && opacity_src == 0.5 && opacity_dst == 1.0 && zoom == 1.0));
+        assert!((ink_at(&mut e, 200, 200) - half).abs() < 0.02, "merged look changed");
+        assert!(ink_at(&mut e, 200, 100) > 0.9);
+        assert_scene_fresh(&e);
+        assert!(e.undo());
+        assert_eq!(e.layer_order(), &[0, top]);
+        assert_eq!(e.document().layers[top as usize].opacity, 0.5);
+        assert_scene_fresh(&e);
+        assert!(e.redo());
+        assert_eq!(e.layer_order(), &[0]);
+        assert_scene_fresh(&e);
+    }
+
+    #[test]
+    fn undoing_a_stroke_keeps_later_opacity_changes() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        e.set_layer_opacity(0, 0.3);
+        assert!(e.undo());
+        assert_eq!(e.document().layers[0].opacity, 0.3);
+    }
+}
