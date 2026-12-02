@@ -287,18 +287,27 @@ The float after it in the header is not alpha: it was 0.474 with no
 texture and the export was opaque. Inferred: it is the paper texture
 strength.
 
-**Paper texture** (`paper_texture`, not rendered yet): the texture is
-embedded in the file as `images[0]` (a 2048×2048 JPEG) and header field
-`0x08` becomes 1. `gfxRenderPaper` draws it:
+**Paper texture** (`paper_texture`, 49.6 dB): the texture is embedded in
+the file as `images[0]` (a 2048×2048 JPEG) and header field `0x08`
+becomes 1. `gfxRenderPaper` draws it, confirmed by
+`examples/paper-probe.rs` (bare paper within 0.66/255 on average):
 
-- the texture tinted by the paper colour (`GL_MODULATE`), texture matrix
-  scaled 1.5× and multiplied by a paper transform
-  (`ApplyPaperActiveXform`; not yet found in the file);
-- extra passes of the same texture at 3×, 6×, 12×… blended in with
-  constant alphas that depend on the zoom (an octave scheme so the grain
-  looks right at any zoom; at zoom 1 only the 3× pass, at alpha 0.125);
-- a final full-screen pass blended with constant alpha `1 − strength`
-  (`GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA`).
+- texture coordinates are output pixels divided by the texture size (GL
+  convention: pixel centres, y up), rows flipped, wrapping, trilinear
+  (mipmapped) filtering, tinted by the paper colour (`GL_MODULATE`);
+- a base pass at 1.5× scale, then extra passes blended with constant
+  alpha in an octave scheme driven by `z = 1.25 × paper zoom`: for
+  z ≥ 1 a 3× pass at α `(z − 1)/2`, and 6×, 12×… passes as z doubles; for
+  z < 1 the same with 0.5×, 0.4/f… on `1/z`. At zoom 1 that is the 3×
+  pass at α 0.125;
+- a final full-screen pass blended with constant alpha `1 − strength`;
+  it has no texture coordinates, so (inferred) it samples one texel.
+
+Unknown: the paper zoom and transform for zoomed or panned views (the
+texture matrix is multiplied by a paper matrix and `ApplyPaperActiveXform`;
+neither is in the file as far as known). The renderer draws the paper as
+at zoom 1, fixed to the output. A zoomed or panned paper sample would
+show how the paper follows the view.
 
 **Placed images** (`image_no_move`, 46.4 dB; `image`, 37.4 dB): imported
 images are embedded in the file (type 0 = JPEG, 5 = PNG) and each import
@@ -318,7 +327,7 @@ rectangle by centre and size in that layer, through the pen transform.
 **Action `0x08`** is "add layer": it appears exactly when a layer is
 created. The meaning of its argument is unknown.
 
-Not yet matched: paper textures, image minification (mipmaps?),
+Not yet matched: paper under zoomed/panned views, image minification (mipmaps?),
 merges or pastes with non-identity matrices; shape angles have never been
 non-zero.
 

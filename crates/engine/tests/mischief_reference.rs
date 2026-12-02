@@ -90,6 +90,11 @@ fn paper_colour() {
 }
 
 #[test]
+fn paper_texture() {
+    check("paper_texture", "paper_texture", false, 47.0); // 49.6 dB
+}
+
+#[test]
 fn placed_images() {
     check("image_no_move", "image_no_move", false, 44.0); // 46.4 dB, 1:1 placement
     check("image", "image", false, 35.0); // 37.4 dB, scaled and rotated

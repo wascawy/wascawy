@@ -132,9 +132,18 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
 
     // Background, then layers in display order (assumed bottom first).
     let bg = doc.background_color;
-    // Paper colour, drawn as plain RGB (RenderCanvasPaper). Textures aren't
-    // rendered yet; see docs/re-notes.md.
-    let mut out = Image::new(width, height, Px::opaque(bg.r, bg.g, bg.b));
+    // Paper: plain colour (RenderCanvasPaper), or the embedded texture
+    // tinted by it. The paper zoom/transform isn't known for zoomed views
+    // yet, so the texture is drawn as at zoom 1, fixed to the output.
+    let colour = Px::opaque(bg.r, bg.g, bg.b);
+    let texture = (doc.paper_texture != 0)
+        .then(|| doc.images.first())
+        .flatten()
+        .and_then(|img| crate::image::decode_embedded(&img.data).ok());
+    let mut out = match texture {
+        Some(tex) => crate::paper::Paper::new(&tex, colour, doc.paper_strength).render(width, height, 1.0),
+        None => Image::new(width, height, colour),
+    };
     let order: Vec<usize> = if doc.layer_order.is_empty() {
         (0..layer_count).collect()
     } else {

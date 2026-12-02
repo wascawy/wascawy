@@ -6,5 +6,6 @@
 pub mod affine;
 pub mod compare;
 pub mod image;
+pub mod paper;
 pub mod render;
 pub mod replay;
