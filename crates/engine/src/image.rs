@@ -102,9 +102,37 @@ pub fn write_png(path: &Path, width: usize, height: usize, rgba: &[u8]) -> std::
     w.write_image_data(rgba).map_err(std::io::Error::other)
 }
 
-/// Reads any 8-bit PNG and returns straight-alpha RGBA8.
+/// Reads any 8-bit PNG file and returns straight-alpha RGBA8.
 pub fn read_png(path: &Path) -> std::io::Result<(usize, usize, Vec<u8>)> {
-    let mut dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path)?));
+    decode_png(std::io::BufReader::new(std::fs::File::open(path)?))
+}
+
+/// Decodes an image embedded in an .art file (PNG or JPEG, by content).
+pub fn decode_embedded(data: &[u8]) -> std::io::Result<Image> {
+    let (w, h, rgba) = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        decode_png(std::io::Cursor::new(data))?
+    } else if data.starts_with(&[0xff, 0xd8]) {
+        decode_jpeg(data)?
+    } else {
+        return Err(std::io::Error::other("embedded image is neither PNG nor JPEG"));
+    };
+    Ok(Image::from_rgba8(w, h, &rgba))
+}
+
+fn decode_jpeg(data: &[u8]) -> std::io::Result<(usize, usize, Vec<u8>)> {
+    let mut dec = jpeg_decoder::Decoder::new(data);
+    let pixels = dec.decode().map_err(std::io::Error::other)?;
+    let info = dec.info().ok_or_else(|| std::io::Error::other("JPEG without header"))?;
+    let rgba = match info.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => pixels.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        jpeg_decoder::PixelFormat::L8 => pixels.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        other => return Err(std::io::Error::other(format!("unsupported JPEG pixel format {other:?}"))),
+    };
+    Ok((info.width as usize, info.height as usize, rgba))
+}
+
+fn decode_png(reader: impl std::io::BufRead + std::io::Seek) -> std::io::Result<(usize, usize, Vec<u8>)> {
+    let mut dec = png::Decoder::new(reader);
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = dec.read_info().map_err(std::io::Error::other)?;
     let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];

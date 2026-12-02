@@ -3,7 +3,8 @@
 //!   cargo run -p art-format --example art-dump -- drawing.art [--actions] [--points] [--raw out.bin]
 //!
 //! `--actions` lists every action; `--points` prints every stroke point;
-//! `--raw` writes the decompressed document.
+//! `--raw` writes the decompressed document; `--images DIR` writes the
+//! embedded images (paper texture, placed images) to DIR.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +12,7 @@ use art_format::{ActionKind, parse};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+    let Some(path) = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--images" && args[i - 1] != "--raw")).map(|(_, a)| a) else {
         eprintln!("usage: art-dump <file.art> [--actions] [--raw out.bin]");
         std::process::exit(2);
     };
@@ -26,12 +27,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let art = parse(&bytes)?;
     let d = &art.document;
+    if let Some(i) = args.iter().position(|a| a == "--images") {
+        let dir = std::path::Path::new(args.get(i + 1).ok_or("--images needs a directory")?);
+        std::fs::create_dir_all(dir)?;
+        for (n, img) in d.images.iter().enumerate() {
+            let ext = match img.data.get(..4) {
+                Some([0xff, 0xd8, ..]) => "jpg",
+                Some([0x89, b'P', b'N', b'G']) => "png",
+                _ => "bin",
+            };
+            let path = dir.join(format!("image{n}-kind{}.{ext}", img.kind));
+            std::fs::write(&path, &img.data)?;
+            eprintln!("wrote {}", path.display());
+        }
+    }
     println!("file: {path} ({} bytes)", bytes.len());
     println!("container: {:?} version {:#x}, {} pins", art.magic, art.container_version, art.pins.len());
     for pin in &art.pins {
         println!("  pin {:?} matrix {:?}", pin.name, pin.matrix);
     }
-    println!("document version {}, background {:?} alpha {}", d.version, d.background_color, d.background_alpha);
+    println!(
+        "document version {}, paper colour {:?}, texture {}, strength {}",
+        d.version, d.background_color, d.paper_texture, d.paper_strength
+    );
+    println!(
+        "unknown fields: 0x13 {}, 0x17 {}, 0x1b {}, 0x1f {}, 0x42 {}, 0x46 {:#x} ({}f)",
+        d.unknown_13, d.unknown_17, d.unknown_1b, d.unknown_1f, d.unknown_42, d.unknown_46,
+        f32::from_bits(d.unknown_46)
+    );
     println!("pen: kind {} color {:?} {:?} eraser {}", d.pen.kind, d.pen.color, d.pen.settings, d.pen.is_eraser);
     println!("view zoom {}, matrix {:?}", d.view_zoom, d.view_matrix);
     println!("layers ({}), order {:?}:", d.layers.len(), d.layer_order);
@@ -90,7 +113,7 @@ fn kind_name(kind: &ActionKind) -> &'static str {
         ActionKind::Rect { .. } => "rect",
         ActionKind::Ellipse { .. } => "ellipse",
         ActionKind::DrawImage { .. } => "draw_image",
-        ActionKind::Unknown08(_) => "unknown_08",
+        ActionKind::AddLayer(_) => "add_layer",
         ActionKind::MergeLayer { .. } => "merge_layer",
         ActionKind::LayerTransform { .. } => "layer_transform",
         ActionKind::Cut { .. } => "cut",

@@ -281,8 +281,46 @@ recorded like strokes, in the coordinates of the view they were drawn in,
 and placed by the pen transform (here a 31° rotation). Their angle field
 stays 0, so it may never be used.
 
-Not yet matched: images, paper colour and textures, merges or pastes
-with non-identity matrices; shape angles have never been non-zero.
+**Paper colour** (`paper_colour`, 53.3 dB): the background is the paper
+colour as plain RGB (`RenderCanvasPaper` fills a quad with `glColor3ubv`).
+The float after it in the header is not alpha: it was 0.474 with no
+texture and the export was opaque. Inferred: it is the paper texture
+strength.
+
+**Paper texture** (`paper_texture`, not rendered yet): the texture is
+embedded in the file as `images[0]` (a 2048×2048 JPEG) and header field
+`0x08` becomes 1. `gfxRenderPaper` draws it:
+
+- the texture tinted by the paper colour (`GL_MODULATE`), texture matrix
+  scaled 1.5× and multiplied by a paper transform
+  (`ApplyPaperActiveXform`; not yet found in the file);
+- extra passes of the same texture at 3×, 6×, 12×… blended in with
+  constant alphas that depend on the zoom (an octave scheme so the grain
+  looks right at any zoom; at zoom 1 only the 3× pass, at alpha 0.125);
+- a final full-screen pass blended with constant alpha `1 − strength`
+  (`GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA`).
+
+**Placed images** (`image_no_move`, 46.4 dB; `image`, 37.4 dB): imported
+images are embedded in the file (type 0 = JPEG, 5 = PNG) and each import
+creates its own layer. Action `0x07` places image `image_id` as a
+rectangle by centre and size in that layer, through the pen transform.
+
+- The rectangle's bottom-left corner is snapped down to whole units
+  (`floor`); size is kept. At 1:1 every sample then lands on a texel
+  centre, so the export is pixel-exact (verified: image pixel (i, j) at
+  export pixel (682 + i, 395 + j) with zero difference).
+- Sampling is bilinear. Without the snap, half-unit corners (odd sizes
+  centred on whole units) put samples between texels and blur the image;
+  scaled images were then ~1 px off.
+- Remaining differences in `image`: the shrunk, rotated photo shows fine
+  grain differences (inferred: Mischief uses mipmaps when minifying).
+
+**Action `0x08`** is "add layer": it appears exactly when a layer is
+created. The meaning of its argument is unknown.
+
+Not yet matched: paper textures, image minification (mipmaps?),
+merges or pastes with non-identity matrices; shape angles have never been
+non-zero.
 
 ## Image export (observed from a sample)
 

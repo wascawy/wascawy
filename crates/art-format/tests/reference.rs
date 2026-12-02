@@ -39,7 +39,8 @@ fn parse_empty_document() {
     assert_eq!(d.version, 2);
     assert_eq!(d.active_layer, 0);
     assert_eq!(d.background_color, Rgb { r: 220, g: 220, b: 220 });
-    assert_eq!(d.background_alpha, 1.0);
+    assert_eq!(d.paper_strength, 1.0);
+    assert_eq!(d.paper_texture, 0);
     assert_eq!((d.unknown_13, d.unknown_17, d.unknown_1b, d.unknown_1f), (1, 1, 0, 0));
     assert_eq!(d.pen.kind, 1);
     assert_eq!(d.pen.color, Rgb { r: 105, g: 250, b: 206 });
@@ -56,7 +57,7 @@ fn parse_empty_document() {
     assert!(d.layers[0].visible);
     assert_eq!(d.layers[0].unknown_count, 392);
     assert!(d.images.is_empty());
-    assert_eq!(d.actions, vec![Action { layer: 0, kind: ActionKind::Unknown08(0) }]);
+    assert_eq!(d.actions, vec![Action { layer: 0, kind: ActionKind::AddLayer(0) }]);
     assert!(d.sketch_layers.is_empty());
     assert!(d.trailing.is_empty());
 }

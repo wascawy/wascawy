@@ -85,6 +85,17 @@ fn merge_down() {
 }
 
 #[test]
+fn paper_colour() {
+    check("paper_colour", "paper_colour", false, 50.0); // 53.3 dB
+}
+
+#[test]
+fn placed_images() {
+    check("image_no_move", "image_no_move", false, 44.0); // 46.4 dB, 1:1 placement
+    check("image", "image", false, 35.0); // 37.4 dB, scaled and rotated
+}
+
+#[test]
 fn cut_copy_and_paste() {
     check("cut_paste", "cut_paste", false, 44.0); // 46.1 dB
 }

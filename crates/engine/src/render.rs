@@ -10,6 +10,7 @@ use art_format::Document;
 use pen_core::Sample;
 use pen_core::fit::{FitScale, process_scaled};
 
+pub use crate::affine::Affine;
 use crate::image::{Image, Px};
 use crate::replay::{Op, Pen, Replay, StrokeOp};
 
@@ -24,52 +25,6 @@ pub struct RenderOptions {
 impl Default for RenderOptions {
     fn default() -> Self {
         RenderOptions { fit: true, quantize: true }
-    }
-}
-
-/// 2D part of a column-major 4×4 matrix: `x' = a·x + c·y + tx`,
-/// `y' = b·x + d·y + ty`.
-#[derive(Debug, Clone, Copy)]
-pub struct Affine {
-    a: f64,
-    b: f64,
-    c: f64,
-    d: f64,
-    tx: f64,
-    ty: f64,
-}
-
-impl Affine {
-    pub fn from_matrix(m: &art_format::Matrix) -> Self {
-        let m = m.map(f64::from);
-        Affine { a: m[0], b: m[1], c: m[4], d: m[5], tx: m[12], ty: m[13] }
-    }
-
-    /// `self ∘ other` (apply `other` first).
-    pub fn then_after(&self, other: &Affine) -> Self {
-        Affine {
-            a: self.a * other.a + self.c * other.b,
-            b: self.b * other.a + self.d * other.b,
-            c: self.a * other.c + self.c * other.d,
-            d: self.b * other.c + self.d * other.d,
-            tx: self.a * other.tx + self.c * other.ty + self.tx,
-            ty: self.b * other.tx + self.d * other.ty + self.ty,
-        }
-    }
-
-    pub fn apply(&self, (x, y, p): (f64, f64, f64)) -> (f64, f64, f64) {
-        (self.a * x + self.c * y + self.tx, self.b * x + self.d * y + self.ty, p)
-    }
-
-    /// Uniform scale factor (assumes no shear).
-    pub fn scale(&self) -> f64 {
-        (self.a * self.d - self.b * self.c).abs().sqrt()
-    }
-
-    pub fn inverse(&self) -> Self {
-        let det = self.a * self.d - self.b * self.c;
-        let (a, b, c, d) = (self.d / det, -self.b / det, -self.c / det, self.a / det);
-        Affine { a, b, c, d, tx: -(a * self.tx + c * self.ty), ty: -(b * self.tx + d * self.ty) }
     }
 }
 
@@ -96,8 +51,20 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
     let mut coverage = Coverage::new(width, height);
     let to_output: Vec<Affine> = (0..layer_count).map(|i| layer_to_output(doc, i)).collect();
 
+    // Embedded images, decoded on first use.
+    let mut decoded: Vec<Option<Image>> = vec![None; doc.images.len()];
+
     for op in &replay.ops {
         match op {
+            Op::Image { layer, image, to_layer, .. } => {
+                let li = (*layer as usize).min(layer_count - 1);
+                let Some(entry) = decoded.get_mut(*image as usize) else { continue };
+                if entry.is_none() {
+                    *entry = crate::image::decode_embedded(&doc.images[*image as usize].data).ok();
+                }
+                let Some(src) = entry.as_ref() else { continue };
+                draw_image(&mut layers[li], src, &to_output[li].then_after(to_layer), opts);
+            }
             Op::Draw(stroke) => {
                 let li = (stroke.layer as usize).min(layer_count - 1);
                 draw_stroke(&mut layers[li], &mut coverage, stroke, &to_output[li], opts);
@@ -165,7 +132,9 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
 
     // Background, then layers in display order (assumed bottom first).
     let bg = doc.background_color;
-    let mut out = Image::new(width, height, Px::opaque(bg.r, bg.g, bg.b).scale(doc.background_alpha));
+    // Paper colour, drawn as plain RGB (RenderCanvasPaper). Textures aren't
+    // rendered yet; see docs/re-notes.md.
+    let mut out = Image::new(width, height, Px::opaque(bg.r, bg.g, bg.b));
     let order: Vec<usize> = if doc.layer_order.is_empty() {
         (0..layer_count).collect()
     } else {
@@ -181,6 +150,46 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
         }
     }
     out
+}
+
+/// Draws `src` into `layer`, where `xf` maps image coordinates (u, v in
+/// 0..1, v down) to output pixels. Bilinear sampling (texel centres at
+/// half-integers); quad edges aren't anti-aliased: pixel centres inside
+/// are drawn.
+fn draw_image(layer: &mut Image, src: &Image, xf: &Affine, opts: RenderOptions) {
+    let back = xf.inverse();
+    let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(u, v)| xf.apply((u, v, 0.0)));
+    let (x0, x1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), c| (lo.min(c.0), hi.max(c.0)));
+    let (y0, y1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), c| (lo.min(c.1), hi.max(c.1)));
+    let Some((px0, px1, py0, py1)) = pixel_range(layer, x0, x1, y0, y1) else { return };
+    let (sw, sh) = (src.width as f64, src.height as f64);
+    let texel = |x: isize, y: isize| src.get(x.clamp(0, src.width as isize - 1) as usize, y.clamp(0, src.height as isize - 1) as usize);
+    let mix = |a: Px, b: Px, t: f32| Px {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a + (b.a - a.a) * t,
+    };
+    for py in py0..=py1 {
+        for px in px0..=px1 {
+            let (cx, cy) = centre(layer, px, py);
+            let (u, v, _) = back.apply((cx, cy, 0.0));
+            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                continue;
+            }
+            let (fx, fy) = (u * sw - 0.5, v * sh - 0.5);
+            let (ix, iy) = (fx.floor(), fy.floor());
+            let (tx, ty) = ((fx - ix) as f32, (fy - iy) as f32);
+            let (ix, iy) = (ix as isize, iy as isize);
+            let top = mix(texel(ix, iy), texel(ix + 1, iy), tx);
+            let bottom = mix(texel(ix, iy + 1), texel(ix + 1, iy + 1), tx);
+            let dst = layer.get_mut(px, py);
+            *dst = mix(top, bottom, ty).over(*dst);
+            if opts.quantize {
+                *dst = dst.quantized();
+            }
+        }
+    }
 }
 
 /// Draws one stroke into `layer`, mapping layer space to output with `xf`.

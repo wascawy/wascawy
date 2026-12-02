@@ -3,6 +3,7 @@
 //! For now this holds the CPU reference renderer used to compare against
 //! images exported from Mischief (`examples/art-compare.rs`).
 
+pub mod affine;
 pub mod compare;
 pub mod image;
 pub mod render;

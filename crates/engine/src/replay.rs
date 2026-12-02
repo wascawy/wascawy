@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use art_format::{ActionKind, Document, Matrix, PenSettings, Rgb};
 
+use crate::affine::Affine;
+
 /// Pen state that applies to a stroke.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pen {
@@ -32,6 +34,9 @@ pub struct StrokeOp {
 #[derive(Debug, Clone)]
 pub enum Op {
     Draw(StrokeOp),
+    /// Draw `Document::images[image]` on `layer`. `to_layer` maps image
+    /// coordinates (u, v in 0..1, v pointing down) to layer space.
+    Image { action: usize, layer: u32, image: u32, to_layer: Affine },
     /// Composite layer `from` onto layer `into`, then empty `from`.
     Merge { action: usize, into: u32, from: u32, opacity_src: f32, opacity_dst: f32 },
     /// Clear the layer inside `rect` (`[x, y, w, h]`, layer units, y up).
@@ -145,6 +150,18 @@ pub fn replay(doc: &Document) -> Replay {
                 });
             }
             ActionKind::Cut { rect } => out.ops.push(Op::Cut { action: i, layer: action.layer, rect: *rect }),
+            // Placed images: a rectangle by centre and size, positioned like
+            // strokes (through the pen transform).
+            ActionKind::DrawImage { dst_center, dst_size, image_id, .. } => {
+                let [cx, cy] = dst_center.map(f64::from);
+                let [w, h] = dst_size.map(f64::from);
+                // The bottom-left corner is snapped to whole units (inferred
+                // from a 1:1 export: with it, samples land on texel centres).
+                let (left, bottom) = ((cx - w / 2.0).floor(), (cy - h / 2.0).floor());
+                let rect = Affine { a: w, b: 0.0, c: 0.0, d: -h, tx: left, ty: bottom + h };
+                let to_layer = Affine::from_matrix(&state.transform.0).then_after(&rect);
+                out.ops.push(Op::Image { action: i, layer: action.layer, image: *image_id, to_layer });
+            }
             ActionKind::Paste { from_layer, rect, matrix1, matrix2, .. } => out.ops.push(Op::Paste {
                 action: i,
                 layer: action.layer,
@@ -155,7 +172,7 @@ pub fn replay(doc: &Document) -> Replay {
             }),
             // Layer moves are undo history; the document header holds each
             // layer's final matrix, which the renderer applies.
-            ActionKind::Unknown08(_) | ActionKind::LayerTransform { .. } => {}
+            ActionKind::AddLayer(_) | ActionKind::LayerTransform { .. } => {}
             other => out.warnings.push(format!("action {i}: {} not rendered yet", kind_name(other))),
         }
     }
@@ -219,7 +236,7 @@ fn kind_name(kind: &ActionKind) -> &'static str {
         ActionKind::Rect { .. } => "rectangle",
         ActionKind::Ellipse { .. } => "ellipse",
         ActionKind::DrawImage { .. } => "image",
-        ActionKind::Unknown08(_) => "action 0x08",
+        ActionKind::AddLayer(_) => "add layer",
         ActionKind::MergeLayer { .. } => "layer merge",
         ActionKind::LayerTransform { .. } => "layer transform",
         ActionKind::Cut { .. } => "cut",

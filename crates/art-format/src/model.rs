@@ -48,9 +48,14 @@ pub struct Rgb {
 pub struct Document {
     pub version: u32,
     pub active_layer: u32,
-    pub unknown_08: u32,
+    /// 1 when a paper texture is used, stored as `images[0]`; 0 otherwise.
+    /// (Inferred from samples.)
+    pub paper_texture: u32,
+    /// Paper colour. Drawn as plain RGB.
     pub background_color: Rgb,
-    pub background_alpha: f32,
+    /// Paper texture strength, 0..1. Stored even without a texture; it is
+    /// not the background's transparency. (Inferred from samples.)
+    pub paper_strength: f32,
     pub unknown_13: u32,
     pub unknown_17: u32,
     pub unknown_1b: u32,
@@ -155,8 +160,9 @@ pub enum ActionKind {
         src_size: [u32; 2],
         image_id: u32,
     },
-    /// `0x08`: unknown; seen as the only action in an empty document.
-    Unknown08(u32),
+    /// `0x08`: a layer was created (the action's layer). The meaning of the
+    /// argument isn't known yet.
+    AddLayer(u32),
     /// `0x0c`: merge another layer into this one.
     MergeLayer {
         from_layer: u32,

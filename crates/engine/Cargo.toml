@@ -6,5 +6,6 @@ license.workspace = true
 
 [dependencies]
 art-format = { version = "0.1.0", path = "../art-format" }
+jpeg-decoder = "0.3.2"
 pen-core = { version = "0.1.0", path = "../pen-core" }
 png = "0.18.1"

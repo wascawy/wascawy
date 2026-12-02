@@ -130,9 +130,9 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
     let mut r = Reader::new(body, "document");
     let version = r.u32()?;
     let active_layer = r.u32()?;
-    let unknown_08 = r.u32()?;
+    let paper_texture = r.u32()?;
     let background_color = r.rgb()?;
-    let background_alpha = r.f32()?;
+    let paper_strength = r.f32()?;
     let unknown_13 = r.u32()?;
     let unknown_17 = r.u32()?;
     let unknown_1b = r.u32()?;
@@ -192,9 +192,9 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
     Ok(Document {
         version,
         active_layer,
-        unknown_08,
+        paper_texture,
         background_color,
-        background_alpha,
+        paper_strength,
         unknown_13,
         unknown_17,
         unknown_1b,
@@ -263,7 +263,7 @@ fn action_kind(r: &mut Reader, index: usize, offset: usize) -> Result<ActionKind
             src_size: [r.u32()?, r.u32()?],
             image_id: r.u32()?,
         },
-        0x08 => ActionKind::Unknown08(r.u32()?),
+        0x08 => ActionKind::AddLayer(r.u32()?),
         0x0c => ActionKind::MergeLayer {
             from_layer: r.u32()?,
             opacity_src: r.f32()?,
