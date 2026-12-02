@@ -1,7 +1,18 @@
 # Kurrawong app
 
-Qt 6 / QML app with a GPU renderer for Mischief documents. For now it's a
-viewer: open an `.art` file, pan and zoom.
+Qt 6 / QML app with a GPU renderer for Mischief documents: open, draw,
+undo and save `.art` files.
+
+- Drawing: pen (tablet events at the window; on macOS a native fallback
+  when Qt delivers the pen as a mouse) or left mouse button. Marker,
+  pencil, chisel and eraser; size, opacity and colour in the toolbar.
+  Strokes are recorded like Mischief's (view coordinates + pen transform,
+  curve-fit smoothing, 1/32-unit steps) by `crates/engine/src/editor.rs`.
+- Pan: middle button, Space + drag, or two-finger scroll. Zoom: pinch or
+  Cmd/Ctrl + scroll.
+- Saving: Save As writes an `.art` file (via a temporary file, so a failed
+  save can't damage an existing drawing). Opened files are never
+  overwritten until you choose Save As.
 
 - `scenerenderer.*`: draws a scene (built by `crates/engine/src/gpu.rs`)
   with QRhi: one texture per layer, operations in action-log order, then
@@ -11,8 +22,8 @@ viewer: open an `.art` file, pan and zoom.
   densest fragment per pixel (two passes: depth-only max, then colour with
   depth EQUAL and a per-stroke stencil reference), matching the CPU
   reference renderer.
-- `doccanvas.*`: the canvas item; `crates/ffi` is the Rust bridge (`cxx`,
-  built by Corrosion).
+- `doccanvas.*`: the canvas item and input; `macpen.*`: macOS pen
+  fallback; `crates/ffi` is the Rust bridge (`cxx`, built by Corrosion).
 
 ## Build and run
 
@@ -23,7 +34,7 @@ cmake --build target/kurrawong-build -j 8
 open target/kurrawong-build/kurrawong.app --args /path/to/drawing.art
 ```
 
-Drag or two-finger scroll to pan; pinch or Cmd-scroll to zoom.
+Shortcuts: Cmd+N/O/S, Shift+Cmd+S, Cmd+Z, E toggles the eraser.
 
 ## Checking against Mischief
 

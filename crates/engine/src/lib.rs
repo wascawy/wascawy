@@ -5,6 +5,7 @@
 
 pub mod affine;
 pub mod compare;
+pub mod editor;
 pub mod geometry;
 pub mod gpu;
 pub mod image;

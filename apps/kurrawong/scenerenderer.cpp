@@ -88,6 +88,13 @@ void SceneRenderer::setScene(rust::Box<kw::Scene> scene)
     m_geometryDirty = true;
 }
 
+void SceneRenderer::setLive(rust::Box<kw::Scene> live)
+{
+    m_liveOps = live->ops();
+    m_live.emplace(std::move(live));
+    m_liveDirty = true;
+}
+
 Affine2 SceneRenderer::savedView() const
 {
     return m_scene ? Affine2::from((*m_scene)->view()) : Affine2{};
@@ -122,6 +129,10 @@ void SceneRenderer::releaseResources()
     m_chisel.reset();
     m_pencil.reset();
     m_fill.reset();
+    m_liveMarker.reset();
+    m_liveChisel.reset();
+    m_livePencil.reset();
+    m_liveDirty = m_live.has_value();
     m_quad.reset();
     m_ubuf.reset();
     m_uboSlots = 0;
@@ -264,7 +275,8 @@ void SceneRenderer::ensureTargets(QSize size)
     }
 
     // Uniform slots: one per op plus one per layer for compositing.
-    const quint32 slotCount = quint32(m_ops.size() + layerCount + 1);
+    // Live ops get slots too; allow for a long stroke without reallocating.
+    const quint32 slotCount = quint32(m_ops.size() + std::max<size_t>(m_liveOps.size(), 64) + layerCount + 1);
     if (slotCount > m_uboSlots) {
         m_uboSlots = std::max(slotCount, m_uboSlots * 2);
         m_ubuf.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, m_uboSlots * m_uboStride));
@@ -350,6 +362,15 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         m_geometryDirty = false;
         m_targetSize = {}; // slot count may have changed
     }
+    if (m_liveDirty && m_live) {
+        const kw::Scene &s = **m_live;
+        m_liveMarker = staticBuffer(rhi, u, s.marker_vertices());
+        m_liveChisel = staticBuffer(rhi, u, s.chisel_vertices());
+        m_livePencil = staticBuffer(rhi, u, s.pencil_vertices());
+        m_liveDirty = false;
+        if (quint32(m_ops.size() + m_liveOps.size() + m_targets.size() + 1) > m_uboSlots)
+            m_targetSize = {};
+    }
     ensureTargets(size);
     ensureCompositePipeline(target->renderPassDescriptor());
 
@@ -364,14 +385,25 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         return i < m_layers.size() ? canvasToOutput * Affine2::from(m_layers[i].matrix) : canvasToOutput;
     };
 
+    // The document's operations, then the live stroke's (source 1).
+    std::vector<std::pair<const kw::Op *, int>> all;
+    all.reserve(m_ops.size() + m_liveOps.size());
+    for (const kw::Op &op : m_ops)
+        all.emplace_back(&op, 0);
+    for (const kw::Op &op : m_liveOps)
+        all.emplace_back(&op, 1);
+    QRhiBuffer *markerBuf[2] = {m_marker.get(), m_liveMarker.get()};
+    QRhiBuffer *pencilBuf[2] = {m_pencil.get(), m_livePencil.get()};
+    QRhiBuffer *chiselBuf[2] = {m_chisel.get(), m_liveChisel.get()};
+
     // Fill uniform slots, assigning depth bands per pass as the draw loop
     // below will group them (a new pass starts on a layer change or merge).
     std::vector<char> ubo(size_t(m_uboSlots) * m_uboStride, 0);
     {
         int64_t passLayer = -1;
         int band = 0;
-        for (size_t i = 0; i < m_ops.size(); ++i) {
-            const kw::Op &op = m_ops[i];
+        for (size_t i = 0; i < all.size(); ++i) {
+            const kw::Op &op = *all[i].first;
             Uniforms un{};
             if (op.kind == 2 || int64_t(op.layer) != passLayer || band >= kMaxBands) {
                 passLayer = op.kind == 2 ? -1 : int64_t(op.layer);
@@ -403,7 +435,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         for (size_t l = 0; l < layerCount; ++l) {
             Uniforms un{};
             un.flags[2] = l < m_layers.size() ? m_layers[l].opacity : 1.0f;
-            std::memcpy(ubo.data() + (m_ops.size() + l) * m_uboStride, &un, sizeof un);
+            std::memcpy(ubo.data() + (all.size() + l) * m_uboStride, &un, sizeof un);
         }
         // Paper texture slot (after the layer slots).
         Uniforms paper{};
@@ -422,7 +454,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             paper.paperInfo[2] = float(m_paperTexture->pixelSize().width());
             paper.paperInfo[3] = float(m_paperTexture->pixelSize().height());
         }
-        std::memcpy(ubo.data() + (m_ops.size() + layerCount) * m_uboStride, &paper, sizeof paper);
+        std::memcpy(ubo.data() + (all.size() + layerCount) * m_uboStride, &paper, sizeof paper);
     }
     u->updateDynamicBuffer(m_ubuf.get(), 0, quint32(ubo.size()), ubo.data());
 
@@ -446,8 +478,9 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         band = 0;
     };
 
-    for (size_t i = 0; i < m_ops.size(); ++i) {
-        const kw::Op &op = m_ops[i];
+    for (size_t i = 0; i < all.size(); ++i) {
+        const kw::Op &op = *all[i].first;
+        const int source = all[i].second;
         const uint32_t layer = std::min<uint32_t>(op.layer, uint32_t(layerCount - 1));
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(i) * m_uboStride);
         if (op.kind == 2) { // merge `from` into `layer`
@@ -488,7 +521,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             continue;
         }
         const int brush = std::clamp<int>(op.brush, 0, 2);
-        QRhiBuffer *vbuf = brush == kMarker ? m_marker.get() : brush == kPencil ? m_pencil.get() : m_chisel.get();
+        QRhiBuffer *vbuf = brush == kMarker ? markerBuf[source] : brush == kPencil ? pencilBuf[source] : chiselBuf[source];
         const QRhiCommandBuffer::VertexInput vin(vbuf, 0);
         if (brush != kPencil) {
             cb->setGraphicsPipeline(m_maxPipelines[brush].get());
@@ -512,7 +545,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     cb->setViewport(viewport);
     const QRhiCommandBuffer::VertexInput vin(m_quad.get(), 0);
     if (m_paperSrb) {
-        const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(m_ops.size() + layerCount) * m_uboStride);
+        const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(all.size() + layerCount) * m_uboStride);
         cb->setGraphicsPipeline(m_paperPipeline.get());
         cb->setShaderResources(m_paperSrb.get(), 1, &ofs);
         cb->setVertexInput(0, 1, &vin);
@@ -522,7 +555,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     for (uint32_t layer : m_order) {
         if (layer >= layerCount || !touched[layer] || (layer < m_layers.size() && !m_layers[layer].visible))
             continue;
-        const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(m_ops.size() + layer) * m_uboStride);
+        const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(all.size() + layer) * m_uboStride);
         cb->setShaderResources(m_targets[layer].srb.get(), 1, &ofs);
         cb->setVertexInput(0, 1, &vin);
         cb->draw(6);

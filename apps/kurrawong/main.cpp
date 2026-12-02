@@ -1,4 +1,4 @@
-// Kurrawong: a Mischief-compatible drawing app (viewer for now).
+// Kurrawong: a Mischief-compatible drawing app.
 //
 //   kurrawong [file.art]
 //   kurrawong --export file.art out.png WIDTHxHEIGHT
@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <memory>
 
+#include "macpen.h"
 #include "scenerenderer.h"
 
 namespace {
@@ -100,6 +101,9 @@ int main(int argc, char *argv[])
         return exportImage(args[2], args[3], size);
     }
 
+    // Deliver every tablet sample, and read native pen pressure on macOS.
+    QCoreApplication::setAttribute(Qt::AA_CompressTabletEvents, false);
+    macPenInstall();
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(
         QStringLiteral("initialFile"),

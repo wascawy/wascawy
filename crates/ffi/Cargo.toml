@@ -11,3 +11,4 @@ crate-type = ["staticlib"]
 art-format = { version = "0.1.0", path = "../art-format" }
 cxx = "1.0.205"
 kurrawong-engine = { version = "0.1.0", path = "../engine" }
+pen-core = { version = "0.1.0", path = "../pen-core" }

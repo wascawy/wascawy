@@ -2,7 +2,9 @@
 //! hands the GPU renderer its scene (see `kurrawong_engine::gpu`).
 
 use kurrawong_engine::affine::Affine;
+use kurrawong_engine::editor::{self, Tool};
 use kurrawong_engine::gpu::{self, Brush, GpuOp, GpuScene};
+use pen_core::Sample;
 
 #[cxx::bridge(namespace = "kw")]
 mod ffi {
@@ -58,7 +60,49 @@ mod ffi {
         opacity_dst: f32,
     }
 
+    /// The pen for new strokes. `kind`: 0 marker, 1 pencil, 2 chisel.
+    /// Size is in screen pixels; `size_min`/`opacity_min` are pressure
+    /// sensitivities (0 none, 1 full).
+    #[derive(Clone, Copy)]
+    struct ToolSettings {
+        kind: u32,
+        r: u8,
+        g: u8,
+        b: u8,
+        size: f32,
+        size_min: f32,
+        opacity: f32,
+        opacity_min: f32,
+        noise: f32,
+        eraser: bool,
+    }
+
     extern "Rust" {
+        type Editor;
+        fn new_editor() -> Box<Editor>;
+        fn open_editor(path: &str) -> Result<Box<Editor>>;
+        /// Writes the document, saving `view` (canvas → output pixels).
+        fn save(self: &mut Editor, path: &str, view: Xf) -> Result<()>;
+        /// The view saved in the document.
+        fn saved_view(self: &Editor) -> Xf;
+        /// Bumped when the document's scene changes / when the live stroke does.
+        fn revision(self: &Editor) -> u64;
+        fn live_revision(self: &Editor) -> u64;
+        /// Copies of the document scene and the in-progress stroke's scene.
+        fn snapshot(self: &Editor) -> Box<Scene>;
+        fn live_snapshot(self: &Editor) -> Box<Scene>;
+        fn editor_warnings(self: &Editor) -> Vec<String>;
+        /// Samples are in output pixels (y up) of the view `view`.
+        fn begin_stroke(self: &mut Editor, view: Xf, x: f32, y: f32, pressure: f32);
+        fn add_sample(self: &mut Editor, x: f32, y: f32, pressure: f32);
+        fn end_stroke(self: &mut Editor);
+        fn cancel_stroke(self: &mut Editor);
+        fn undo(self: &mut Editor) -> bool;
+        fn can_undo(self: &Editor) -> bool;
+        fn tool(self: &Editor) -> ToolSettings;
+        fn set_tool(self: &mut Editor, tool: ToolSettings);
+        fn set_smoothing(self: &mut Editor, passes: u32);
+
         type Scene;
         /// Opens an .art file and builds its GPU scene.
         fn open_scene(path: &str) -> Result<Box<Scene>>;
@@ -89,6 +133,100 @@ mod ffi {
 }
 
 pub struct Scene(GpuScene);
+
+pub struct Editor(editor::Editor);
+
+fn affine(x: &ffi::Xf) -> Affine {
+    Affine { a: x.a as f64, b: x.b as f64, c: x.c as f64, d: x.d as f64, tx: x.tx as f64, ty: x.ty as f64 }
+}
+
+fn new_editor() -> Box<Editor> {
+    Box::new(Editor(editor::Editor::new()))
+}
+
+fn open_editor(path: &str) -> Result<Box<Editor>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    editor::Editor::from_bytes(&bytes).map(|e| Box::new(Editor(e))).map_err(|e| format!("{path}: {e}"))
+}
+
+impl Editor {
+    fn save(&mut self, path: &str, view: ffi::Xf) -> Result<(), String> {
+        let bytes = self.0.to_bytes(&affine(&view));
+        // Write to a temporary file first so a failed save can't truncate
+        // an existing drawing.
+        let tmp = format!("{path}.kurrawong-tmp");
+        std::fs::write(&tmp, bytes).map_err(|e| format!("{path}: {e}"))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
+    }
+    fn saved_view(&self) -> ffi::Xf {
+        xf(&Affine::from_matrix(&self.0.document().view_matrix))
+    }
+    fn revision(&self) -> u64 {
+        self.0.revision()
+    }
+    fn live_revision(&self) -> u64 {
+        self.0.live_revision()
+    }
+    fn snapshot(&self) -> Box<Scene> {
+        Box::new(Scene(self.0.scene().clone()))
+    }
+    fn live_snapshot(&self) -> Box<Scene> {
+        Box::new(Scene(self.0.live_scene().clone()))
+    }
+    fn editor_warnings(&self) -> Vec<String> {
+        self.0.scene().warnings.clone()
+    }
+    fn begin_stroke(&mut self, view: ffi::Xf, x: f32, y: f32, pressure: f32) {
+        self.0.begin_stroke(&affine(&view), Sample { x, y, pressure });
+    }
+    fn add_sample(&mut self, x: f32, y: f32, pressure: f32) {
+        self.0.add_sample(Sample { x, y, pressure });
+    }
+    fn end_stroke(&mut self) {
+        self.0.end_stroke();
+    }
+    fn cancel_stroke(&mut self) {
+        self.0.cancel_stroke();
+    }
+    fn undo(&mut self) -> bool {
+        self.0.undo()
+    }
+    fn can_undo(&self) -> bool {
+        self.0.can_undo()
+    }
+    fn tool(&self) -> ffi::ToolSettings {
+        let t = self.0.tool();
+        ffi::ToolSettings {
+            kind: t.kind,
+            r: t.color.r,
+            g: t.color.g,
+            b: t.color.b,
+            size: t.settings.size,
+            size_min: t.settings.size_min,
+            opacity: t.settings.opacity,
+            opacity_min: t.settings.opacity_min,
+            noise: t.settings.noise,
+            eraser: t.eraser,
+        }
+    }
+    fn set_tool(&mut self, t: ffi::ToolSettings) {
+        self.0.set_tool(Tool {
+            kind: t.kind,
+            color: art_format::Rgb { r: t.r, g: t.g, b: t.b },
+            settings: art_format::PenSettings {
+                noise: t.noise,
+                size: t.size,
+                size_min: t.size_min,
+                opacity: t.opacity,
+                opacity_min: t.opacity_min,
+            },
+            eraser: t.eraser,
+        });
+    }
+    fn set_smoothing(&mut self, passes: u32) {
+        self.0.set_smoothing(passes);
+    }
+}
 
 fn xf(a: &Affine) -> ffi::Xf {
     ffi::Xf { a: a.a as f32, b: a.b as f32, c: a.c as f32, d: a.d as f32, tx: a.tx as f32, ty: a.ty as f32 }

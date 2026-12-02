@@ -52,6 +52,8 @@ public:
     ~SceneRenderer();
 
     void setScene(rust::Box<kw::Scene> scene);
+    // The in-progress stroke, drawn after the document's operations.
+    void setLive(rust::Box<kw::Scene> live);
     bool hasScene() const { return m_scene.has_value(); }
     // Canvas → output pixels for the view saved in the document.
     Affine2 savedView() const;
@@ -91,6 +93,10 @@ private:
     rust::Vec<uint32_t> m_order;
     kw::Rgba m_paper{1, 1, 1, 1};
     bool m_geometryDirty = false;
+    std::optional<rust::Box<kw::Scene>> m_live;
+    rust::Vec<kw::Op> m_liveOps;
+    bool m_liveDirty = false;
+    std::unique_ptr<QRhiBuffer> m_liveMarker, m_liveChisel, m_livePencil;
 
     QRhi *m_rhi = nullptr;
     std::unique_ptr<QRhiBuffer> m_marker, m_chisel, m_pencil, m_fill, m_quad, m_ubuf;

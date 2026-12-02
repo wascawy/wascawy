@@ -259,6 +259,7 @@ dependencies = [
  "art-format",
  "cxx",
  "kurrawong-engine",
+ "pen-core",
 ]
 
 [[package]]

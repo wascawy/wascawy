@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(kurrawong LANGUAGES CXX)
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
 
 # QRhi (<rhi/qrhi.h>) is semi-public and needs GuiPrivate; that's deliberate.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
@@ -40,3 +43,9 @@ qt_add_shaders(kurrawong "shaders"
         shaders/image.vert shaders/image.frag shaders/paper.frag)
 
 target_link_libraries(kurrawong PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate kw_bridge)
+
+# macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
+if(APPLE)
+    target_sources(kurrawong PRIVATE macpen.h macpen.mm)
+    target_link_libraries(kurrawong PRIVATE "-framework AppKit")
+endif()

@@ -196,7 +196,8 @@ pub fn build(doc: &Document, replay: &Replay, px_per_unit: f64) -> GpuScene {
     scene
 }
 
-fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine, clip: Option<[f32; 4]>, px_per_unit: f64) {
+/// Appends one stroke's operation and vertices to `scene`.
+pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine, clip: Option<[f32; 4]>, px_per_unit: f64) {
     let pts = stroke_points(stroke, true);
     if pts.is_empty() {
         return;
