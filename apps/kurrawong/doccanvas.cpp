@@ -26,6 +26,12 @@ QString str(const rust::String &s)
 class DocCanvasRenderer : public QQuickRhiItemRenderer
 {
 public:
+    // Big redraws (after a view change) are spread over frames of about
+    // this much drawing; see SceneRenderer::setFrameBudget.
+    static constexpr size_t kFrameBudget = 3'000'000;
+
+    DocCanvasRenderer() { m_scene.setFrameBudget(kFrameBudget); }
+
     void initialize(QRhiCommandBuffer *) override {}
 
     void synchronize(QQuickRhiItem *item) override
@@ -49,8 +55,8 @@ public:
     void render(QRhiCommandBuffer *cb) override
     {
         m_scene.render(rhi(), cb, renderTarget(), m_view);
-        if (m_resync)
-            update(); // the scene graph wasn't ready at the last sync
+        if (m_resync || m_scene.redrawing())
+            update(); // the scene graph wasn't ready, or a redraw continues
     }
 
 private:

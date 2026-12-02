@@ -69,6 +69,40 @@ std::unique_ptr<QRhiBuffer> staticBuffer(QRhi *rhi, QRhiResourceUpdateBatch *u, 
     return buf;
 }
 
+// Rough GPU cost of an op, for spreading redraws over frames: vertices
+// drawn (marker and chisel draw theirs twice); full-layer passes count as
+// a few thousand.
+size_t opCost(const kw::Op &op)
+{
+    switch (op.kind) {
+    case 0:
+        return size_t(op.count) * (op.brush == kPencil ? 1 : 2) + 32;
+    case 3:
+        return 20000;
+    default:
+        return 4000;
+    }
+}
+
+// Whether a stroke or image can touch the output (strokes' bounds leave
+// out the anti-aliasing room, a few pixels). Clears and merges always do.
+bool onScreen(const kw::Op &op, const Affine2 &toOut, QSize size)
+{
+    if (op.kind != 0 && op.kind != 3)
+        return true;
+    const kw::Rgba &b = op.bounds;
+    double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+    for (auto [x, y] : {std::pair<double, double>{b.r, b.g}, {b.b, b.g}, {b.b, b.a}, {b.r, b.a}}) {
+        const double ox = toOut.a * x + toOut.c * y + toOut.tx, oy = toOut.b * x + toOut.d * y + toOut.ty;
+        x0 = std::min(x0, ox);
+        x1 = std::max(x1, ox);
+        y0 = std::min(y0, oy);
+        y1 = std::max(y1, oy);
+    }
+    constexpr double pad = 8;
+    return x1 >= -pad && y1 >= -pad && x0 <= size.width() + pad && y0 <= size.height() + pad;
+}
+
 } // namespace
 
 SceneRenderer::SceneRenderer() = default;
@@ -126,6 +160,8 @@ void SceneRenderer::setDocument(rust::Box<kw::Scene> doc)
 void SceneRenderer::syncOps(size_t keep, rust::Vec<kw::Op> tail)
 {
     keep = std::min(keep, m_ops.size());
+    if (m_building && keep < m_buildNext)
+        m_building = false; // start that redraw again
     if (keep < m_drawnOps) { // drawn ops were removed (undo)
         if (m_cacheValid && m_checkpointValid && keep >= m_checkpointOps)
             m_restoreCheckpoint = true;
@@ -226,6 +262,9 @@ void SceneRenderer::releaseResources()
     m_linearSampler.reset();
     m_paperSampler.reset();
     m_targets.clear();
+    m_back.clear();
+    m_building = false;
+    m_movedPipeline.reset();
     m_scratch = {};
     m_checkpoint.clear();
     m_checkpointValid = false;
@@ -386,8 +425,10 @@ SceneRenderer::LayerTarget SceneRenderer::makeTarget()
     t.loadTarget->setRenderPassDescriptor(m_layerRp.get());
     t.clearTarget->create();
     t.loadTarget->create();
-    if (m_ubuf)
+    if (m_ubuf) {
         t.srb = textureSrb(t.texture.get(), m_sampler.get());
+        t.smoothSrb = textureSrb(t.texture.get(), m_linearSampler.get());
+    }
     return t;
 }
 
@@ -395,6 +436,8 @@ void SceneRenderer::ensureTargets(QSize size)
 {
     if (size != m_targetSize) {
         m_targets.clear();
+        m_back.clear();
+        m_building = false;
         m_checkpoint.clear();
         m_checkpointValid = false;
         m_targetSize = size;
@@ -431,8 +474,12 @@ void SceneRenderer::rebuildBindings()
     m_strokeSrb.reset(m_rhi->newShaderResourceBindings());
     m_strokeSrb->setBindings({QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(0, stages, m_ubuf.get(), sizeof(Uniforms))});
     m_strokeSrb->create();
-    for (auto &t : m_targets)
-        t.srb = textureSrb(t.texture.get(), m_sampler.get());
+    for (auto *set : {&m_targets, &m_back}) {
+        for (auto &t : *set) {
+            t.srb = textureSrb(t.texture.get(), m_sampler.get());
+            t.smoothSrb = textureSrb(t.texture.get(), m_linearSampler.get());
+        }
+    }
     m_scratch.srb = textureSrb(m_scratch.texture.get(), m_sampler.get());
     makeImageSrbs();
 
@@ -442,6 +489,7 @@ void SceneRenderer::rebuildBindings()
     for (auto &p : m_maxPipelines)
         p.reset();
     m_compositePipeline.reset();
+    m_movedPipeline.reset();
     m_paperPipeline.reset();
     m_compositeRp = nullptr;
 
@@ -466,7 +514,25 @@ void SceneRenderer::ensureCompositePipeline(QRhiRenderPassDescriptor *rp)
         return;
     m_compositePipeline = makePipeline("quad.vert", "copy.frag", pointLayout, Over, 0, rp, m_scratch.srb.get());
     m_paperPipeline = makePipeline("quad.vert", "paper.frag", pointLayout, NoBlend, 0, rp, m_scratch.srb.get());
+    m_movedPipeline = makePipeline("layer.vert", "layer.frag", pointLayout, Over, 0, rp, m_scratch.srb.get());
     m_compositeRp = rp;
+}
+
+size_t SceneRenderer::collect(size_t from, const Affine2 &view, QSize size, size_t budget, std::vector<Item> &out) const
+{
+    const size_t layerCount = std::max<size_t>(m_layers.size(), 1);
+    size_t cost = 0;
+    size_t i = from;
+    for (; i < m_ops.size() && (budget == 0 || cost < budget); ++i) {
+        const kw::Op &op = m_ops[i];
+        const uint32_t layer = std::min<uint32_t>(op.layer, uint32_t(layerCount - 1));
+        const Affine2 layerXf = layer < m_layers.size() ? view * Affine2::from(m_layers[layer].matrix) : view;
+        if (m_culling && !onScreen(op, layerXf * Affine2::from(op.geom_to_layer), size))
+            continue;
+        out.push_back({&op, i, 0});
+        cost += opCost(op);
+    }
+    return i;
 }
 
 // ---- Frame --------------------------------------------------------------------
@@ -521,30 +587,84 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     }
     ensureTargets(size);
     const size_t layerCount = m_targets.size();
+    const size_t opCount = m_ops.size();
 
-    // Draw from scratch when the view changed (or the cache was dropped);
-    // otherwise only the ops added since the last frame.
-    const bool full = !m_cacheValid || !(m_cacheView == canvasToOutput);
-    if (full)
+    // What to draw this frame, into which layers:
+    //  - Incremental: the view is the cached one; ops added since the last
+    //    frame (or since the checkpoint, after an undo), into m_targets.
+    //  - Full: everything, into m_targets.
+    //  - Build: a chunk of a redraw for m_buildView, into m_back, while
+    //    m_targets (at m_cacheView) is shown moved to the new view.
+    enum class Mode { Incremental, Full, Build };
+    std::vector<Item> list;
+    Mode mode = Mode::Full;
+    bool freshBuild = false;
+    size_t from = 0, stop = opCount;
+    if (m_cacheValid && m_cacheView == canvasToOutput) {
+        mode = Mode::Incremental;
+        m_building = false;
+    } else if (m_cacheValid && m_frameBudget && m_liveOps.empty()) {
+        if (!m_building) {
+            // A new redraw. If it all fits in one frame, it's a full one.
+            const size_t end = collect(0, canvasToOutput, size, m_frameBudget, list);
+            if (end < opCount) {
+                freshBuild = true;
+                m_building = true;
+                m_buildView = canvasToOutput;
+                m_buildNext = 0;
+                m_buildCheckpoint = false;
+                m_checkpointValid = false;
+                mode = Mode::Build;
+                stop = end;
+            } else {
+                mode = Mode::Full;
+                list.clear();
+            }
+        } else {
+            mode = Mode::Build;
+            from = m_buildNext;
+            stop = collect(from, m_buildView, size, m_frameBudget, list);
+        }
+    }
+    if (mode == Mode::Full) {
+        m_building = false;
         m_checkpointValid = false;
-    const bool restore = !full && m_restoreCheckpoint && m_checkpointValid;
+        collect(0, canvasToOutput, size, 0, list);
+    }
+    const bool restore = mode == Mode::Incremental && m_restoreCheckpoint && m_checkpointValid;
     m_restoreCheckpoint = false;
-    const size_t from = full ? 0 : restore ? m_checkpointOps : std::min(m_drawnOps, m_ops.size());
+    if (mode == Mode::Incremental) {
+        from = restore ? m_checkpointOps : std::min(m_drawnOps, opCount);
+        collect(from, canvasToOutput, size, 0, list);
+        if (!m_back.empty())
+            m_back.clear(); // the view has settled
+    }
+    if (mode != Mode::Build)
+        for (const kw::Op &op : m_liveOps)
+            list.push_back({&op, SIZE_MAX, 1});
+    const Affine2 drawView = mode == Mode::Build ? m_buildView : canvasToOutput;
+    std::vector<LayerTarget> &layers = mode == Mode::Build ? m_back : m_targets;
+    if (mode == Mode::Build) {
+        while (m_back.size() < m_targets.size())
+            m_back.push_back(makeTarget());
+        if (freshBuild)
+            for (LayerTarget &t : m_back)
+                t.cleared = false;
+    }
+
     // Where to take the next checkpoint: 64 ops before the end after a
-    // full redraw; otherwise once it's 128 ops behind.
+    // redraw; otherwise once it's 128 ops behind.
     constexpr size_t kCheckpointLag = 64;
     size_t checkpointAt = SIZE_MAX;
-    if (!m_checkpointValid)
-        checkpointAt = m_ops.size() > kCheckpointLag ? m_ops.size() - kCheckpointLag : 0;
-    else if (m_ops.size() >= m_checkpointOps + 2 * kCheckpointLag)
-        checkpointAt = m_ops.size() - kCheckpointLag;
+    if (mode == Mode::Build ? !m_buildCheckpoint : !m_checkpointValid)
+        checkpointAt = opCount > kCheckpointLag ? opCount - kCheckpointLag : 0;
+    else if (mode != Mode::Build && opCount >= m_checkpointOps + 2 * kCheckpointLag)
+        checkpointAt = opCount - kCheckpointLag;
     checkpointAt = std::max(checkpointAt, from);
-    std::vector<std::pair<const kw::Op *, int>> list; // op, source (0 document, 1 live)
-    list.reserve(m_ops.size() - from + m_liveOps.size());
-    for (size_t i = from; i < m_ops.size(); ++i)
-        list.emplace_back(&m_ops[i], 0);
-    for (const kw::Op &op : m_liveOps)
-        list.emplace_back(&op, 1);
+    auto checkpointTaken = [&] {
+        return mode == Mode::Build ? m_buildCheckpoint : m_checkpointValid && m_checkpointOps == checkpointAt;
+    };
+
     ensureUbo(quint32(list.size() + layerCount + 1));
     ensureCompositePipeline(target->renderPassDescriptor());
 
@@ -555,11 +675,17 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     }();
     auto layerXf = [&](uint32_t layer) {
         const uint32_t i = std::min<uint32_t>(layer, uint32_t(layerCount - 1));
-        return i < m_layers.size() ? canvasToOutput * Affine2::from(m_layers[i].matrix) : canvasToOutput;
+        return i < m_layers.size() ? drawView * Affine2::from(m_layers[i].matrix) : drawView;
     };
     QRhiBuffer *markerBuf[2] = {m_geometry[0].buffer.get(), m_liveMarker.get()};
     QRhiBuffer *chiselBuf[2] = {m_geometry[1].buffer.get(), m_liveChisel.get()};
     QRhiBuffer *pencilBuf[2] = {m_geometry[2].buffer.get(), m_livePencil.get()};
+
+    // The view the shown layers were drawn for: while a redraw is in
+    // progress, the last complete one's, moved to this view.
+    const Affine2 shownView = mode == Mode::Build && stop < opCount ? m_cacheView : drawView;
+    const bool moved = !(shownView == canvasToOutput);
+    const Affine2 move = canvasToOutput * shownView.inverse();
 
     // Uniform slots: one per op drawn this frame, assigning depth bands per
     // pass as the draw loop below groups them (a new pass starts on a layer
@@ -571,8 +697,8 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         int64_t passKey = -1;
         int band = 0;
         for (size_t i = 0; i < list.size(); ++i) {
-            const kw::Op &op = *list[i].first;
-            const int64_t key = op.kind == 2 ? -1 : int64_t(op.layer) * 2 + list[i].second;
+            const kw::Op &op = *list[i].op;
+            const int64_t key = op.kind == 2 ? -1 : int64_t(op.layer) * 2 + list[i].source;
             Uniforms un{};
             if (op.kind == 2 || key != passKey || band >= kMaxBands) {
                 passKey = key;
@@ -601,8 +727,12 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
                 ++band;
             std::memcpy(ubo.data() + i * m_uboStride, &un, sizeof un);
         }
+        // Compositing; the mvp places a moved layer (unit square = texture).
+        const Affine2 texToOut = move * Affine2{double(size.width()), 0, 0, double(size.height()), 0, 0};
         for (size_t l = 0; l < layerCount; ++l) {
             Uniforms un{};
+            std::memcpy(un.mvp, (projection * texToOut.toMatrix()).constData(), sizeof(un.mvp));
+            un.misc[2] = rhi->isYUpInFramebuffer() ? 1.0f : 0.0f;
             un.flags[2] = l < m_layers.size() ? m_layers[l].opacity : 1.0f;
             std::memcpy(ubo.data() + (list.size() + l) * m_uboStride, &un, sizeof un);
         }
@@ -650,23 +780,27 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         band = 0;
     };
 
-    if (full) {
-        for (LayerTarget &t : m_targets)
+    if (mode == Mode::Full) {
+        for (LayerTarget &t : layers)
             clearLayer(t);
     } else if (restore) {
         // Undo: back to the checkpoint (layers added since were empty).
         QRhiResourceUpdateBatch *copy = rhi->nextResourceUpdateBatch();
-        for (size_t l = 0; l < m_targets.size(); ++l)
+        for (size_t l = 0; l < layers.size(); ++l)
             if (l < m_checkpointCount)
-                copy->copyTexture(m_targets[l].texture.get(), m_checkpoint[l].get());
+                copy->copyTexture(layers[l].texture.get(), m_checkpoint[l].get());
         cb->resourceUpdate(copy);
-        for (size_t l = m_checkpointCount; l < m_targets.size(); ++l)
-            clearLayer(m_targets[l]);
+        for (size_t l = m_checkpointCount; l < layers.size(); ++l)
+            clearLayer(layers[l]);
     } else {
+        for (LayerTarget &t : layers)
+            if (!t.cleared)
+                clearLayer(t); // new, or a fresh build
+    }
+    if (mode == Mode::Build)
         for (LayerTarget &t : m_targets)
             if (!t.cleared)
-                clearLayer(t); // layers added since the last frame
-    }
+                clearLayer(t); // added while showing these
 
     // The live stroke goes on a copy of its layer, so the cache keeps only
     // finished strokes.
@@ -676,43 +810,48 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     auto takeCheckpoint = [&](size_t opIndex) {
         endPass();
         QRhiResourceUpdateBatch *copy = rhi->nextResourceUpdateBatch();
-        for (size_t l = 0; l < m_targets.size(); ++l)
-            copy->copyTexture(m_checkpoint[l].get(), m_targets[l].texture.get());
+        for (size_t l = 0; l < layers.size(); ++l)
+            copy->copyTexture(m_checkpoint[l].get(), layers[l].texture.get());
         cb->resourceUpdate(copy);
         m_checkpointOps = opIndex;
-        m_checkpointCount = m_targets.size();
-        m_checkpointValid = true;
+        m_checkpointCount = layers.size();
+        if (mode == Mode::Build)
+            m_buildCheckpoint = true; // valid once the build completes
+        else
+            m_checkpointValid = true;
     };
 
     for (size_t i = 0; i < list.size(); ++i) {
-        const kw::Op &op = *list[i].first;
-        const int source = list[i].second;
+        const kw::Op &op = *list[i].op;
+        const int source = list[i].source;
         const uint32_t layer = std::min<uint32_t>(op.layer, uint32_t(layerCount - 1));
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(i) * m_uboStride);
-        if (source == 0 && from + i == checkpointAt)
+        // Checkpoint before the first op at or after checkpointAt (ops
+        // that are off screen aren't in the list).
+        if (checkpointAt < stop && !checkpointTaken() && (source == 1 || list[i].index >= checkpointAt))
             takeCheckpoint(checkpointAt);
-        if (source == 1 && checkpointAt == m_ops.size() && !(m_checkpointValid && m_checkpointOps == checkpointAt))
+        if (source == 1 && checkpointAt == opCount && !checkpointTaken())
             takeCheckpoint(checkpointAt);
         if (source == 1 && !liveCopied) {
             endPass();
             QRhiResourceUpdateBatch *copy = rhi->nextResourceUpdateBatch();
-            copy->copyTexture(m_scratch.texture.get(), m_targets[liveLayer].texture.get());
+            copy->copyTexture(m_scratch.texture.get(), layers[liveLayer].texture.get());
             cb->resourceUpdate(copy);
             liveCopied = true;
         }
-        LayerTarget &dest = source == 1 ? m_scratch : m_targets[layer];
+        LayerTarget &dest = source == 1 ? m_scratch : layers[layer];
         if (op.kind == 2) { // merge `from` into `layer`, then empty `from`
             const uint32_t fromLayer = std::min<uint32_t>(op.from, uint32_t(layerCount - 1));
             endPass();
             if (fromLayer != layer) {
-                beginPass(m_targets[layer], -1);
+                beginPass(layers[layer], -1);
                 cb->setGraphicsPipeline(m_mergePipeline.get());
-                cb->setShaderResources(m_targets[fromLayer].srb.get(), 1, &ofs);
+                cb->setShaderResources(layers[fromLayer].srb.get(), 1, &ofs);
                 const QRhiCommandBuffer::VertexInput vin(m_quad.get(), 0);
                 cb->setVertexInput(0, 1, &vin);
                 cb->draw(6);
                 endPass();
-                clearLayer(m_targets[fromLayer]);
+                clearLayer(layers[fromLayer]);
             }
             continue;
         }
@@ -757,11 +896,25 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             ++band;
     }
     endPass();
-    if (checkpointAt == m_ops.size() && !(m_checkpointValid && m_checkpointOps == checkpointAt))
-        takeCheckpoint(checkpointAt);
-    m_drawnOps = m_ops.size();
-    m_cacheValid = true;
-    m_cacheView = canvasToOutput;
+    if (checkpointAt <= stop && stop == opCount && !checkpointTaken())
+        takeCheckpoint(checkpointAt); // no op at or after it was on screen
+
+    if (mode == Mode::Build) {
+        m_buildNext = stop;
+        if (stop == opCount) { // done: show it
+            std::swap(m_targets, m_back);
+            m_cacheView = m_buildView;
+            m_drawnOps = opCount;
+            m_cacheValid = true;
+            m_checkpointValid = m_buildCheckpoint;
+            m_building = false;
+        }
+    } else {
+        m_drawnOps = opCount;
+        m_cacheValid = true;
+        m_cacheView = canvasToOutput;
+    }
+    m_redrawing = !(m_cacheView == canvasToOutput);
 
     // Composite: paper colour, then visible layers bottom to top.
     const QColor paper = QColor::fromRgbF(m_paper.r, m_paper.g, m_paper.b);
@@ -775,14 +928,15 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         cb->setVertexInput(0, 1, &vin);
         cb->draw(6);
     }
-    cb->setGraphicsPipeline(m_compositePipeline.get());
+    cb->setGraphicsPipeline(moved ? m_movedPipeline.get() : m_compositePipeline.get());
+    const QRhiCommandBuffer::VertexInput unitVin(m_unitQuad.get(), 0);
     for (uint32_t layer : m_order) {
         if (layer >= layerCount || (layer < m_layers.size() && !m_layers[layer].visible))
             continue;
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(list.size() + layer) * m_uboStride);
         LayerTarget &src = liveCopied && layer == liveLayer ? m_scratch : m_targets[layer];
-        cb->setShaderResources(src.srb.get(), 1, &ofs);
-        cb->setVertexInput(0, 1, &vin);
+        cb->setShaderResources(moved ? src.smoothSrb.get() : src.srb.get(), 1, &ofs);
+        cb->setVertexInput(0, 1, moved ? &unitVin : &vin);
         cb->draw(6);
     }
     QRhiResourceUpdateBatch *done = nullptr;

@@ -91,6 +91,16 @@ public:
     // (everything if `newDocument`). Needs `attach` first.
     void syncEditor(kw::Editor &editor, bool newDocument);
 
+    // Limits how much drawing one frame does (in vertices, roughly; 0, the
+    // default, draws everything). After a view change, a redraw over the
+    // limit is spread over several frames into a second set of layers,
+    // while the layers from the last complete redraw are shown moved to
+    // the new view; `redrawing()` is true until it's done (render again).
+    void setFrameBudget(size_t cost) { m_frameBudget = cost; }
+    bool redrawing() const { return m_redrawing; }
+    // Off: draw ops even when they're outside the output (for checking).
+    void setCulling(bool on) { m_culling = on; }
+
     bool hasScene() const { return m_doc.has_value(); }
     // Canvas → output pixels for the view saved in the document.
     Affine2 savedView() const;
@@ -102,7 +112,8 @@ public:
     //
     // Layers are kept rendered between frames: while the view and size
     // stay the same, only operations added since the last frame are drawn
-    // (the in-progress stroke goes on a copy of its layer).
+    // (the in-progress stroke goes on a copy of its layer). Operations
+    // that fall outside the output aren't drawn.
     void render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target, const Affine2 &canvasToOutput,
                 QRhiReadbackResult *readback = nullptr, QRhiTexture *readTexture = nullptr);
 
@@ -115,6 +126,7 @@ private:
         std::unique_ptr<QRhiTextureRenderTarget> clearTarget; // clears on begin
         std::unique_ptr<QRhiTextureRenderTarget> loadTarget;  // keeps contents
         std::unique_ptr<QRhiShaderResourceBindings> srb;      // samples this layer
+        std::unique_ptr<QRhiShaderResourceBindings> smoothSrb; // same, bilinear
         bool cleared = false;
     };
     // A vertex buffer with room to grow; `size` floats are valid.
@@ -125,7 +137,20 @@ private:
         size_t size = 0;
     };
 
+    // An op to draw this frame: index into m_ops (SIZE_MAX for the live
+    // stroke's) and source (0 document, 1 live).
+    struct Item
+    {
+        const kw::Op *op;
+        size_t index;
+        int source;
+    };
+
     QRhiResourceUpdateBatch *batch();
+    // Appends ops from `from` on that touch the output at `view`, until
+    // their cost reaches `budget` (0: no limit); returns the index after
+    // the last op looked at.
+    size_t collect(size_t from, const Affine2 &view, QSize size, size_t budget, std::vector<Item> &out) const;
     void createStaticResources();
     void uploadImages(QRhiResourceUpdateBatch *u);
     void makeImageSrbs();
@@ -170,6 +195,17 @@ private:
     bool m_checkpointValid = false;
     bool m_restoreCheckpoint = false;
 
+    // A redraw for m_buildView in progress in m_back, with ops up to
+    // m_buildNext drawn (see setFrameBudget).
+    size_t m_frameBudget = 0;
+    bool m_culling = true;
+    bool m_building = false;
+    bool m_redrawing = false; // the last frame showed an older view
+    Affine2 m_buildView;
+    size_t m_buildNext = 0;
+    bool m_buildCheckpoint = false; // took the checkpoint for it
+    std::vector<LayerTarget> m_back;
+
     QRhi *m_rhi = nullptr;
     QRhiResourceUpdateBatch *m_pending = nullptr;
     std::unique_ptr<QRhiBuffer> m_quad, m_ubuf;
@@ -188,7 +224,7 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_strokePipelines[3][2];
     // Depth-only first pass for marker and chisel (index by brush).
     std::unique_ptr<QRhiGraphicsPipeline> m_maxPipelines[3];
-    std::unique_ptr<QRhiGraphicsPipeline> m_fillPipeline, m_mergePipeline, m_compositePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_fillPipeline, m_mergePipeline, m_compositePipeline, m_movedPipeline;
     QRhiRenderPassDescriptor *m_compositeRp = nullptr;
 
     // Placed images (index = document image) and the paper texture.

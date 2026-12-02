@@ -58,6 +58,8 @@ mod ffi {
         from: u32,
         opacity_src: f32,
         opacity_dst: f32,
+        /// Strokes: what they can cover, x0, y0, x1, y1 in geom units.
+        bounds: Rgba,
     }
 
     /// The pen for new strokes. `kind`: 0 marker, 1 pencil, 2 chisel.
@@ -389,6 +391,7 @@ fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
             from: 0,
             opacity_src: 1.0,
             opacity_dst: 1.0,
+            bounds: ffi::Rgba { r: f32::MIN, g: f32::MIN, b: f32::MAX, a: f32::MAX },
         };
         ops
             .iter()
@@ -416,12 +419,22 @@ fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
                         geom_to_layer: xf(&s.geom_to_layer),
                         has_clip: s.clip.is_some(),
                         clip: ffi::Rgba { r: clip[0], g: clip[1], b: clip[2], a: clip[3] },
+                        bounds: ffi::Rgba { r: s.bounds[0], g: s.bounds[1], b: s.bounds[2], a: s.bounds[3] },
                         ..blank
                     }
                 }
                 GpuOp::Clear { layer, first } => ffi::Op { kind: 1, layer: *layer, first: *first, count: 6, ..blank },
                 GpuOp::Image { layer, image, to_layer } => {
-                    ffi::Op { kind: 3, layer: *layer, from: *image, count: 6, geom_to_layer: xf(to_layer), ..blank }
+                    ffi::Op {
+                    kind: 3,
+                    layer: *layer,
+                    from: *image,
+                    count: 6,
+                    geom_to_layer: xf(to_layer),
+                    // Geom units are the image's (u, v).
+                    bounds: ffi::Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+                    ..blank
+                }
                 }
                 GpuOp::Merge { into, from, opacity_src, opacity_dst } => ffi::Op {
                     kind: 2,

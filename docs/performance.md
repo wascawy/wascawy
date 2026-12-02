@@ -44,7 +44,7 @@ second (rebuild + copy + upload), and panning or drawing redraws at about
 
 Drawing and undo no longer depend on document size. The cached image is
 identical to a full redraw (checked by `--benchmark`). Opening and panning
-still scale with the whole document (fix 3 and later work).
+still scaled with the whole document (see fix 3).
 
 How it works:
 - The editor replays only new actions and appends their geometry
@@ -56,14 +56,55 @@ How it works:
   of its layer. A checkpoint copy of the layers, 64–128 ops behind, lets
   undo restore and redraw a few dozen ops instead of everything.
 
+## After fix 3 (2026-12-02)
+
+Panning the whole drawing in view, at 2880 × 1800:
+
+| Strokes | Full redraw per frame | Zoomed in 4×, full redraw | Spread over frames | Up to date after stopping |
+|--------:|----------------------:|--------------------------:|-------------------:|--------------------------:|
+|   1,000 |   5 ms |  2 ms | 4.5 ms (always up to date) | — |
+|   5,000 |  21 ms |  7 ms | 5.2 ms | 14 ms (3 frames) |
+|  20,000 |  80 ms | 28 ms | 5.8 ms | 135 ms (24 frames) |
+|  50,000 | 218 ms | 71 ms | 6.4 ms | 304 ms (49 frames) |
+
+The canvas uses the spread-over-frames path: after a view change, a redraw
+that doesn't fit in one frame's budget is drawn a chunk per frame into a
+second set of layer textures, while the last complete image is shown
+moved (scaled, rotated) to the new view. When the redraw completes it
+replaces the shown image; small drawings redraw fully every frame as
+before. `--benchmark` checks the settled image and a zoomed-in view
+against drawing everything without culling (identical).
+
+How it works:
+- Each stroke carries its bounds (`DrawStroke::bounds`); ops that can't
+  touch the output aren't drawn. This is a linear scan, which is cheap at
+  these sizes (no spatial index yet).
+- The budget (`SceneRenderer::setFrameBudget`, 3 M in the canvas) counts
+  vertices drawn, so it tracks vertex cost but not fill cost; zoomed in,
+  strokes cover more pixels per vertex.
+- Drawing while a redraw is in progress finishes it at once (the live
+  stroke needs the layers at the current view): on the largest drawings,
+  putting the pen down within a fraction of a second of panning can
+  stall one frame.
+- Memory: while navigating, a second set of layer textures exists
+  (about 20 MB per layer at Retina size); it's freed when the view
+  settles.
+- The pencil's grain is hashed from screen position (as in Mischief), so
+  it changes when the view moves; the moved preview keeps the old grain
+  until the redraw lands.
+
+Zoomed in, culling cuts the full redraw by about 3× rather than 16×,
+because the remaining cost is fill (each visible stroke covers 16× more
+pixels).
+
 ## Plan
 
 1. Incremental scene. Done.
 2. Keep the rendered layers between frames. Done.
-3. Navigation: cull strokes outside the view (bounding boxes in a spatial
-   grid), skip or simplify strokes under a pixel when zoomed out, and while
-   a pan/zoom gesture is in progress show the cached image transformed,
-   catching up with full detail progressively.
+3. Navigation: cull strokes outside the view and spread redraws over
+   frames, showing the cached image moved meanwhile. Done. Not done:
+   a spatial index, and simplifying strokes under a pixel when zoomed
+   out.
 4. Memory: vertex data is large (a stroke's points are expanded on the
    CPU, ~9 vertices per point; 50,000 strokes ≈ 3.5 GB). Generate
    expanded geometry on the GPU from the points instead.

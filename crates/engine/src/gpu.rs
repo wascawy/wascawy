@@ -60,6 +60,9 @@ pub struct DrawStroke {
     pub geom_to_layer: Affine,
     /// Keep only fragments inside this `[x, y, w, h]` rect (geom units).
     pub clip: Option<[f32; 4]>,
+    /// What the stroke can cover, `[x0, y0, x1, y1]` in geom units
+    /// (before the few pixels of anti-aliasing room), for culling.
+    pub bounds: [f32; 4],
 }
 
 #[derive(Debug, Clone)]
@@ -262,6 +265,12 @@ pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine
         Brush::Pencil => pencil_vertices(buffer, &pts, pen),
     }
     let count = (buffer.len() / stride) as u32 - first;
+    // Every layout starts base(2), extrude_geom(2): the quad corners.
+    let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for v in buffer[first as usize * stride..].chunks_exact(stride) {
+        let (x, y) = (v[0] + v[2], v[1] + v[3]);
+        bounds = [bounds[0].min(x), bounds[1].min(y), bounds[2].max(x), bounds[3].max(y)];
+    }
     scene.ops.push(GpuOp::Stroke(DrawStroke {
         layer: stroke.layer,
         brush,
@@ -276,6 +285,7 @@ pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine
         count,
         geom_to_layer,
         clip,
+        bounds,
     }));
 }
 
@@ -366,6 +376,7 @@ mod tests {
                 };
                 assert!(((s.first + s.count) as usize) * stride <= len);
                 assert_eq!(s.count % 6, 0);
+                assert!(s.bounds[0] <= s.bounds[2] && s.bounds[1] <= s.bounds[3]);
             }
         }
         assert!(scene.ops.iter().any(|o| matches!(o, GpuOp::Clear { .. })));

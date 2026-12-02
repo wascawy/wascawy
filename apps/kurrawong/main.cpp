@@ -219,7 +219,8 @@ int benchmark(const QString &artPath, QSize size, int frames)
     QRhiReadbackResult cached, fresh;
     frame(renderer, view, &cached);
     {
-        SceneRenderer check;
+        SceneRenderer check; // draws everything, the simple way
+        check.setCulling(false);
         check.attach(rhi.get());
         check.syncEditor(*editor, true);
         frame(check, view, &fresh);
@@ -233,6 +234,81 @@ int benchmark(const QString &artPath, QSize size, int frames)
         renderer.syncEditor(*editor, false);
         frame(renderer, Affine2::translate(4.0 * (i + 1), 2.0 * (i + 1)) * view);
     });
+
+    // Zoomed in 4x on the middle: strokes off screen aren't drawn.
+    const Affine2 zoomed = Affine2::translate(size.width() / 2.0, size.height() / 2.0) * Affine2::scale(4)
+                           * Affine2::translate(-size.width() / 2.0, -size.height() / 2.0) * view;
+    const Stats panZoomed = timed(frames, [&](int i) {
+        frame(renderer, Affine2::translate(4.0 * (i + 1), 2.0 * (i + 1)) * zoomed);
+    });
+    QRhiReadbackResult zoomedCulled, zoomedAll;
+    frame(renderer, zoomed, &zoomedCulled);
+    {
+        SceneRenderer check; // draws everything, the simple way
+        check.setCulling(false);
+        check.attach(rhi.get());
+        check.syncEditor(*editor, true);
+        frame(check, zoomed, &zoomedAll);
+        check.releaseResources();
+    }
+    int zoomedDiff = 0;
+    for (qsizetype i = 0; i < std::min(zoomedCulled.data.size(), zoomedAll.data.size()); ++i)
+        zoomedDiff = std::max(zoomedDiff, std::abs(int(uchar(zoomedCulled.data[i])) - int(uchar(zoomedAll.data[i]))));
+
+    // Panning as the canvas does it: redraws spread over frames, showing
+    // the last complete one moved meanwhile. Then the settled image must
+    // match a full redraw at the final view.
+    constexpr size_t kBudget = 3'000'000;
+    renderer.setFrameBudget(kBudget);
+    frame(renderer, view);
+    int finished = 0;
+    const Stats panBudget = timed(frames, [&](int i) {
+        frame(renderer, Affine2::translate(4.0 * (i + 1), 2.0 * (i + 1)) * view);
+        finished += renderer.redrawing() ? 0 : 1;
+    });
+    const Affine2 last = Affine2::translate(4.0 * frames, 2.0 * frames) * view;
+    int settleFrames = 0;
+    t0 = Clock::now();
+    while (renderer.redrawing() && settleFrames < 10000) {
+        frame(renderer, last);
+        ++settleFrames;
+    }
+    const double settle = ms(Clock::now() - t0);
+    QRhiReadbackResult settled, settledFresh;
+    frame(renderer, last, &settled);
+    {
+        SceneRenderer check; // draws everything, the simple way
+        check.setCulling(false);
+        check.attach(rhi.get());
+        check.syncEditor(*editor, true);
+        frame(check, last, &settledFresh);
+        check.releaseResources();
+    }
+    int settledDiff = 0;
+    for (qsizetype i = 0; i < std::min(settled.data.size(), settledFresh.data.size()); ++i)
+        settledDiff = std::max(settledDiff, std::abs(int(uchar(settled.data[i])) - int(uchar(settledFresh.data[i]))));
+    // The preview shown meanwhile is the old image moved: away from the
+    // newly exposed edges it matches the finished redraw, except for
+    // pencil grain (Mischief ties it to screen pixels), so this is only
+    // reported.
+    int previewDiff = -1;
+    {
+        const Affine2 next = Affine2::translate(8, 4) * last;
+        QRhiReadbackResult preview, done;
+        frame(renderer, next, &preview);
+        if (renderer.redrawing()) {
+            while (renderer.redrawing())
+                frame(renderer, next);
+            frame(renderer, next, &done);
+            previewDiff = 0;
+            const int w = size.width(), h = size.height();
+            for (int y = 16; y < h - 16; ++y)
+                for (int x = 16 * 4; x < (w - 16) * 4; ++x) {
+                    const qsizetype i = qsizetype(y) * w * 4 + x;
+                    previewDiff = std::max(previewDiff, std::abs(int(uchar(preview.data[i])) - int(uchar(done.data[i]))));
+                }
+        }
+    }
     renderer.releaseResources();
 
     std::printf("%s at %dx%d (%s)\n", qPrintable(artPath), size.width(), size.height(), rhi->backendName());
@@ -243,8 +319,15 @@ int benchmark(const QString &artPath, QSize size, int frames)
     std::printf("  end stroke + frame                %8.2f ms\n", endStroke);
     std::printf("  undo + frame                      %8.2f ms\n", undo);
     std::printf("  frame while panning (full redraw) %8.2f ms (worst %.2f)\n", pan.mean, pan.worst);
-    std::printf("  cached vs full redraw: max channel difference %d\n", maxDiff);
-    return maxDiff <= 1 ? 0 : 3;
+    std::printf("    zoomed in 4x                    %8.2f ms (worst %.2f)\n", panZoomed.mean, panZoomed.worst);
+    std::printf("    spread over frames              %8.2f ms (worst %.2f), %d of %d frames up to date\n",
+                panBudget.mean, panBudget.worst, finished, frames);
+    std::printf("    then up to date after           %8.2f ms (%d frames)\n", settle, settleFrames);
+    if (previewDiff >= 0)
+        std::printf("    preview vs finished, inside:    max channel difference %d (pencil grain differs)\n", previewDiff);
+    std::printf("  vs drawing everything: max channel difference %d (zoomed in %d, after panning %d)\n", maxDiff,
+                zoomedDiff, settledDiff);
+    return std::max({maxDiff, zoomedDiff, settledDiff}) <= 1 ? 0 : 3;
 }
 
 } // namespace
