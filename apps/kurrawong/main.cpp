@@ -31,6 +31,7 @@
 #include <memory>
 
 #include "brushpreview.h"
+#include "thumbnails.h"
 #include "devreload.h"
 #include "macpen.h"
 #include "scenerenderer.h"
@@ -370,6 +371,7 @@ int main(int argc, char *argv[])
     macPenInstall();
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brush"), new BrushPreviewProvider);
+    engine.addImageProvider(QStringLiteral("thumb"), new ThumbnailProvider);
 
     // Dev mode: KURRAWONG_QML_DIR=apps/kurrawong reloads the panels from
     // the source tree whenever a .qml or .js file there is saved.

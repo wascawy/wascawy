@@ -12,3 +12,4 @@ pub mod image;
 pub mod paper;
 pub mod render;
 pub mod replay;
+pub mod thumbnail;

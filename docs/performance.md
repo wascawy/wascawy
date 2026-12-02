@@ -164,6 +164,12 @@ At 50,000 strokes, opening took about 2.0 s on the UI thread:
 4. Memory: generate the expanded geometry on the GPU from the points
    instead of expanding strokes into quads on the CPU. Done.
 5. Opening: geometry on all cores, open off the UI thread. Done.
+6. Layer thumbnails are drawn by the CPU reference renderer on a worker
+   thread, 300 ms after editing pauses, only for layers that changed. The
+   UI thread spends 2 ms (signatures) plus 10 ms (document copy) at
+   50,000 strokes; the worker takes 0.15 s at 5,000 strokes and 1.6 s at
+   50,000 (all of it in one layer). Not done: drawing only new strokes
+   onto the previous thumbnail.
    Decompression (~30 ms per MB of body) remains.
 
 ## Adaptively sampled distance fields

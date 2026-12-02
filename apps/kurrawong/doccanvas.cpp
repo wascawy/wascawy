@@ -1,5 +1,6 @@
 #include "doccanvas.h"
 #include "macpen.h"
+#include "thumbnails.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -78,6 +79,11 @@ DocCanvas::DocCanvas()
     setFlag(ItemAcceptsInputMethod, false);
     setFocus(true);
     m_name = QStringLiteral("Untitled");
+    m_thumbTimer = new QTimer(this);
+    m_thumbTimer->setSingleShot(true);
+    m_thumbTimer->setInterval(300);
+    connect(m_thumbTimer, &QTimer::timeout, this, &DocCanvas::updateThumbnails);
+    m_thumbTimer->start();
     m_tool = {{QStringLiteral("kind"), 0},
               {QStringLiteral("color"), QColor(Qt::black)},
               {QStringLiteral("size"), 20.0},
@@ -115,6 +121,74 @@ void DocCanvas::edited()
     m_modified = true;
     emit documentChanged();
     update();
+    m_thumbTimer->start();
+}
+
+// ---- Thumbnails -------------------------------------------------------------
+
+QString DocCanvas::thumbnailUrl(int layer) const
+{
+    const auto it = m_thumbRevs.find(layer);
+    return QStringLiteral("image://thumb/%1/%2/%3")
+        .arg(m_editorGeneration)
+        .arg(layer)
+        .arg(it == m_thumbRevs.end() ? 0 : it->second);
+}
+
+void DocCanvas::updateThumbnails()
+{
+    if (m_thumbBusy) {
+        m_thumbAgain = true; // after the one in progress
+        return;
+    }
+    const rust::Vec<uint64_t> sigs = m_editor->layer_signatures();
+    std::vector<uint32_t> changed;
+    for (uint32_t layer : m_editor->layer_order())
+        if (layer < sigs.size() && (layer >= m_thumbSigs.size() || m_thumbSigs[layer] != sigs[layer]))
+            changed.push_back(layer);
+    if (changed.empty())
+        return;
+    m_thumbBusy = true;
+    // The signatures these thumbnails will show (others keep theirs).
+    auto shown = std::make_shared<std::vector<uint64_t>>(m_thumbSigs);
+    shown->resize(sigs.size(), ~0ull);
+    for (uint32_t layer : changed)
+        (*shown)[layer] = sigs[layer];
+    auto job = std::make_shared<std::optional<rust::Box<kw::Thumbnails>>>(
+        m_editor->thumbnails(rust::Slice<const uint32_t>(changed.data(), changed.size())));
+    const quint64 document = m_editorGeneration;
+    QPointer<DocCanvas> self(this);
+    std::thread([self, job, shown, document] {
+        // 2x the panel's 70 × 50 box, for Retina screens.
+        constexpr int w = 140, h = 100;
+        rust::Vec<kw::Thumb> thumbs = kw::render_thumbnails(std::move(**job), w, h);
+        for (const kw::Thumb &t : thumbs) {
+            QImage image(t.rgba.data(), w, h, w * 4, QImage::Format_RGBA8888);
+            ThumbnailStore::instance().put(document, t.layer, image.copy());
+        }
+        std::vector<uint32_t> layers;
+        for (const kw::Thumb &t : thumbs)
+            layers.push_back(t.layer);
+        QCoreApplication *app = QCoreApplication::instance();
+        if (!app)
+            return;
+        QMetaObject::invokeMethod(app, [self, shown, document, layers] {
+            if (!self)
+                return;
+            self->m_thumbBusy = false;
+            if (document == self->m_editorGeneration) {
+                self->m_thumbSigs = *shown;
+                for (uint32_t layer : layers)
+                    ++self->m_thumbRevs[int(layer)];
+                ++self->m_thumbRevision;
+                emit self->thumbnailsChanged();
+            }
+            if (self->m_thumbAgain || document != self->m_editorGeneration) {
+                self->m_thumbAgain = false;
+                self->updateThumbnails();
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 // ---- Documents --------------------------------------------------------------
@@ -123,6 +197,12 @@ void DocCanvas::setEditor(rust::Box<kw::Editor> editor, const QString &name)
 {
     m_editor = std::move(editor);
     ++m_editorGeneration;
+    ThumbnailStore::instance().keepOnly(m_editorGeneration);
+    m_thumbSigs.clear();
+    m_thumbRevs.clear();
+    ++m_thumbRevision;
+    emit thumbnailsChanged();
+    m_thumbTimer->start();
     m_docView = Affine2::from(m_editor->saved_view());
     m_user = {};
     m_drag = Drag::None;

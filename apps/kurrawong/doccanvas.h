@@ -10,6 +10,10 @@
 
 #include <QPointF>
 #include <QPointer>
+#include <QTimer>
+
+#include <map>
+#include <vector>
 #include <QQuickRhiItem>
 #include <QUrl>
 #include <QVariant>
@@ -33,6 +37,8 @@ class DocCanvas : public QQuickRhiItem
     Q_PROPERTY(int activeLayer READ activeLayer WRITE setActiveLayer NOTIFY documentChanged)
     // Saved views: [{name}].
     Q_PROPERTY(QVariantList pins READ pins NOTIFY documentChanged)
+    // Bumped when layer thumbnails change; see thumbnailUrl().
+    Q_PROPERTY(int thumbRevision READ thumbRevision NOTIFY thumbnailsChanged)
     // Pen for new strokes: {kind (0 marker, 1 pencil, 2 chisel), color,
     // size (screen px), sizeMin, opacity, opacityMin (pressure
     // sensitivities, 0 none .. 1 full), noise, eraser}.
@@ -61,6 +67,10 @@ public:
     void setMode(int mode);
     qreal zoom() const { return view().uniformScale(); }
 
+    int thumbRevision() const { return m_thumbRevision; }
+    // image://thumb URL of a layer's thumbnail (changes when it does).
+    Q_INVOKABLE QString thumbnailUrl(int layer) const;
+
     Q_INVOKABLE void newDocument();
     Q_INVOKABLE void open(const QUrl &url);
     // Saves to `url` and remembers it for later saves.
@@ -85,6 +95,7 @@ signals:
     void statusChanged();
     void savePathChanged();
     void documentChanged();
+    void thumbnailsChanged();
     void toolChanged();
     void modeChanged();
     void viewChanged();
@@ -117,6 +128,8 @@ private:
     void setEditor(rust::Box<kw::Editor> editor, const QString &name);
     void applyTool();
     void flashStatus(const QString &s);
+    // Renders thumbnails of layers that changed, on a worker thread.
+    void updateThumbnails();
     void edited();
     // Pen or mouse: `navigate` forces panning (middle button, Space).
     void pointer(Phase phase, QPointF itemPos, qreal pressure, bool navigate = false);
@@ -125,6 +138,11 @@ private:
     rust::Box<kw::Editor> m_editor;
     quint64 m_editorGeneration = 0; // changes with each new/opened document
     quint64 m_openRequest = 0;      // the latest open(); older results are dropped
+    QTimer *m_thumbTimer = nullptr; // thumbnails wait for a pause in editing
+    bool m_thumbBusy = false, m_thumbAgain = false;
+    std::vector<uint64_t> m_thumbSigs; // signatures the thumbnails show
+    std::map<int, int> m_thumbRevs;    // per layer, for the URL
+    int m_thumbRevision = 0;
     QString m_status;
     QString m_name;
     QUrl m_savePath;

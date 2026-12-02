@@ -28,7 +28,7 @@ qt_add_qml_module(kurrawong
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
         ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml
         theme.js icons.js presets.js
-    SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp brushpreview.h brushpreview.cpp
+    SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp brushpreview.h brushpreview.cpp thumbnails.h thumbnails.cpp
         devreload.h devreload.cpp)
 
 # Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).

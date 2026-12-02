@@ -82,6 +82,12 @@ mod ffi {
         eraser: bool,
     }
 
+    /// A rendered layer thumbnail: 8-bit RGBA, rows top first.
+    struct Thumb {
+        layer: u32,
+        rgba: Vec<u8>,
+    }
+
     struct SyncLens {
         ops: usize,
         marker: usize,
@@ -161,11 +167,19 @@ mod ffi {
         /// false if refused (clear and merge need a visible layer, merge
         /// one below).
         fn delete_active_layer(self: &mut Editor) -> bool;
+        /// Per layer: changes when the layer's thumbnail would.
+        fn layer_signatures(self: &Editor) -> Vec<u64>;
+        /// A snapshot for rendering these layers' thumbnails, on any thread.
+        fn thumbnails(self: &Editor, layers: &[u32]) -> Box<Thumbnails>;
         fn clear_active_layer(self: &mut Editor) -> bool;
         fn merge_active_layer_down(self: &mut Editor) -> bool;
         fn pins(self: &Editor) -> Vec<PinInfo>;
         fn add_pin(self: &mut Editor, name: &str, matrix: Xf) -> bool;
         fn remove_pin(self: &mut Editor, index: usize);
+
+        type Thumbnails;
+        /// Renders the thumbnails (slow for big drawings: use a worker).
+        fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<Thumb>;
 
         type Scene;
         /// Opens an .art file and builds its GPU scene.
@@ -197,6 +211,24 @@ mod ffi {
 }
 
 pub struct Scene(GpuScene);
+
+pub struct Thumbnails(kurrawong_engine::thumbnail::Thumbnails);
+
+fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<ffi::Thumb> {
+    thumbs
+        .0
+        .render(width as usize, height as usize)
+        .into_iter()
+        .map(|(layer, img)| ffi::Thumb {
+            layer,
+            rgba: img
+                .pixels
+                .iter()
+                .flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8))
+                .collect(),
+        })
+        .collect()
+}
 
 pub struct Editor(editor::Editor);
 
@@ -363,6 +395,12 @@ impl Editor {
     }
     fn delete_active_layer(&mut self) -> bool {
         self.0.delete_active_layer()
+    }
+    fn layer_signatures(&self) -> Vec<u64> {
+        self.0.layer_signatures()
+    }
+    fn thumbnails(&self, layers: &[u32]) -> Box<Thumbnails> {
+        Box::new(Thumbnails(self.0.thumbnails(layers)))
     }
     fn clear_active_layer(&mut self) -> bool {
         self.0.clear_active_layer()
@@ -549,4 +587,5 @@ impl Scene {
 const _: () = {
     const fn send<T: Send>() {}
     send::<Editor>();
+    send::<Thumbnails>();
 };

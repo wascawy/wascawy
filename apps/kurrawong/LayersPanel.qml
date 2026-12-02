@@ -149,6 +149,14 @@ KPanel {
                         color: "white"
                         border.color: "#8b8984"
                         opacity: row.modelData.visible ? 1 : 0.5
+                        Image {
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            // Depends on thumbRevision so it re-reads the URL.
+                            source: canvas.thumbRevision >= 0 ? canvas.thumbnailUrl(row.modelData.index) : ""
+                            smooth: true
+                            cache: false
+                        }
                     }
                     Text {
                         visible: !row.renaming
