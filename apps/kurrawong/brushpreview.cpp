@@ -1,5 +1,7 @@
 #include "brushpreview.h"
 
+#include <algorithm>
+
 #include "rust/cxx.h"
 #include "kw_bridge/lib.h"
 
@@ -11,8 +13,9 @@ QImage BrushPreviewProvider::requestImage(const QString &id, QSize *size, const 
         const double v = f.value(i).toDouble(&ok);
         return ok ? v : fallback;
     };
-    const int w = requested.width() > 0 ? requested.width() : 240;
-    const int h = requested.height() > 0 ? requested.height() : 80;
+    // Same limits as the engine side, so the buffer matches the QImage.
+    const int w = std::clamp(requested.width() > 0 ? requested.width() : 240, 1, 2048);
+    const int h = std::clamp(requested.height() > 0 ? requested.height() : 80, 1, 2048);
     kw::ToolSettings t{};
     t.kind = uint32_t(num(0, 0));
     t.r = uint8_t(num(1, 0));

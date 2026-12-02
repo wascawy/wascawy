@@ -78,7 +78,7 @@ KPanel {
         property alias text: f.text
         signal committed(string v)
         spacing: 10
-        Text { text: fr.label; font.pixelSize: 17; color: T.text; width: 16; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter }
+        Text { text: fr.label; font.pixelSize: panel.fontSize; color: T.text; width: 16; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter }
         KField { id: f; implicitWidth: 56; onCommitted: v => fr.committed(v) }
     }
     component Swatches: Grid {
@@ -97,6 +97,8 @@ KPanel {
                 border.color: "#8b8984"
                 MouseArea {
                     anchors.fill: parent
+                    // Click an empty swatch to save the colour; right-click
+                    // or press and hold to clear one.
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: m => {
                         if (m.button === Qt.RightButton)
@@ -259,7 +261,7 @@ KPanel {
                 }
                 Row {
                     spacing: 6
-                    Text { text: "#"; font.pixelSize: 17; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: "#"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                     KField {
                         implicitWidth: 90
                         text: panel.hex(panel.app.penColor)
@@ -282,7 +284,7 @@ KPanel {
                 x: 14
                 spacing: 12
                 Rectangle { width: 20; height: 20; radius: 10; color: T.accent; border.color: "#0d6b66"; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: "Swatches"; font.pixelSize: 17; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: "Swatches"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
             }
             KButton {
                 anchors.right: parent.right
@@ -296,13 +298,6 @@ KPanel {
             width: 372
             height: swatchGrid.height + 24
             Swatches { id: swatchGrid; anchors.centerIn: parent; cell: 38 }
-        }
-        Text {
-            text: "Click an empty swatch to save the colour; right-click to clear."
-            font.pixelSize: 12
-            color: "#6d6b66"
-            leftPadding: 14
-            bottomPadding: 10
         }
     }
 }

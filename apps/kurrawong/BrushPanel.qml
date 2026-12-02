@@ -25,7 +25,7 @@ KPanel {
             anchors.centerIn: parent
             spacing: 10
             KIcon { path: tab.icon; width: 30; height: 30; anchors.verticalCenter: parent.verticalCenter }
-            Text { visible: tab.label !== ""; text: tab.label; font.pixelSize: 17; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+            Text { visible: tab.label !== ""; text: tab.label; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea { anchors.fill: parent; onClicked: tab.clicked() }
     }
@@ -44,7 +44,7 @@ KPanel {
             anchors.fill: parent
             anchors.margins: 2
             source: slot.brush ? panel.app.previewUrl(slot.brush, panel.app.erasing, slot.color) : ""
-            sourceSize: Qt.size(width * 2, height * 2)
+            sourceSize: Qt.size(width, height)
             asynchronous: true
         }
         MouseArea { anchors.fill: parent; onClicked: slot.clicked() }
@@ -58,7 +58,7 @@ KPanel {
         color: T.button
         border.color: panel.app.flyoutAnchor === vb ? T.accent : T.buttonBorder
         border.width: panel.app.flyoutAnchor === vb ? 1.5 : 1
-        Text { anchors.centerIn: parent; text: vb.label; font.pixelSize: 16; color: T.text }
+        Text { anchors.centerIn: parent; text: vb.label; font.pixelSize: panel.fontSize; color: T.text }
         MouseArea { anchors.fill: parent; onClicked: vb.clicked() }
     }
     component Divider: Rectangle { width: parent.width; height: 1; color: T.divider }
@@ -126,14 +126,14 @@ KPanel {
                     anchors.fill: parent
                     anchors.margins: 1
                     source: panel.expanded ? app.previewUrl(panel.s, app.erasing, parent.color) : ""
-                    sourceSize: Qt.size(width * 2, height * 2)
+                    sourceSize: Qt.size(width, height)
                     asynchronous: true
                 }
             }
             Item {
                 width: 340
                 height: 30
-                Text { text: "Size:"; font.pixelSize: 16; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: "Size:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                 Row {
                     anchors.right: parent.right
                     spacing: 8
@@ -159,7 +159,7 @@ KPanel {
             Item {
                 width: 340
                 height: 30
-                Text { text: "Opacity:"; font.pixelSize: 16; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: "Opacity:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                 KField {
                     anchors.right: parent.right
                     text: Math.round(panel.s.opacity * 100)
@@ -191,7 +191,7 @@ KPanel {
             }
         }
         Divider {}
-        Text { text: "Presets"; font.pixelSize: 17; color: T.text; leftPadding: 16; topPadding: 12; bottomPadding: 12 }
+        Text { text: "Presets"; font.pixelSize: panel.fontSize; color: T.text; leftPadding: 16; topPadding: 12; bottomPadding: 12 }
         Divider {}
         Grid {
             columns: 3
@@ -207,7 +207,7 @@ KPanel {
                     Image {
                         anchors.fill: parent
                         source: panel.expanded ? app.previewUrl(preset.modelData, app.erasing, T.panel) : ""
-                        sourceSize: Qt.size(width * 2, height * 2)
+                        sourceSize: Qt.size(width, height)
                         asynchronous: true
                     }
                     MouseArea {

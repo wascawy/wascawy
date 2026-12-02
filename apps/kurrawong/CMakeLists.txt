@@ -30,6 +30,9 @@ qt_add_qml_module(kurrawong
         theme.js icons.js presets.js
     SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp brushpreview.h brushpreview.cpp)
 
+# Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).
+qt_add_resources(kurrawong "fonts" PREFIX "/" FILES fonts/Roboto-Regular.ttf)
+
 qt_add_shaders(kurrawong "shaders"
     PREFIX "/shaders"
     BASE shaders

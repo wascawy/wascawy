@@ -19,6 +19,8 @@ Rectangle {
     // `fit` scales this panel's layout to Mischief's size; the window's
     // uiScale (Panel Size menu) enlarges all panels together.
     property real fit: 1
+    // Text size in this panel's units: about 10 px on screen, like Mischief.
+    readonly property real fontSize: 10.5 / fit
     scale: fit * (Window.window && Window.window.uiScale ? Window.window.uiScale : 1)
     transformOrigin: Item.TopLeft
     readonly property real shownWidth: width * scale
@@ -52,11 +54,11 @@ Rectangle {
     Item {
         id: header
         width: parent.width
-        height: 22
+        height: 13 / panel.fit
         Text {
             text: "•••"
             color: "#8a8883"
-            font.pixelSize: 9
+            font.pixelSize: 7 / panel.fit
             font.letterSpacing: 1
             anchors.verticalCenter: parent.verticalCenter
             x: panel.cornerSide === "none" ? (parent.width - width) / 2
@@ -65,11 +67,14 @@ Rectangle {
         KIcon {
             visible: panel.cornerSide !== "none"
             path: panel.expanded ? Icons.collapse : Icons.expand
-            width: 15
-            height: 15
-            lineWidth: 1.8
+            width: 11 / panel.fit
+            height: 11 / panel.fit
+            lineWidth: 2.4
+            color: "#4a4945"
             anchors.verticalCenter: parent.verticalCenter
-            x: panel.cornerSide === "left" ? 7 : parent.width - width - 7
+            x: panel.cornerSide === "left" ? 6 : parent.width - width - 6
+            // Mirrored on the left so the arrow points along the panel's corner.
+            transform: Scale { origin.x: 5.5 / panel.fit; xScale: panel.cornerSide === "left" ? -1 : 1 }
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -6

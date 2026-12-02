@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import QtQuick.Window
 import QtCore
 import Qt.labs.platform as Platform
 import Kurrawong
@@ -63,8 +64,9 @@ ApplicationWindow {
         const c = Qt.lighter(bg, 1.0)
         const rgb = v => Math.round(v * 255)
         const ink = eraser ? "255,255,255" : "0,0,0"
-        // Previews render at 2× for sharp Retina display, so the brush does too.
-        return "image://brush/" + [s.kind, ink, (s.size * 2).toFixed(2), s.sizeMin.toFixed(3), s.opacity.toFixed(3),
+        // Previews are drawn at the screen's pixel ratio (2× on Retina); the
+        // brush is scaled to match.
+        return "image://brush/" + [s.kind, ink, (s.size * Screen.devicePixelRatio).toFixed(2), s.sizeMin.toFixed(3), s.opacity.toFixed(3),
                                    s.opacityMin.toFixed(3), (s.noise || 0).toFixed(2), rgb(c.r), rgb(c.g), rgb(c.b)].join(",")
     }
     function setSwatch(i, c) {
@@ -126,7 +128,7 @@ ApplicationWindow {
 
     ColorPanel { app: app; fit: 0.5; visible: app.panelsVisible }
     BrushPanel { id: brushPanel; app: app; fit: 0.5; dockBottom: true; visible: app.panelsVisible }
-    ToolStrip { app: app; canvas: canvas; fit: 0.625; dockRight: true; visible: app.panelsVisible }
+    ToolStrip { app: app; canvas: canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible }
     LayersPanel { canvas: canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible }
 
     // Size / opacity slider that pops out beside the compact brush panel.

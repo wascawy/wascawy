@@ -23,8 +23,10 @@ var next = "M9 6l6 6-6 6"
 var last = "M18 6v12M6 6l6 6-6 6M11 6l6 6-6 6"
 var up = "M7 14.5l5-5 5 5"
 var down = "M7 9.5l5 5 5-5"
-var expand = "M6 18V8h10M6 8l11 11M12 4h8v8"
-var collapse = "M4 4h8v8M4 4l9 9M20 20h-8v-8"
+// Panel corner buttons: an arrow into the top-right corner (grow) or out
+// to the bottom-left (shrink); mirrored for panels whose button is on the left.
+var expand = "M11 4h9v9M20 4L8 16"
+var collapse = "M4 11v9h9M4 20L16 8"
 var fit = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M5 5l5 5M19 5l-5 5M19 19l-5-5M5 19l5-5"
 var mergeDown = "M12 4v11M8 11l4 4 4-4M5 20h14"
 var clearLayer = "M9 18L4.5 13.5L13 5l6.5 6.5L13 18zM8.5 9.5l6 6M5 21h14"

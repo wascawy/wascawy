@@ -9,6 +9,7 @@ Item {
     property string text
     property bool checked: false
     property real iconSize: 26
+    property real iconLine: 1.4
     property string tip
     signal clicked
     implicitWidth: 44
@@ -26,7 +27,7 @@ Item {
     Row {
         anchors.centerIn: parent
         spacing: 8
-        KIcon { path: b.icon; width: b.iconSize; height: b.iconSize; anchors.verticalCenter: parent.verticalCenter }
+        KIcon { path: b.icon; lineWidth: b.iconLine; width: b.iconSize; height: b.iconSize; anchors.verticalCenter: parent.verticalCenter }
         Text {
             visible: b.text !== ""
             text: b.text

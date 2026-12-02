@@ -10,16 +10,21 @@ KPanel {
     required property var canvas
     cornerSide: "none"
 
-    component Sep: Rectangle { width: 56; height: 1; color: T.divider }
+    component Sep: Item {
+        width: 50
+        height: 9
+        Rectangle { anchors.centerIn: parent; width: parent.width; height: 1; color: T.divider }
+    }
     component Tool: KButton {
         anchors.horizontalCenter: parent.horizontalCenter
         width: 46
-        height: 44
-        iconSize: 28
+        height: 42
+        iconSize: 32
+        iconLine: 1.5
     }
 
     Column {
-        width: 56
+        width: 50
         topPadding: 4
         bottomPadding: 6
         spacing: 0

@@ -6,9 +6,15 @@ import "theme.js" as T
 TextField {
     id: f
     signal committed(string value)
+    // Text follows the enclosing panel's size.
+    readonly property real panelFont: {
+        for (let p = parent; p; p = p.parent)
+            if (p.fontSize !== undefined) return p.fontSize
+        return 15
+    }
     implicitWidth: 66
-    implicitHeight: 28
-    font.pixelSize: 15
+    implicitHeight: panelFont * 1.5
+    font.pixelSize: panelFont * 0.95
     color: T.text
     leftPadding: 6
     rightPadding: 6

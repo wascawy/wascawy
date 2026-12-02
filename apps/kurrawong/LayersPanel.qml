@@ -27,13 +27,13 @@ KPanel {
         signal clicked
         width: 165
         height: 52
-        color: active ? T.tab : T.panel
+        color: active ? T.panel : T.tab
         border.color: T.divider
         Row {
             anchors.centerIn: parent
             spacing: 10
             KIcon { path: t.icon; width: 28; height: 28; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: t.label; font.pixelSize: 17; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: t.label; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea { anchors.fill: parent; onClicked: t.clicked() }
     }
@@ -86,7 +86,7 @@ KPanel {
                 Item {
                     width: 302
                     height: 28
-                    Text { text: "Opacity:"; font.pixelSize: 16; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: "Opacity:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                     KField {
                         anchors.right: parent.right
                         text: panel.activeInfo ? Math.round(panel.activeInfo.opacity * 100) + "%" : ""
@@ -149,7 +149,7 @@ KPanel {
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.name
                         elide: Text.ElideRight
-                        font.pixelSize: 17
+                        font.pixelSize: panel.fontSize
                         color: row.modelData.visible ? T.text : "#8b8984"
                     }
                     KField {
@@ -174,7 +174,7 @@ KPanel {
                     color: "white"
                     border.color: "#8b8984"
                 }
-                Text { x: 88; anchors.verticalCenter: parent.verticalCenter; text: "Paper"; font.pixelSize: 17; color: T.text }
+                Text { x: 88; anchors.verticalCenter: parent.verticalCenter; text: "Paper"; font.pixelSize: panel.fontSize; color: T.text }
             }
             Divider {}
             Row {
@@ -231,10 +231,10 @@ KPanel {
                         anchors.verticalCenter: parent.verticalCenter
                         x: 14
                         spacing: 10
-                        Text { text: pinRow.index + 1; font.pixelSize: 17; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: pinRow.index + 1; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                         KIcon { path: Icons.pin; width: 28; height: 28; anchors.verticalCenter: parent.verticalCenter }
                         Rectangle { width: 1; height: 34; color: T.divider }
-                        Text { text: pinRow.modelData.name; font.pixelSize: 17; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: pinRow.modelData.name; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea {
                         anchors.fill: parent

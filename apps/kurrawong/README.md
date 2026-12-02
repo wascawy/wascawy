@@ -6,10 +6,12 @@ undo and save `.art` files.
 The window follows Mischief's layout: the canvas fills it and panels
 float on top, each docked to the nearest corner (drag the dotted grip to
 move one; the corner button switches between its compact and full form).
-The icons and styling are Kurrawong's own.
+The icons and styling are Kurrawong's own; the panel font is Roboto, as in
+Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 
 - Colour (top left): saturation/value square and hue bar, or a hue ring
-  with RGB and hex fields; 16 saved swatches.
+  with RGB and hex fields; 16 saved swatches (click an empty one to save
+  the colour, right-click to clear).
 - Brushes (bottom left): six brush and six eraser slots (marker, pencil,
   chisel), size and opacity, min/max size for pressure, 15 presets. The
   previews are drawn by the engine's reference renderer.

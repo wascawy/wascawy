@@ -8,6 +8,8 @@
 // GPU renderer with Mischief's own exports. --screenshot saves an image of
 // the window shortly after start-up, for checking the UI.
 
+#include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImage>
 #include <QOffscreenSurface>
@@ -114,6 +116,10 @@ int main(int argc, char *argv[])
         screenshot = rest[1];
         rest = rest.mid(2);
     }
+
+    // Panels use Roboto, like Mischief.
+    if (QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/Roboto-Regular.ttf")) >= 0)
+        QGuiApplication::setFont(QFont(QStringLiteral("Roboto")));
 
     // Deliver every tablet sample, and read native pen pressure on macOS.
     QCoreApplication::setAttribute(Qt::AA_CompressTabletEvents, false);

@@ -188,7 +188,7 @@ fn tool_from(t: &ffi::ToolSettings) -> Tool {
 }
 
 fn brush_preview(tool: ffi::ToolSettings, width: u32, height: u32, r: u8, g: u8, b: u8) -> Vec<u8> {
-    let (w, h) = (width.clamp(1, 1024) as usize, height.clamp(1, 1024) as usize);
+    let (w, h) = (width.clamp(1, 2048) as usize, height.clamp(1, 2048) as usize);
     editor::brush_preview(tool_from(&tool), w, h, art_format::Rgb { r, g, b }).to_rgba8()
 }
 
