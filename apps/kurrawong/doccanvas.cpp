@@ -58,17 +58,59 @@ public:
         m_view = canvas->view();
         m_scene.setLayerPreview(canvas->m_drag == DocCanvas::Drag::Layer ? int(canvas->m_editor->active_layer()) : -1,
                                 canvas->m_layerPreview);
+        if (canvas->m_pickPending) {
+            m_pick = canvas->m_pickAt;
+            m_canvas = canvas;
+            canvas->m_pickPending = false;
+        }
     }
 
     void render(QRhiCommandBuffer *cb) override
     {
         m_scene.render(rhi(), cb, renderTarget(), m_view);
+        if (m_pick && colorTexture())
+            readPixel(cb, *m_pick);
         if (m_resync || m_scene.redrawing())
             update(); // the scene graph wasn't ready, or a redraw continues
     }
 
 private:
+    // Reads one pixel of what was just drawn (output pixel, y up) and
+    // hands its colour to the canvas.
+    void readPixel(QRhiCommandBuffer *cb, QPoint at)
+    {
+        m_pick.reset();
+        const QSize size = colorTexture()->pixelSize();
+        if (at.x() < 0 || at.y() < 0 || at.x() >= size.width() || at.y() >= size.height())
+            return;
+        QRhiReadbackDescription d(colorTexture());
+        d.setRect(QRect(at.x(), size.height() - 1 - at.y(), 1, 1)); // rows top first
+        auto result = std::make_shared<QRhiReadbackResult>();
+        QPointer<DocCanvas> canvas = m_canvas;
+        result->completed = [result, canvas] {
+            const QByteArray &px = result->data;
+            if (px.size() < 4 || !canvas)
+                return;
+            QColor c;
+            if (result->format == QRhiTexture::BGRA8)
+                c = QColor(uchar(px[2]), uchar(px[1]), uchar(px[0]));
+            else
+                c = QColor(uchar(px[0]), uchar(px[1]), uchar(px[2]));
+            QMetaObject::invokeMethod(canvas, [canvas, c] { if (canvas) emit canvas->colorPicked(c); },
+                                      Qt::QueuedConnection);
+        };
+        m_readbacks.push_back(result); // kept until the frame completes
+        if (m_readbacks.size() > 8)
+            m_readbacks.erase(m_readbacks.begin());
+        QRhiResourceUpdateBatch *u = rhi()->nextResourceUpdateBatch();
+        u->readBackTexture(d, result.get());
+        cb->resourceUpdate(u);
+    }
+
     SceneRenderer m_scene;
+    std::optional<QPoint> m_pick;
+    QPointer<DocCanvas> m_canvas;
+    std::vector<std::shared_ptr<QRhiReadbackResult>> m_readbacks;
     Affine2 m_view;
     quint64 m_generation = ~0ull;
     bool m_resync = false;
@@ -519,8 +561,13 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
                  : m_mode == 1           ? Drag::Zoom
                  : m_mode == 2           ? Drag::Pan
                  : m_mode == 3           ? Drag::Rotate
+                 : m_mode == 7           ? Drag::Pick
                  : m_mode >= 4           ? Drag::Layer
                                          : Drag::Draw;
+        if (m_drag == Drag::Pick) {
+            pick(pos);
+            return;
+        }
         if (m_drag == Drag::Layer) {
             const QVariantList infos = layers();
             const bool visible = std::any_of(infos.begin(), infos.end(), [&](const QVariant &v) {
@@ -567,6 +614,9 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
         update();
         break;
     }
+    case Drag::Pick:
+        pick(pos);
+        break;
     case Drag::Layer: {
         double zoomScale = 1;
         m_layerPreview = layerDrag(pos, &zoomScale);
@@ -591,6 +641,15 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
     m_dragLast = pos;
     if (phase == Phase::Release)
         m_drag = Drag::None;
+}
+
+// Reads the colour under `pos` from the next frame (see colorPicked).
+void DocCanvas::pick(QPointF pos)
+{
+    const QPointF o = toOutput(pos);
+    m_pickAt = QPoint(int(std::floor(o.x())), int(std::floor(o.y())));
+    m_pickPending = true;
+    update();
 }
 
 // Like the view tools, but for the active layer and pivoting on the centre

@@ -112,6 +112,7 @@ ApplicationWindow {
         id: canvas
         anchors.fill: parent
         focus: true
+        onColorPicked: c => { app.penColor = c; app.erasing = false }
         tool: ({
             kind: app.slot.kind,
             color: app.penColor,
@@ -162,6 +163,7 @@ ApplicationWindow {
     // ---- Keys and menus ----
     Shortcut { sequence: "B"; onActivated: { canvas.mode = 0; app.erasing = false } }
     Shortcut { sequence: "E"; onActivated: { canvas.mode = 0; app.erasing = true } }
+    Shortcut { sequence: "I"; onActivated: canvas.mode = 7 }
     Shortcut { sequence: "Tab"; onActivated: app.panelsVisible = !app.panelsVisible }
 
     Platform.MenuBar {

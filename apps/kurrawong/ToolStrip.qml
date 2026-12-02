@@ -42,7 +42,7 @@ KPanel {
             checked: canvas.mode === 0 && app.erasing
             onClicked: { canvas.mode = 0; app.erasing = true }
         }
-        Tool { icon: Icons.eyedropper; tip: "Colour picker (not yet)"; enabled: false }
+        Tool { icon: Icons.eyedropper; tip: "Colour picker (I)"; checked: canvas.mode === 7; onClicked: canvas.mode = 7 }
         Sep {}
         Tool { icon: Icons.shapes; tip: "Shapes (not yet)"; enabled: false }
         Tool { icon: Icons.select; tip: "Selection (not yet)"; enabled: false }

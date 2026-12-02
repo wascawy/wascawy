@@ -44,7 +44,7 @@ class DocCanvas : public QQuickRhiItem
     // sensitivities, 0 none .. 1 full), noise, eraser}.
     Q_PROPERTY(QVariantMap tool READ tool WRITE setTool NOTIFY toolChanged)
     // What the pen or left button does: 0 draw, 1 zoom, 2 pan, 3 rotate the
-    // view; 4 scale, 5 move, 6 rotate the active layer.
+    // view; 4 scale, 5 move, 6 rotate the active layer; 7 pick a colour.
     Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
 
@@ -97,6 +97,8 @@ signals:
     void savePathChanged();
     void documentChanged();
     void thumbnailsChanged();
+    // The colour picker read `color` from the canvas (as shown).
+    void colorPicked(const QColor &color);
     void toolChanged();
     void modeChanged();
     void viewChanged();
@@ -117,11 +119,12 @@ protected:
 private:
     friend class DocCanvasRenderer;
     enum class Phase { Press, Move, Release };
-    enum class Drag { None, Draw, Zoom, Pan, Rotate, Layer };
+    enum class Drag { None, Draw, Zoom, Pan, Rotate, Layer, Pick };
     // The layer transform for a drag from m_dragStart to `pos` in layer
     // mode (output pixels), and the factor it scales the layer's zoom by.
     Affine2 layerDrag(QPointF pos, double *zoomScale) const;
     void transformLayer(const Affine2 &xf, double zoomScale);
+    void pick(QPointF pos);
 
     Affine2 view() const { return m_user * m_docView; }
     void setView(const Affine2 &v);
@@ -159,6 +162,8 @@ private:
 
     Drag m_drag = Drag::None;
     Affine2 m_layerPreview; // while dragging a layer tool
+    QPoint m_pickAt;        // colour picker: output pixel to read (y up)
+    bool m_pickPending = false;
     QPointF m_dragStart, m_dragLast;
     Affine2 m_dragStartUser;
     bool m_tabletStroke = false;
