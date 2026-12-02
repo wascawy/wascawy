@@ -18,7 +18,10 @@ Australian bird; the K nods to the Qt/KDE family of apps.
 
 ## Layout
 
-- `crates/art-format`: reader for Mischief `.art` files
+- `apps/kurrawong`: the app (Qt 6 / QML, GPU renderer); a viewer so far
+- `crates/engine`: replay, CPU reference renderer, GPU scene builder
+- `crates/ffi`: C++ bridge for the app (`cxx`)
+- `crates/art-format`: reader and writer for Mischief `.art` files
   (`cargo run -p art-format --example art-dump -- file.art`)
 - `docs/art-format.md`: what is known about the file format
 - `docs/re-notes.md`: reverse-engineering notes on the original app

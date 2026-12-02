@@ -13,6 +13,8 @@ pub struct Affine {
 }
 
 impl Affine {
+    pub const IDENTITY: Affine = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+
     pub fn from_matrix(m: &art_format::Matrix) -> Self {
         let m = m.map(f64::from);
         Affine { a: m[0], b: m[1], c: m[4], d: m[5], tx: m[12], ty: m[13] }

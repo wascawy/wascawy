@@ -5,6 +5,8 @@
 
 pub mod affine;
 pub mod compare;
+pub mod geometry;
+pub mod gpu;
 pub mod image;
 pub mod paper;
 pub mod render;

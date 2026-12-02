@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.22)
+project(kurrawong LANGUAGES CXX)
+
+# QRhi (<rhi/qrhi.h>) is semi-public and needs GuiPrivate; that's deliberate.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 ShaderTools GuiPrivate)
+qt_standard_project_setup(REQUIRES 6.8)
+
+# ---- Rust engine via Corrosion + cxx ----------------------------------------
+include(FetchContent)
+FetchContent_Declare(Corrosion
+    GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
+    GIT_TAG v0.5.2)
+FetchContent_MakeAvailable(Corrosion)
+
+set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+corrosion_import_crate(MANIFEST_PATH ${REPO_ROOT}/Cargo.toml CRATES kurrawong-ffi)
+corrosion_add_cxxbridge(kw_bridge CRATE kurrawong_ffi FILES lib.rs)
+
+# ---- App --------------------------------------------------------------------
+qt_add_executable(kurrawong MACOSX_BUNDLE main.cpp)
+
+qt_add_qml_module(kurrawong
+    URI Kurrawong
+    QML_FILES Main.qml
+    SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp)
+
+qt_add_shaders(kurrawong "shaders"
+    PREFIX "/shaders"
+    BASE shaders
+    GLSL "330,300es"
+    HLSL 50
+    MSL 12
+    FILES
+        shaders/marker.vert shaders/marker.frag
+        shaders/chisel.vert shaders/chisel.frag
+        shaders/pencil.vert shaders/pencil.frag
+        shaders/fill.vert shaders/fill.frag
+        shaders/quad.vert shaders/copy.frag)
+
+target_link_libraries(kurrawong PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate kw_bridge)

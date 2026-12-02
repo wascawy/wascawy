@@ -7,10 +7,8 @@
 //! up, so pixel row `py` covers canvas y `height − py − 1 .. height − py`.
 
 use art_format::Document;
-use pen_core::Sample;
-use pen_core::fit::{FitScale, process_scaled};
-
 pub use crate::affine::Affine;
+use crate::geometry::{chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
 use crate::image::{Image, Px};
 use crate::replay::{Op, Pen, Replay, StrokeOp};
 
@@ -204,7 +202,7 @@ fn draw_image(layer: &mut Image, src: &Image, xf: &Affine, opts: RenderOptions) 
 /// Draws one stroke into `layer`, mapping layer space to output with `xf`.
 fn draw_stroke(layer: &mut Image, coverage: &mut Coverage, stroke: &StrokeOp, xf: &Affine, opts: RenderOptions) {
     // Fit in layer units (Mischief's thresholds), then map to output.
-    let points: Vec<_> = stroke_points(stroke, opts).into_iter().map(|p| xf.apply(p)).collect();
+    let points: Vec<_> = stroke_points(stroke, opts.fit).into_iter().map(|p| xf.apply(p)).collect();
     let mut pen = stroke.pen.clone();
     pen.settings.size *= xf.scale() as f32;
     match pen.kind {
@@ -214,39 +212,9 @@ fn draw_stroke(layer: &mut Image, coverage: &mut Coverage, stroke: &StrokeOp, xf
     }
 }
 
-fn stroke_points(stroke: &StrokeOp, opts: RenderOptions) -> Vec<(f64, f64, f64)> {
-    if !opts.fit || !stroke.freehand {
-        return stroke.points.clone();
-    }
-    let raw: Vec<Sample> = stroke
-        .points
-        .iter()
-        .map(|&(x, y, p)| Sample { x: x as f32, y: y as f32, pressure: p as f32 })
-        .collect();
-    process_scaled(&raw, 0, FitScale::new(1.0))
-        .into_iter()
-        .map(|s| (s.x as f64, s.y as f64, s.pressure as f64))
-        .collect()
-}
-
-/// Pressure response shared by both shaders: `ratio·(1 − p) + p`, where
-/// the file stores `1 − ratio` as the "min" setting.
-fn response(sensitivity: f32, p: f64) -> f64 {
-    let ratio = 1.0 - sensitivity as f64;
-    ratio * (1.0 - p) + p
-}
-
-/// The vertex color Mischief sets: 8-bit RGB premultiplied by the 8-bit pen
-/// opacity, with truncation (`SetOpenGLColorAndBlendState`).
-fn pen_color(pen: &Pen) -> Px {
-    let a = (pen.settings.opacity.clamp(0.0, 1.0) * 255.0).round();
-    let k = a / 255.0;
-    let c = |v: u8| (v as f32 * k).trunc() / 255.0;
-    Px { r: c(pen.color.r), g: c(pen.color.g), b: c(pen.color.b), a: a / 255.0 }
-}
-
 /// Applies one fragment of `density` (0..1) for `pen` onto `dst`.
-fn blend(dst: &mut Px, pen: &Pen, color: Px, density: f32, quantize: bool) {
+fn blend(dst: &mut Px, pen: &Pen, color: [f32; 4], density: f32, quantize: bool) {
+    let color = Px { r: color[0], g: color[1], b: color[2], a: color[3] };
     let src = color.scale(density);
     // Pen: ONE, ONE_MINUS_SRC_ALPHA. Eraser: ZERO, ONE_MINUS_SRC_ALPHA.
     *dst = if pen.eraser { dst.scale(1.0 - src.a) } else { src.over(*dst) };
@@ -347,19 +315,6 @@ fn apply_coverage(img: &mut Image, cov: &mut Coverage, (x0, x1, y0, y1): (usize,
 
 // ---- Chisel ---------------------------------------------------------------
 
-/// Half-length of the chisel nib for pen radius `r` (output pixels):
-/// 3 r, shortened for radii under 0.8 px and collapsing to a dot at
-/// 0.32 px (`MakeCellVertices`, pen kind 2).
-fn chisel_half_length(r: f64) -> f64 {
-    if r >= 0.8 {
-        3.0 * r
-    } else if r * 2.5 <= 0.8 {
-        0.0
-    } else {
-        3.0 * r + 2.0 * (r - 0.8)
-    }
-}
-
 type Pt = (f64, f64);
 
 fn segment_distance(q: Pt, a: Pt, b: Pt) -> f64 {
@@ -441,7 +396,6 @@ fn hash(x: f32, y: f32) -> f32 {
 fn draw_pencil(img: &mut Image, pts: &[(f64, f64, f64)], pen: &Pen, opts: RenderOptions) {
     let size = pen.settings.size as f64;
     let factor = |p: f64| response(pen.settings.size_min, p);
-    let spacing = |p: f64| (0.2 * size).max(0.1) * factor(p).max(0.1);
     let color = pen_color(pen);
     let noise_scale = pen.settings.noise;
     let strong = pen.settings.opacity >= 0.3;
@@ -479,28 +433,8 @@ fn draw_pencil(img: &mut Image, pts: &[(f64, f64, f64)], pen: &Pen, opts: Render
         }
     };
 
-    let Some(&first) = pts.first() else { return };
-    stamp(img, first);
-    let mut carry = 0.0;
-    for w in pts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let length = (dx * dx + dy * dy).sqrt();
-        if length == 0.0 {
-            continue;
-        }
-        let at = |t: f64| (a.0 + dx * t, a.1 + dy * t, a.2 + (b.2 - a.2) * t);
-        let mut pos = 0.0;
-        loop {
-            let to_next = spacing(at(pos / length).2) - carry;
-            if pos + to_next > length {
-                carry += length - pos;
-                break;
-            }
-            pos += to_next;
-            carry = 0.0;
-            stamp(img, at(pos / length));
-        }
+    for c in pencil_stamps(pts, size, pen.settings.size_min) {
+        stamp(img, c);
     }
 }
 
@@ -532,8 +466,8 @@ mod tests {
             eraser: false,
         };
         let c = pen_color(&pen);
-        assert_eq!(c.a, 128.0 / 255.0);
-        assert_eq!((c.r * 255.0).round(), 128.0); // 255 × 128/255
-        assert_eq!((c.g * 255.0).round(), 50.0); // trunc(100 × 0.50196)
+        assert_eq!(c[3], 128.0 / 255.0);
+        assert_eq!((c[0] * 255.0).round(), 128.0); // 255 × 128/255
+        assert_eq!((c[1] * 255.0).round(), 50.0); // trunc(100 × 0.50196)
     }
 }
