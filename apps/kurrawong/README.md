@@ -27,8 +27,8 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Input: pen (window tablet events, plus the macOS native fallback when Qt
   delivers the pen as a mouse) or left mouse button. Middle button or
   Space + drag pans; two-finger scroll pans; pinch or Cmd/Ctrl + scroll
-  zooms. Keys: B brush, E eraser, I colour picker, U shapes, Tab hides the panels, Cmd+0 resets the
-  view, plus the usual New/Open/Save/Undo/Redo.
+  zooms. Keys: B brush, E eraser, I colour picker, U shapes, Tab hides the panels,
+  Cmd+0 (Ctrl+0 on Linux) resets the view, plus the usual New/Open/Save/Undo/Redo.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never
   overwritten until you choose Save As.
@@ -54,14 +54,37 @@ Kurrawong and shows them correctly.
 
 ## Build and run
 
+The first configure needs network access: CMake fetches Corrosion from
+GitHub and cargo fetches the crates.
+
 ```sh
+# macOS (Homebrew Qt 6.12)
 cmake -S apps/kurrawong -B target/kurrawong-build -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt
 cmake --build target/kurrawong-build -j 8
 open target/kurrawong-build/kurrawong.app --args /path/to/drawing.art
+
+# Linux: Qt 6.8+ with Quick, Quick Controls 2, ShaderTools and private headers
+# (Fedora: qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel), then
+cmake -S apps/kurrawong -B target/kurrawong-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build target/kurrawong-build -j
+target/kurrawong-build/kurrawong /path/to/drawing.art
 ```
 
+On an immutable Fedora (Bluefin/Silverblue), install the packages in a
+distrobox and run the commands there (`distrobox enter <box> -- ...`),
+calling `/usr/bin/cmake` explicitly: the host PATH (e.g. a Homebrew cmake)
+leaks into the container.
+
+The app binary is `target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong`
+on macOS and `target/kurrawong-build/kurrawong` on Linux; the commands below
+use the macOS path.
+
 `--screenshot out.png [file.art]` saves an image of the window after start-up.
+
+Checked 2026-12-03 on Linux (Fedora 45 distrobox, Qt 6.11.2, Wayland): builds
+and starts (`--screenshot`). Pen drawing, open/save and `--export` have not
+been checked on Linux yet.
 
 ## Checking against Mischief
 

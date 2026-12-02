@@ -18,7 +18,7 @@ Australian bird; the K nods to the Qt/KDE family of apps.
 
 ## Layout
 
-- `apps/kurrawong`: the app (Qt 6 / QML, GPU renderer); a viewer so far
+- `apps/kurrawong`: the app (Qt 6 / QML, GPU renderer): open, draw and save `.art` files
 - `crates/engine`: replay, CPU reference renderer, GPU scene builder
 - `crates/ffi`: C++ bridge for the app (`cxx`)
 - `crates/art-format`: reader and writer for Mischief `.art` files
