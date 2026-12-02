@@ -8,6 +8,8 @@ import "icons.js" as Icons
 Rectangle {
     id: panel
     property bool expanded: false
+    // The canvas leaves pen presses on panels to them (see DocCanvas).
+    property bool blocksPen: true
     property bool dockRight: false
     property bool dockBottom: false
     property real mx: 12

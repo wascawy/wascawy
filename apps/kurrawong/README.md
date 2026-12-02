@@ -71,3 +71,18 @@ apps/kurrawong/compare-samples.sh   # every sample in samples/
 reference does (brushes 51.6 dB, shapes 80.3 dB, layers, merge, cut/paste,
 zoomed and rotated views 46–78 dB). Not drawn yet: placed images and paper
 textures.
+
+## Live-reloading the panels
+
+For UI work, run the app with the panel QML loaded from the source tree:
+
+```
+KURRAWONG_QML_DIR=apps/kurrawong target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong
+```
+
+Saving any `.qml` or `.js` file in `apps/kurrawong` reloads the panels
+(`Panels.qml` and everything it uses) in about a second; the canvas and
+the open drawing stay as they are. Panel positions and expanded/collapsed
+state reset on reload. `Main.qml`, C++ and Rust changes still need a
+rebuild. Without the variable the app uses its built-in QML as usual.
+

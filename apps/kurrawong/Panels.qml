@@ -1,0 +1,60 @@
+import QtQuick
+import "theme.js" as T
+
+// The panels over the canvas. Kept in their own file so that, in dev mode
+// (KURRAWONG_QML_DIR), they can be reloaded from the source tree on save
+// while the canvas and document stay open.
+Item {
+    id: layer
+    required property var app
+    required property var canvas
+
+    ColorPanel { app: layer.app; fit: 0.5; visible: app.panelsVisible }
+    BrushPanel { id: brushPanel; app: layer.app; fit: 0.5; dockBottom: true; visible: app.panelsVisible }
+    ToolStrip { app: layer.app; canvas: layer.canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible }
+    LayersPanel { canvas: layer.canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible }
+
+    Rectangle {
+        id: flyout
+        property bool blocksPen: true
+        visible: app.flyoutAnchor !== null && app.panelsVisible && !brushPanel.expanded
+        readonly property point at: app.flyoutAnchor
+            ? app.flyoutAnchor.mapToItem(layer, app.flyoutAnchor.width, 0) : Qt.point(0, 0)
+        scale: brushPanel.scale
+        transformOrigin: Item.TopLeft
+        x: brushPanel.x + brushPanel.shownWidth + 6
+        y: at.y + (app.flyoutAnchor ? app.flyoutAnchor.height * scale / 2 : 0) - height * scale / 2
+        width: 270
+        height: 42
+        radius: 6
+        color: T.panel
+        border.color: T.panelBorder
+        KSlider {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            from: app.flyoutKind === "size" ? 0.05 : 0.01
+            to: 1
+            value: app.flyoutKind === "size" ? app.sizeToPos(app.slot.size) : app.slot.opacity
+            onMoved: {
+                if (app.flyoutKind === "size") app.setMaxSize(app.posToSize(value))
+                else app.updateSlot({ opacity: value })
+            }
+        }
+    }
+
+    // Transient messages (couldn't open, couldn't save, file notes).
+    Rectangle {
+        property bool blocksPen: true
+        visible: canvas.status !== ""
+        anchors.horizontalCenter: layer.horizontalCenter
+        anchors.bottom: layer.bottom
+        anchors.bottomMargin: 16
+        width: statusText.implicitWidth + 28
+        height: 34
+        radius: 17
+        color: "#cc333333"
+        Text { id: statusText; anchors.centerIn: parent; text: canvas.status; color: "white"; font.pixelSize: 14 }
+    }
+
+}

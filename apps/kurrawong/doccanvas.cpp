@@ -442,14 +442,14 @@ bool DocCanvas::handleWindowTablet(QTabletEvent *e)
 {
     const QPointF local = mapFromScene(e->position());
     if (e->type() == QEvent::TabletPress) {
-        // Leave presses on the panels (siblings above the canvas) to them.
+        // Leave presses on panels (items marked `blocksPen`) to them.
         if (!contains(local))
             return false;
-        if (QQuickItem *parent = parentItem()) {
-            const QPointF pp = parent->mapFromScene(e->position());
-            QQuickItem *top = parent->childAt(pp.x(), pp.y());
-            if (top && top != this)
+        for (QQuickItem *item = window() ? window()->contentItem() : nullptr; item;) {
+            if (item != this && item->property("blocksPen").toBool())
                 return false;
+            const QPointF p = item->mapFromScene(e->position());
+            item = item->childAt(p.x(), p.y());
         }
         m_tabletStroke = true;
         pointer(Phase::Press, local, e->pressure());

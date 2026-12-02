@@ -126,11 +126,6 @@ ApplicationWindow {
         Component.onCompleted: if (initialFile.toString() !== "") open(initialFile)
     }
 
-    ColorPanel { app: app; fit: 0.5; visible: app.panelsVisible }
-    BrushPanel { id: brushPanel; app: app; fit: 0.5; dockBottom: true; visible: app.panelsVisible }
-    ToolStrip { app: app; canvas: canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible }
-    LayersPanel { canvas: canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible }
-
     // Size / opacity slider that pops out beside the compact brush panel.
     property Item flyoutAnchor: null
     property string flyoutKind: ""
@@ -142,45 +137,26 @@ ApplicationWindow {
         flyoutKind = kind
         flyoutAnchor = anchor
     }
-    Rectangle {
-        id: flyout
-        visible: app.flyoutAnchor !== null && app.panelsVisible && !brushPanel.expanded
-        readonly property point at: app.flyoutAnchor
-            ? app.flyoutAnchor.mapToItem(app.contentItem, app.flyoutAnchor.width, 0) : Qt.point(0, 0)
-        scale: brushPanel.scale
-        transformOrigin: Item.TopLeft
-        x: brushPanel.x + brushPanel.shownWidth + 6
-        y: at.y + (app.flyoutAnchor ? app.flyoutAnchor.height * scale / 2 : 0) - height * scale / 2
-        width: 270
-        height: 42
-        radius: 6
-        color: T.panel
-        border.color: T.panelBorder
-        KSlider {
-            anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            from: app.flyoutKind === "size" ? 0.05 : 0.01
-            to: 1
-            value: app.flyoutKind === "size" ? app.sizeToPos(app.slot.size) : app.slot.opacity
-            onMoved: {
-                if (app.flyoutKind === "size") app.setMaxSize(app.posToSize(value))
-                else app.updateSlot({ opacity: value })
-            }
-        }
-    }
 
-    // Transient messages (couldn't open, couldn't save, file notes).
-    Rectangle {
-        visible: canvas.status !== ""
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
-        width: statusText.implicitWidth + 28
-        height: 34
-        radius: 17
-        color: "#cc333333"
-        Text { id: statusText; anchors.centerIn: parent; text: canvas.status; color: "white"; font.pixelSize: 14 }
+    // The panels, loaded from the app or, in dev mode, from the source tree.
+    function panelsUrl() {
+        return devQmlDir !== "" ? "file://" + devQmlDir + "/Panels.qml" : Qt.resolvedUrl("Panels.qml")
+    }
+    Loader {
+        id: panels
+        anchors.fill: parent
+        Component.onCompleted: setSource(app.panelsUrl(), { app: app, canvas: canvas })
+    }
+    Connections {
+        target: devReload
+        enabled: devReload !== null
+        function onChanged() {
+            app.flyoutAnchor = null
+            panels.source = ""
+            devReload.clearCache()
+            panels.setSource(app.panelsUrl(), { app: app, canvas: canvas })
+            console.info("panels reloaded")
+        }
     }
 
     // ---- Keys and menus ----

@@ -3,11 +3,13 @@
 //   kurrawong [file.art]
 //   kurrawong --export file.art out.png WIDTHxHEIGHT
 //   kurrawong --screenshot out.png [file.art]
+//   KURRAWONG_QML_DIR=apps/kurrawong kurrawong   (dev: live-reload panels)
 //
 // --export renders the document's saved view headlessly, for comparing the
 // GPU renderer with Mischief's own exports. --screenshot saves an image of
 // the window shortly after start-up, for checking the UI.
 
+#include <QDir>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -24,6 +26,7 @@
 #include <memory>
 
 #include "brushpreview.h"
+#include "devreload.h"
 #include "macpen.h"
 #include "scenerenderer.h"
 
@@ -126,6 +129,16 @@ int main(int argc, char *argv[])
     macPenInstall();
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brush"), new BrushPreviewProvider);
+
+    // Dev mode: KURRAWONG_QML_DIR=apps/kurrawong reloads the panels from
+    // the source tree whenever a .qml or .js file there is saved.
+    const QString devDir = qEnvironmentVariable("KURRAWONG_QML_DIR");
+    const QString devPath = devDir.isEmpty() ? QString() : QDir(devDir).absolutePath();
+    DevReload *devReload = devPath.isEmpty() ? nullptr : new DevReload(&engine, devPath);
+    if (devReload)
+        std::printf("dev mode: reloading panels from %s\n", qPrintable(devPath));
+    engine.rootContext()->setContextProperty(QStringLiteral("devQmlDir"), devPath);
+    engine.rootContext()->setContextProperty(QStringLiteral("devReload"), devReload);
     engine.rootContext()->setContextProperty(
         QStringLiteral("initialFile"),
         !rest.isEmpty() ? QUrl::fromLocalFile(rest[0]) : QUrl());
