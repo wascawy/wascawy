@@ -73,6 +73,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    for sk in &d.sketch_layers {
+        println!("sketch layer {}: {} actions", sk.layer, sk.actions.len());
+    }
     if !d.trailing.is_empty() {
         println!("trailing bytes: {:02x?}", d.trailing);
     }

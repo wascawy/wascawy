@@ -21,6 +21,7 @@ fn all_local_samples_parse() {
         }
         let bytes = std::fs::read(&path).unwrap();
         let art = parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(art.document.trailing.is_empty(), "{}: unparsed bytes at the end", path.display());
         for action in &art.document.actions {
             if let ActionKind::Stroke(stroke) = &action.kind {
                 for (x, y, p) in stroke.points() {

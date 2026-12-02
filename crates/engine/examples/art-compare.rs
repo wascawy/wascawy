@@ -2,7 +2,10 @@
 //! Mischief at zoom 1 (export pixels = canvas units, origin at canvas 0,0).
 //!
 //!   cargo run --release -p kurrawong-engine --example art-compare -- \
-//!       samples/brushes.art samples/brushes.png [out-dir] [--no-fit] [--no-quantize]
+//!       samples/brushes.art samples/brushes.png [out-dir] [--no-fit] [--no-quantize] [--show-hidden]
+//!
+//! `--show-hidden` makes hidden layers visible, for exports taken before a
+//! layer was hidden.
 //!
 //! Writes `render.png` and `diff.png` to out-dir (default target/compare)
 //! and prints overall and per-stroke statistics.
@@ -18,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let [art, reference, rest @ ..] = positional.as_slice() else {
-        eprintln!("usage: art-compare <file.art> <export.png> [out-dir] [--no-fit] [--no-quantize]");
+        eprintln!("usage: art-compare <file.art> <export.png> [out-dir] [--no-fit] [--no-quantize] [--show-hidden]");
         std::process::exit(2);
     };
     let out_dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("target/compare"));
@@ -28,7 +31,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         quantize: !args.iter().any(|a| a == "--no-quantize"),
     };
 
-    let doc = art_format::parse(&std::fs::read(art)?)?.document;
+    let mut doc = art_format::parse(&std::fs::read(art)?)?.document;
+    if args.iter().any(|a| a == "--show-hidden") {
+        doc.layers.iter_mut().for_each(|l| l.visible = true);
+    }
     let reference = Image::load_png(reference.as_ref())?;
     let log = replay(&doc);
     for w in &log.warnings {
@@ -43,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("overall: {}", stats(&ours, &reference, (0, 0, ours.width, ours.height)));
     // Per stroke, over its bounding box (overlapping boxes share pixels).
-    for s in &log.strokes {
+    for s in log.strokes() {
         let xf = layer_to_output(&doc, s.layer as usize);
         let reach = s.pen.settings.size as f64 * xf.scale() * 0.5 + 3.0;
         let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);

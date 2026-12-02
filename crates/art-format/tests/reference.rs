@@ -57,14 +57,15 @@ fn parse_empty_document() {
     assert_eq!(d.layers[0].unknown_count, 392);
     assert!(d.images.is_empty());
     assert_eq!(d.actions, vec![Action { layer: 0, kind: ActionKind::Unknown08(0) }]);
-    assert_eq!(d.trailing, vec![0, 0, 0, 0]);
+    assert!(d.sketch_layers.is_empty());
+    assert!(d.trailing.is_empty());
 }
 
 /// Builds a document body with one action appended to the empty sample.
 fn document_with_action(action: &[u8]) -> Vec<u8> {
     let mut body = EMPTY_UNPACKED.to_vec();
     // The empty sample ends with: action count (1), the 0x08 action
-    // (layer, code, argument), then a trailing u32.
+    // (layer, code, argument), then the sketch-layer count (0).
     let actions_at = body.len() - 4 - 12 - 4;
     body.truncate(actions_at);
     body.extend_from_slice(&1u32.to_le_bytes());

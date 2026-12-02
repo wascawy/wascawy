@@ -178,6 +178,16 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
         actions.push(action(&mut r, index)?);
     }
 
+    // Older or unusual files may not have the sketch-layer section; keep
+    // whatever doesn't parse as raw bytes rather than failing.
+    let before_sketch = r.pos;
+    let sketch = match sketch_layers(&mut r) {
+        Ok(layers) => layers,
+        Err(_) => {
+            r.pos = before_sketch;
+            Vec::new()
+        }
+    };
     let trailing = r.data[r.pos..].to_vec();
     Ok(Document {
         version,
@@ -198,6 +208,7 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
         layers,
         images,
         actions,
+        sketch_layers: sketch,
         trailing,
     })
 }
@@ -215,6 +226,13 @@ fn pen_settings(r: &mut Reader) -> Result<PenSettings, Error> {
 fn action(r: &mut Reader, index: usize) -> Result<Action, Error> {
     let offset = r.pos;
     let layer = r.u32()?;
+    let kind = action_kind(r, index, offset)?;
+    Ok(Action { layer, kind })
+}
+
+/// An action's code and payload (`offset` is where the action began, for
+/// error messages).
+fn action_kind(r: &mut Reader, index: usize, offset: usize) -> Result<ActionKind, Error> {
     let code = r.u32()?;
     let kind = match code {
         0x01 => ActionKind::Stroke(stroke(r, index, offset)?),
@@ -271,7 +289,27 @@ fn action(r: &mut Reader, index: usize) -> Result<Action, Error> {
         // find the next action. Stop with enough detail to investigate.
         _ => return Err(Error::UnknownAction { index, offset, code }),
     };
-    Ok(Action { layer, kind })
+    Ok(kind)
+}
+
+/// The section after the action list: the contents of "sketch layers",
+/// the hidden layers that hold copies of strokes cut or copied with the
+/// selection tool. Each entry is a layer index and its actions, stored
+/// without the per-action layer field.
+fn sketch_layers(r: &mut Reader) -> Result<Vec<SketchLayer>, Error> {
+    let n = r.count(8)?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let layer = r.u32()?;
+        let count = r.count(4)?;
+        let mut actions = Vec::with_capacity(count);
+        for index in 0..count {
+            let offset = r.pos;
+            actions.push(action_kind(r, index, offset)?);
+        }
+        out.push(SketchLayer { layer, actions });
+    }
+    Ok(out)
 }
 
 /// Stroke step layout (5 bytes): a `u32` then a `u8`.

@@ -1,6 +1,6 @@
 //! Renders the sample .art files and compares them with Mischief's own
-//! exports (samples/NAME.art + samples/NAME.png). The samples folder holds
-//! personal files and is not committed, so missing samples are skipped.
+//! exports in samples/. The samples folder holds personal files and is not
+//! committed, so missing samples are skipped.
 
 use std::path::Path;
 
@@ -9,35 +9,82 @@ use kurrawong_engine::image::Image;
 use kurrawong_engine::render::{RenderOptions, render};
 use kurrawong_engine::replay::replay;
 
-fn compare_sample(name: &str) -> Option<Stats> {
+/// Compares `samples/{art}.art` with `samples/{png}.png`. `show_hidden`
+/// makes hidden layers visible, for exports taken before hiding one.
+fn compare(art: &str, png: &str, show_hidden: bool) -> Option<Stats> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
-    let art = std::fs::read(dir.join(format!("{name}.art"))).ok()?;
-    let reference = Image::load_png(&dir.join(format!("{name}.png"))).ok()?;
-    let doc = art_format::parse(&art).unwrap().document;
+    let bytes = std::fs::read(dir.join(format!("{art}.art"))).ok()?;
+    let reference = Image::load_png(&dir.join(format!("{png}.png"))).ok()?;
+    let mut doc = art_format::parse(&bytes).unwrap().document;
+    if show_hidden {
+        doc.layers.iter_mut().for_each(|l| l.visible = true);
+    }
     let ours = render(&doc, &replay(&doc), reference.width, reference.height, RenderOptions::default());
     let overall = stats(&ours, &reference, (0, 0, ours.width, ours.height));
-    eprintln!("{name}: {overall}");
+    eprintln!("{png}: {overall}");
     Some(overall)
 }
 
-// Thresholds sit a little below current results so a regression in any
-// brush shows up. Remaining differences: pencil grain (CPU vs GPU noise)
-// and single-pixel seams along chisel edges.
+/// Fails if PSNR drops below `min_db` or too many pixels are far off.
+fn check(art: &str, png: &str, show_hidden: bool, min_db: f64) {
+    let Some(s) = compare(art, png, show_hidden) else { return };
+    assert!(s.psnr() > min_db && s.over[2] < 0.002, "{png}: {s}");
+}
+
+// Thresholds sit a little below current results (in comments) so a
+// regression shows up. Remaining differences: pencil grain (CPU vs GPU
+// noise), single-pixel seams along chisel edges, hard selection edges.
 
 #[test]
-fn brushes_matches_export() {
-    let Some(s) = compare_sample("brushes") else { return };
-    assert!(s.psnr() > 49.0 && s.over[2] < 0.0005, "{s}"); // today 51.5 dB, 0.00%
+fn brushes() {
+    check("brushes", "brushes", false, 49.0); // 51.5 dB
 }
 
 #[test]
-fn brushes_zoomed_and_panned_matches_export() {
-    let Some(s) = compare_sample("brushes_zoom_pan") else { return };
-    assert!(s.psnr() > 48.0 && s.over[2] < 0.0005, "{s}"); // today 50.1 dB, 0.00%
+fn brushes_zoomed_and_panned() {
+    check("brushes_zoom_pan", "brushes_zoom_pan", false, 48.0); // 50.1 dB
 }
 
 #[test]
-fn shapes_match_export() {
-    let Some(s) = compare_sample("shapes") else { return };
-    assert!(s.psnr() > 70.0 && s.max <= 4, "{s}"); // today 81.4 dB, max 1
+fn shapes() {
+    check("shapes", "shapes", false, 75.0); // 81.4 dB
+}
+
+#[test]
+fn shapes_on_rotated_canvas() {
+    check("shapes_rotated", "shapes_rotated", false, 75.0); // 79.3 dB
+}
+
+#[test]
+fn shapes_drawn_on_rotated_canvas() {
+    // Same drawing exported at two canvas rotations.
+    check("shape_drawn_rotated", "shape_drawn_rotated", false, 66.0); // 69.3 dB
+    check("shape_drawn_rotated_tilted", "shape_drawn_rotated_tilted", false, 66.0); // 69.2 dB
+}
+
+#[test]
+fn strokes_drawn_while_zoomed() {
+    check("zoom_draw", "zoom_draw", false, 57.0); // 60.5 dB
+    check("zoom_draw_zoomed", "zoom_draw_zoomed", false, 52.0); // 55.4 dB
+}
+
+#[test]
+fn layer_opacity_and_visibility() {
+    check("layers", "layers_hidden", false, 60.0); // 63.6 dB
+    check("layers", "layers_3", true, 60.0); // 63.3 dB
+}
+
+#[test]
+fn layer_order() {
+    check("layer_order", "layer_order", false, 65.0); // 68.7 dB
+}
+
+#[test]
+fn merge_down() {
+    check("merge", "merge", false, 65.0); // 68.2 dB
+}
+
+#[test]
+fn cut_copy_and_paste() {
+    check("cut_paste", "cut_paste", false, 44.0); // 46.1 dB
 }

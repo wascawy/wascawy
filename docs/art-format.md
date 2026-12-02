@@ -59,7 +59,7 @@ the next check is saving a file this way and opening it in Mischief.
 | | u32 + n × layer | Layers |
 | | u32 + n × image | Images |
 | | u32 + n × action | Action log |
-| | rest | Trailing bytes (one `u32` 0 in sample) |
+| | u32 + n × sketch layer | Sketch layers (below) |
 
 **Pen:** `u32` brush type, rgb color, `f32` noise, size, size_min,
 opacity, opacity_min, `u32` is_eraser. Brush types: 0 marker, 1 pencil,
@@ -71,6 +71,13 @@ sensitivity amounts: the min-to-max ratio is `1 − value` (see re-notes).
 with one action), 4x4 matrix, `f32` zoom.
 
 **Image:** `u32` type, `u32` length, data. Type codes unmapped.
+
+**Sketch layer** (after the action list): `u32` layer index, `u32` action
+count, then actions stored as code + payload **without** the layer field.
+Sketch layers are hidden layers named "Sketch Layer" holding copies of the
+strokes a selection was cut or copied from; paste actions draw from them.
+Files with no cut/copy end with a count of 0 (the trailing `u32` 0 seen
+in earlier samples).
 
 ## Actions
 
@@ -87,11 +94,11 @@ are not stored, so an unknown code stops parsing.
 | 0x06 | Ellipse | center x, center y, width, height, angle (f32); drawn with radii width/2, height/2 (see re-notes) |
 | 0x07 | Draw image | dst center (2 × f32), dst size (2 × f32), `u32` unknown, src size (2 × u32), `u32` image id |
 | 0x08 | Unknown | `u32` (0 in empty document) |
-| 0x0c | Merge layer | `u32` from layer, f32 src opacity, f32 dst opacity, matrix, zoom |
+| 0x0c | Merge layer | `u32` from layer, f32 src opacity, f32 dst opacity, matrix, zoom: composite `from` onto this layer |
 | 0x0d | Layer transform | matrix, zoom; undo history, the header holds the final layer matrix |
-| 0x0e | Cut | rect (4 × f32) |
-| 0x0f | Paste | `u32` from layer, rect, matrix, zoom, matrix, zoom |
-| 0x33 | Pen transform | matrix, zoom: the frame the following strokes are recorded in |
+| 0x0e | Cut | rect `[x, y, w, h]` (layer units, y up): clear it |
+| 0x0f | Paste | `u32` from (sketch) layer, rect, matrix, zoom, matrix, zoom: draw the sketch clipped to rect, placed by the second matrix |
+| 0x33 | Pen transform | matrix, zoom: maps the following strokes **and shapes** from the view they were drawn in to the layer; zoom also scales the brush |
 | 0x34 | Pen settings | `u32` brush type, noise, size, size_min, opacity, opacity_min |
 | 0x35 | Pen color | rgb |
 | 0x36 | Eraser | `u32` bool |
@@ -127,6 +134,6 @@ whether a first point follows, and no sample shows it.
 - Document fields `0x08`, `0x13`–`0x1f`, `0x42`, `0x46`
 - Layer `unknown_count`
 - Brush type values, and how noise, size_min and opacity_min apply
-- Action `0x08`; shape angle units; image types
+- Action `0x08`; shape angle (always 0 so far); image types
 - Whether stroke positions accumulate in `f32` or `f64` in Mischief
 - The compressor, for writing files

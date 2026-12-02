@@ -247,8 +247,42 @@ the document header. Layer-transform actions (`0x0d`) are undo history:
 the header already holds each layer's final matrix, which is not simply
 the product of the logged transforms.
 
-Not yet matched: images, layer merge/cut/paste, paper textures, shape
-angles, multiple layers.
+**Strokes drawn while zoomed** (`zoom_draw`, 60.5 dB; `zoom_draw_zoomed`,
+55.4 dB): stroke points are recorded in the coordinates of the view they
+were drawn in. The preceding pen transform (`0x33`) maps them into the
+layer, and its zoom scales the brush: pen size is fixed on screen, so a
+stroke drawn zoomed in 2.4× is 1/2.4 as wide on the canvas.
+
+**Layers** (`layers`, 63.6 dB; `layer_order`, 68.7 dB): layer opacity
+and visibility from the header; the display-order list is bottom first.
+
+**Merge down** (`merge`, 68.2 dB): action `0x0c` on the target layer
+composites layer `from` (scaled by `opacity_src`, the merged layer's
+opacity) over the target (scaled by `opacity_dst`). The merged layer stays
+in the layer list but leaves the display order.
+
+**Cut, copy and paste** (`cut_paste`, 46.1 dB):
+
+- Cut (`0x0e`) clears a rectangle `[x, y, w, h]` (layer units, y up) from
+  its layer.
+- Cutting or copying stores whole copies of the affected strokes in a
+  hidden "Sketch Layer". Their actions live in a section after the action
+  list (see `art-format.md`).
+- Paste (`0x0f`) on a new layer draws the sketch layer's strokes clipped
+  to the rectangle (in the sketch's coordinates), placed by the paste's
+  second matrix and then by the layer's header matrix. The first matrix
+  and both zooms were identity / 1 in the sample.
+- Only whole-layer and whole-canvas rotation exist in the UI; a rotated
+  canvas is a rotation in the view matrix (`shapes_rotated`, 79.3 dB).
+
+**Shapes drawn on a rotated canvas** (`shape_drawn_rotated`, 69.3 dB;
+`shape_drawn_rotated_tilted`, 69.2 dB; same log, two views): shapes are
+recorded like strokes, in the coordinates of the view they were drawn in,
+and placed by the pen transform (here a 31° rotation). Their angle field
+stays 0, so it may never be used.
+
+Not yet matched: images, paper colour and textures, merges or pastes
+with non-identity matrices; shape angles have never been non-zero.
 
 ## Image export (observed from a sample)
 

@@ -11,7 +11,7 @@ use pen_core::Sample;
 use pen_core::fit::{FitScale, process_scaled};
 
 use crate::image::{Image, Px};
-use crate::replay::{Pen, Replay, StrokeOp};
+use crate::replay::{Op, Pen, Replay, StrokeOp};
 
 #[derive(Debug, Clone, Copy)]
 pub struct RenderOptions {
@@ -65,6 +65,18 @@ impl Affine {
     pub fn scale(&self) -> f64 {
         (self.a * self.d - self.b * self.c).abs().sqrt()
     }
+
+    pub fn inverse(&self) -> Self {
+        let det = self.a * self.d - self.b * self.c;
+        let (a, b, c, d) = (self.d / det, -self.b / det, -self.c / det, self.a / det);
+        Affine { a, b, c, d, tx: -(a * self.tx + c * self.ty), ty: -(b * self.tx + d * self.ty) }
+    }
+}
+
+/// Whether a layer-space point lies in `[x, y, w, h]` (y up).
+fn in_rect((x, y): (f64, f64), r: [f32; 4]) -> bool {
+    let [rx, ry, rw, rh] = r.map(f64::from);
+    x >= rx && x < rx + rw && y >= ry && y < ry + rh
 }
 
 /// Maps a layer's points to output pixels (y up): view matrix × layer matrix.
@@ -84,18 +96,70 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
     let mut coverage = Coverage::new(width, height);
     let to_output: Vec<Affine> = (0..layer_count).map(|i| layer_to_output(doc, i)).collect();
 
-    for stroke in &replay.strokes {
-        let li = (stroke.layer as usize).min(layer_count - 1);
-        let layer = &mut layers[li];
-        // Fit in layer units (Mischief's thresholds), then map to output.
-        let xf = to_output[li];
-        let points: Vec<_> = stroke_points(stroke, opts).into_iter().map(|p| xf.apply(p)).collect();
-        let mut pen = stroke.pen.clone();
-        pen.settings.size *= xf.scale() as f32;
-        match pen.kind {
-            1 => draw_pencil(layer, &points, &pen, opts),
-            2 => draw_chisel(layer, &mut coverage, &points, &pen, opts),
-            _ => draw_marker(layer, &mut coverage, &points, &pen, opts),
+    for op in &replay.ops {
+        match op {
+            Op::Draw(stroke) => {
+                let li = (stroke.layer as usize).min(layer_count - 1);
+                draw_stroke(&mut layers[li], &mut coverage, stroke, &to_output[li], opts);
+            }
+            Op::Merge { into, from, opacity_src, opacity_dst, .. } => {
+                let (into, from) = (*into as usize, *from as usize);
+                if into >= layer_count || from >= layer_count || into == from {
+                    continue;
+                }
+                let src = std::mem::replace(&mut layers[from], Image::new(width, height, Px::TRANSPARENT));
+                for (dst, s) in layers[into].pixels.iter_mut().zip(&src.pixels) {
+                    *dst = s.scale(*opacity_src).over(dst.scale(*opacity_dst));
+                    if opts.quantize {
+                        *dst = dst.quantized();
+                    }
+                }
+            }
+            Op::Cut { layer, rect, .. } => {
+                let li = (*layer as usize).min(layer_count - 1);
+                let back = to_output[li].inverse();
+                let img = &mut layers[li];
+                for py in 0..height {
+                    for px in 0..width {
+                        let (x, y, _) = back.apply({
+                            let (cx, cy) = centre(img, px, py);
+                            (cx, cy, 0.0)
+                        });
+                        if in_rect((x, y), *rect) {
+                            *img.get_mut(px, py) = Px::TRANSPARENT;
+                        }
+                    }
+                }
+            }
+            Op::Paste { layer, from, rect, source, place, .. } => {
+                let li = (*layer as usize).min(layer_count - 1);
+                let Some(strokes) = replay.sketch.get(from) else { continue };
+                // The selection is placed by the paste's matrices, then the
+                // whole layer by its own (header) matrix.
+                let xf = to_output[li]
+                    .then_after(&Affine::from_matrix(place))
+                    .then_after(&Affine::from_matrix(source));
+                let mut tmp = Image::new(width, height, Px::TRANSPARENT);
+                for stroke in strokes {
+                    draw_stroke(&mut tmp, &mut coverage, stroke, &xf, opts);
+                }
+                // Keep only what falls inside the selection (sketch coords).
+                let back = xf.inverse();
+                for py in 0..height {
+                    for px in 0..width {
+                        let src = tmp.get(px, py);
+                        if src.a <= 0.0 {
+                            continue;
+                        }
+                        let (cx, cy) = centre(&tmp, px, py);
+                        let (x, y, _) = back.apply((cx, cy, 0.0));
+                        if in_rect((x, y), *rect) {
+                            let dst = layers[li].get_mut(px, py);
+                            *dst = src.over(*dst);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -117,6 +181,19 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
         }
     }
     out
+}
+
+/// Draws one stroke into `layer`, mapping layer space to output with `xf`.
+fn draw_stroke(layer: &mut Image, coverage: &mut Coverage, stroke: &StrokeOp, xf: &Affine, opts: RenderOptions) {
+    // Fit in layer units (Mischief's thresholds), then map to output.
+    let points: Vec<_> = stroke_points(stroke, opts).into_iter().map(|p| xf.apply(p)).collect();
+    let mut pen = stroke.pen.clone();
+    pen.settings.size *= xf.scale() as f32;
+    match pen.kind {
+        1 => draw_pencil(layer, &points, &pen, opts),
+        2 => draw_chisel(layer, coverage, &points, &pen, opts),
+        _ => draw_marker(layer, coverage, &points, &pen, opts),
+    }
 }
 
 fn stroke_points(stroke: &StrokeOp, opts: RenderOptions) -> Vec<(f64, f64, f64)> {

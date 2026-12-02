@@ -69,8 +69,20 @@ pub struct Document {
     /// Everything drawn, in the order it was done. Replaying this log
     /// produces the picture.
     pub actions: Vec<Action>,
-    /// Bytes after the action list (the reference reads one `u32`, 0 in samples).
+    /// Contents of the hidden sketch layers behind cut/copy and paste.
+    pub sketch_layers: Vec<SketchLayer>,
+    /// Bytes after everything understood (empty in all samples so far).
     pub trailing: Vec<u8>,
+}
+
+/// A hidden layer holding copies of the strokes a selection was cut or
+/// copied from; `Paste` actions draw from it, clipped to the selection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SketchLayer {
+    /// Index into [`Document::layers`].
+    pub layer: u32,
+    /// Its drawing actions, in order (pen settings, strokes, ...).
+    pub actions: Vec<ActionKind>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

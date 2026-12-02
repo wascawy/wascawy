@@ -1,4 +1,7 @@
-//! Replays a document's action log into drawable strokes.
+//! Replays a document's action log into an ordered list of drawing
+//! operations.
+
+use std::collections::HashMap;
 
 use art_format::{ActionKind, Document, Matrix, PenSettings, Rgb};
 
@@ -25,64 +28,151 @@ pub struct StrokeOp {
     pub freehand: bool,
 }
 
+/// One step of the replay, in log order.
+#[derive(Debug, Clone)]
+pub enum Op {
+    Draw(StrokeOp),
+    /// Composite layer `from` onto layer `into`, then empty `from`.
+    Merge { action: usize, into: u32, from: u32, opacity_src: f32, opacity_dst: f32 },
+    /// Clear the layer inside `rect` (`[x, y, w, h]`, layer units, y up).
+    Cut { action: usize, layer: u32, rect: [f32; 4] },
+    /// Draw sketch layer `from` into `layer`: clipped to `rect` in the
+    /// sketch's coordinates, then placed with `place` (the paste's second
+    /// matrix) after `source` (its first; identity in samples so far).
+    Paste { action: usize, layer: u32, from: u32, rect: [f32; 4], source: Matrix, place: Matrix },
+}
+
 #[derive(Debug, Default)]
 pub struct Replay {
-    pub strokes: Vec<StrokeOp>,
+    pub ops: Vec<Op>,
+    /// Strokes of each hidden sketch layer, which pastes draw from.
+    pub sketch: HashMap<u32, Vec<StrokeOp>>,
     /// Actions that were skipped or only partly understood.
     pub warnings: Vec<String>,
 }
 
+impl Replay {
+    /// The drawing operations' strokes, in order.
+    pub fn strokes(&self) -> impl Iterator<Item = &StrokeOp> {
+        self.ops.iter().filter_map(|op| match op {
+            Op::Draw(s) => Some(s),
+            _ => None,
+        })
+    }
+}
+
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
-/// Walks the action log, tracking pen state.
+/// Pen state while walking a list of actions.
+struct PenState {
+    pen: Pen,
+    transform: (Matrix, f32),
+}
+
+impl PenState {
+    fn new(doc: &Document) -> Self {
+        let pen = Pen { kind: doc.pen.kind, color: doc.pen.color, settings: doc.pen.settings, eraser: doc.pen.is_eraser };
+        PenState { pen, transform: (IDENTITY, 1.0) }
+    }
+
+    /// Applies a pen-state action; returns false if `kind` isn't one.
+    fn update(&mut self, kind: &ActionKind) -> bool {
+        match kind {
+            ActionKind::PenSettings { kind, settings } => {
+                self.pen.kind = *kind;
+                self.pen.settings = *settings;
+            }
+            ActionKind::PenColor(c) => self.pen.color = *c,
+            ActionKind::PenEraser(e) => self.pen.eraser = *e,
+            // Strokes are recorded in the coordinates of the view they were
+            // drawn in. The pen transform maps them into the layer, and its
+            // zoom scales the brush, whose size is fixed on screen.
+            ActionKind::PenTransform { matrix, zoom } => self.transform = (*matrix, *zoom),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A stroke or shape action as something to draw, if it is one. Both
+    /// are recorded in the coordinates of the view they were drawn in
+    /// (shapes keep angle 0 even on a rotated canvas), so both go through
+    /// the pen transform.
+    fn drawable(&self, kind: &ActionKind, action: usize, layer: u32, warnings: &mut Vec<String>) -> Option<StrokeOp> {
+        let (raw, freehand): (Vec<(f64, f64, f64)>, bool) = match kind {
+            ActionKind::Stroke(stroke) => (stroke.points().collect(), true),
+            ActionKind::Line(_) | ActionKind::Polyline { .. } | ActionKind::Rect { .. } | ActionKind::Ellipse { .. } => {
+                (shape_points(kind, action, warnings)?, false)
+            }
+            _ => return None,
+        };
+        let m = self.transform.0.map(f64::from);
+        // Column-major 4x4 matrix applied to (x, y, 0, 1).
+        let points = raw
+            .into_iter()
+            .map(|(x, y, p)| (m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13], p))
+            .collect();
+        let mut pen = self.pen.clone();
+        pen.settings.size *= self.transform.1;
+        Some(StrokeOp { action, layer, pen, points, freehand })
+    }
+}
+
+/// Walks the action log (and the sketch layers), tracking pen state.
 pub fn replay(doc: &Document) -> Replay {
     let mut out = Replay::default();
-    let mut pen = Pen {
-        kind: doc.pen.kind,
-        color: doc.pen.color,
-        settings: doc.pen.settings,
-        eraser: doc.pen.is_eraser,
-    };
-    let mut transform = (IDENTITY, 1.0f32);
+    let mut state = PenState::new(doc);
 
     for (i, action) in doc.actions.iter().enumerate() {
-        match &action.kind {
-            ActionKind::PenSettings { kind, settings } => {
-                pen.kind = *kind;
-                pen.settings = *settings;
-            }
-            ActionKind::PenColor(c) => pen.color = *c,
-            ActionKind::PenEraser(e) => pen.eraser = *e,
-            ActionKind::PenTransform { matrix, zoom } => {
-                transform = (*matrix, *zoom);
-                if *matrix != IDENTITY || *zoom != 1.0 {
-                    out.warnings.push(format!(
-                        "action {i}: pen transform isn't identity (zoom {zoom}); applied as a 2D affine map, width scaling not handled"
-                    ));
+        let kind = &action.kind;
+        if state.update(kind) {
+            continue;
+        }
+        if let Some(stroke) = state.drawable(kind, i, action.layer, &mut out.warnings) {
+            out.ops.push(Op::Draw(stroke));
+            continue;
+        }
+        match kind {
+            ActionKind::MergeLayer { from_layer, opacity_src, opacity_dst, matrix, .. } => {
+                if *matrix != IDENTITY {
+                    out.warnings.push(format!("action {i}: merge matrix isn't identity; ignored"));
                 }
+                out.ops.push(Op::Merge {
+                    action: i,
+                    into: action.layer,
+                    from: *from_layer,
+                    opacity_src: *opacity_src,
+                    opacity_dst: *opacity_dst,
+                });
             }
-            ActionKind::Stroke(stroke) => {
-                let m = transform.0.map(f64::from);
-                // Column-major 4x4 matrix applied to (x, y, 0, 1).
-                let points = stroke
-                    .points()
-                    .map(|(x, y, p)| (m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13], p))
-                    .collect();
-                out.strokes.push(StrokeOp { action: i, layer: action.layer, pen: pen.clone(), points, freehand: true });
-            }
-            ActionKind::Line(_)
-            | ActionKind::Polyline { .. }
-            | ActionKind::Rect { .. }
-            | ActionKind::Ellipse { .. } => {
-                if let Some(points) = shape_points(&action.kind, i, &mut out.warnings) {
-                    out.strokes.push(StrokeOp { action: i, layer: action.layer, pen: pen.clone(), points, freehand: false });
-                }
-            }
+            ActionKind::Cut { rect } => out.ops.push(Op::Cut { action: i, layer: action.layer, rect: *rect }),
+            ActionKind::Paste { from_layer, rect, matrix1, matrix2, .. } => out.ops.push(Op::Paste {
+                action: i,
+                layer: action.layer,
+                from: *from_layer,
+                rect: *rect,
+                source: *matrix1,
+                place: *matrix2,
+            }),
             // Layer moves are undo history; the document header holds each
             // layer's final matrix, which the renderer applies.
             ActionKind::Unknown08(_) | ActionKind::LayerTransform { .. } => {}
             other => out.warnings.push(format!("action {i}: {} not rendered yet", kind_name(other))),
         }
+    }
+
+    for sketch in &doc.sketch_layers {
+        let mut state = PenState::new(doc);
+        let mut strokes = Vec::new();
+        for (i, kind) in sketch.actions.iter().enumerate() {
+            if state.update(kind) {
+                continue;
+            }
+            match state.drawable(kind, i, sketch.layer, &mut out.warnings) {
+                Some(stroke) => strokes.push(stroke),
+                None => out.warnings.push(format!("sketch layer {}: {} ignored", sketch.layer, kind_name(kind))),
+            }
+        }
+        out.sketch.insert(sketch.layer, strokes);
     }
     out
 }
