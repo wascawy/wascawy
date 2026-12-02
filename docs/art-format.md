@@ -104,10 +104,16 @@ are not stored, so an unknown code stops parsing.
 | 14 | dx negative |
 | 15–28 | \|dy\| in 1/32 units |
 | 29 | dy negative |
-| 30–31 + `u8` << 2 | 10-bit pressure (0–1023) |
+| 30–31 | top 2 bits of the 10-bit pressure (0–1023) |
+| `u8` | low 8 bits of the pressure |
 
 Note: m1el's Rust port reads the dy sign from bit 20, which is inside the
 dy magnitude. The Python version's bit 29 matches the layout.
+
+Both of m1el's parsers swap the pressure bits (byte as the high part).
+That makes pressure jump by ~0.9 between neighbouring points whenever the
+top bits change; read as above it changes smoothly, and renders match
+Mischief's export.
 
 In all sample strokes the first point's pressure is exactly 20/255
 (0.0784), so it is probably a fixed value rather than a measurement.

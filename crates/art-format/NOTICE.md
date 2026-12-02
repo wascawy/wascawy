@@ -7,7 +7,8 @@ the parser (`src/parse.rs`) are a port of `artparser.py` from
 
 The Rust code in that repository (`artparser-rs`) was not used as a source:
 its decompressor is unfinished and its stroke decoder reads the wrong sign
-bit for `dy`.
+bit for `dy`. Both the Python and Rust versions also swap the two halves
+of the 10-bit stroke pressure; this crate reads them the other way round.
 
 Original license:
 

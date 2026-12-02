@@ -277,7 +277,9 @@ fn action(r: &mut Reader, index: usize) -> Result<Action, Error> {
 /// Stroke step layout (5 bytes): a `u32` then a `u8`.
 /// - bits 0..14: |dx|, bit 14: dx negative
 /// - bits 15..29: |dy|, bit 29: dy negative
-/// - bits 30..32 plus the `u8` shifted left by 2: 10-bit pressure
+/// - 10-bit pressure: bits 30..32 are the top 2 bits, the `u8` the low 8.
+///   (m1el's parsers have these swapped; that makes pressure jump between
+///   neighbouring points, which renders as blobs and necks.)
 fn stroke(r: &mut Reader, index: usize, offset: usize) -> Result<Stroke, Error> {
     let count = r.count(5)?;
     if count == 0 {
@@ -289,13 +291,13 @@ fn stroke(r: &mut Reader, index: usize, offset: usize) -> Result<Stroke, Error> 
     let mut steps = Vec::with_capacity(count - 1);
     for _ in 1..count {
         let bits = r.u32()?;
-        let high = r.u8()? as u16;
+        let low = r.u8()? as u16;
         let magnitude_x = (bits & 0x3fff) as i16;
         let magnitude_y = ((bits >> 15) & 0x3fff) as i16;
         steps.push(StrokeStep {
             dx: if bits & (1 << 14) != 0 { -magnitude_x } else { magnitude_x },
             dy: if bits & (1 << 29) != 0 { -magnitude_y } else { magnitude_y },
-            pressure: (bits >> 30) as u16 | (high << 2),
+            pressure: ((bits >> 30) as u16) << 8 | low,
         });
     }
     Ok(Stroke { start, steps })

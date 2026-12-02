@@ -87,9 +87,9 @@ fn stroke_steps_decode_signs_and_pressure() {
     let bits = 64 | (32 << 15) | (1 << 29) | (0b11 << 30);
     action.extend_from_slice(&(bits as u32).to_le_bytes());
     action.push(0xff);
-    // Step 2: dx = -16, dy = +8, pressure = 0x200.
-    let bits = 16 | (1 << 14) | (8 << 15);
-    action.extend_from_slice(&(bits as u32).to_le_bytes());
+    // Step 2: dx = -16, dy = +8, pressure = 0x280 (top bits 0b10, low byte 0x80).
+    let bits = 16u32 | (1 << 14) | (8 << 15) | (0b10 << 30);
+    action.extend_from_slice(&bits.to_le_bytes());
     action.push(0x80);
 
     let doc = parse_document(&document_with_action(&action)).unwrap();
@@ -100,13 +100,29 @@ fn stroke_steps_decode_signs_and_pressure() {
         stroke.steps,
         vec![
             StrokeStep { dx: 64, dy: -32, pressure: 0x3ff },
-            StrokeStep { dx: -16, dy: 8, pressure: 0x200 },
+            StrokeStep { dx: -16, dy: 8, pressure: 0x280 },
         ]
     );
     let points: Vec<_> = stroke.points().collect();
     assert_eq!(points[0], (10.0, 20.0, 0.5));
     assert_eq!(points[1], (12.0, 19.0, 1.0));
-    assert_eq!(points[2], (11.5, 19.25, 512.0 / 1023.0));
+    assert_eq!(points[2], (11.5, 19.25, 640.0 / 1023.0));
+}
+
+/// Pressure along a real stroke changes smoothly; the swapped bit order
+/// used by older parsers made it jump by ~0.9 between neighbours.
+#[test]
+fn sample_pressure_is_continuous() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/brushes.art");
+    let Ok(bytes) = std::fs::read(path) else { return };
+    let doc = parse(&bytes).unwrap().document;
+    for a in &doc.actions {
+        if let ActionKind::Stroke(s) = &a.kind {
+            let p: Vec<f64> = s.points().skip(1).map(|(_, _, p)| p).collect();
+            let worst = p.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+            assert!(worst < 0.25, "pressure jumps by {worst}");
+        }
+    }
 }
 
 #[test]

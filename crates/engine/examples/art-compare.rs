@@ -1,0 +1,76 @@
+//! Renders an .art file and compares it with an image exported from
+//! Mischief at zoom 1 (export pixels = canvas units, origin at canvas 0,0).
+//!
+//!   cargo run --release -p kurrawong-engine --example art-compare -- \
+//!       samples/brushes.art samples/brushes.png [out-dir] [--no-fit] [--no-quantize]
+//!
+//! Writes `render.png` and `diff.png` to out-dir (default target/compare)
+//! and prints overall and per-stroke statistics.
+
+use std::path::PathBuf;
+
+use kurrawong_engine::compare::{heatmap, stats};
+use kurrawong_engine::image::Image;
+use kurrawong_engine::render::{RenderOptions, render};
+use kurrawong_engine::replay::replay;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let [art, reference, rest @ ..] = positional.as_slice() else {
+        eprintln!("usage: art-compare <file.art> <export.png> [out-dir] [--no-fit] [--no-quantize]");
+        std::process::exit(2);
+    };
+    let out_dir = rest.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("target/compare"));
+    std::fs::create_dir_all(&out_dir)?;
+    let opts = RenderOptions {
+        fit: !args.iter().any(|a| a == "--no-fit"),
+        quantize: !args.iter().any(|a| a == "--no-quantize"),
+    };
+
+    let doc = art_format::parse(&std::fs::read(art)?)?.document;
+    let reference = Image::load_png(reference.as_ref())?;
+    let log = replay(&doc);
+    for w in &log.warnings {
+        eprintln!("note: {w}");
+    }
+
+    let started = std::time::Instant::now();
+    let ours = render(&doc, &log, reference.width, reference.height, opts);
+    eprintln!("rendered {}x{} in {:.2?} ({opts:?})", ours.width, ours.height, started.elapsed());
+    ours.save_png(&out_dir.join("render.png"))?;
+    heatmap(&ours, &reference).save_png(&out_dir.join("diff.png"))?;
+
+    println!("overall: {}", stats(&ours, &reference, (0, 0, ours.width, ours.height)));
+    // Per stroke, over its bounding box (overlapping boxes share pixels).
+    for s in &log.strokes {
+        let reach = s.pen.settings.size as f64 * 0.5 + 3.0;
+        let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for &(x, y, _) in &s.points {
+            (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+        }
+        let h = ours.height as f64;
+        let rect = (
+            (x0 - reach).max(0.0) as usize,
+            (h - y1 - reach).max(0.0) as usize,
+            (x1 + reach).max(0.0) as usize,
+            (h - y0 + reach).max(0.0) as usize,
+        );
+        let kind = match (s.pen.eraser, s.pen.kind) {
+            (true, _) => "eraser",
+            (_, 0) => "marker",
+            (_, 1) => "pencil",
+            (_, 2) => "chisel",
+            _ => "other",
+        };
+        println!(
+            "action {:>3} {kind:<6} size {:>4} opacity {:.2}: {}",
+            s.action,
+            s.pen.settings.size,
+            s.pen.settings.opacity,
+            stats(&ours, &reference, rect)
+        );
+    }
+    println!("wrote {} and {}", out_dir.join("render.png").display(), out_dir.join("diff.png").display());
+    Ok(())
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/art-format", "crates/pen-core"]
+members = ["crates/art-format", "crates/engine", "crates/pen-core"]
 
 [workspace.package]
 edition = "2024"

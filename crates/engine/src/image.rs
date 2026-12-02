@@ -1,0 +1,122 @@
+//! Premultiplied RGBA float images and PNG input/output.
+
+use std::path::Path;
+
+/// One pixel, premultiplied, components 0..1 in sRGB space (no gamma
+/// conversion, like Mischief's OpenGL blending).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Px {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl Px {
+    pub const TRANSPARENT: Px = Px { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
+
+    pub fn opaque(r: u8, g: u8, b: u8) -> Px {
+        Px { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: 1.0 }
+    }
+
+    pub fn scale(self, k: f32) -> Px {
+        Px { r: self.r * k, g: self.g * k, b: self.b * k, a: self.a * k }
+    }
+
+    /// Premultiplied "over": `self` on top of `under`
+    /// (GL blend ONE, ONE_MINUS_SRC_ALPHA).
+    pub fn over(self, under: Px) -> Px {
+        let k = 1.0 - self.a;
+        Px { r: self.r + under.r * k, g: self.g + under.g * k, b: self.b + under.b * k, a: self.a + under.a * k }
+    }
+
+    /// Rounds to 8 bits per channel, as an RGBA8 framebuffer would.
+    pub fn quantized(self) -> Px {
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() / 255.0;
+        Px { r: q(self.r), g: q(self.g), b: q(self.b), a: q(self.a) }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Image {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: Vec<Px>,
+}
+
+impl Image {
+    pub fn new(width: usize, height: usize, fill: Px) -> Self {
+        Image { width, height, pixels: vec![fill; width * height] }
+    }
+
+    pub fn get(&self, x: usize, y: usize) -> Px {
+        self.pixels[y * self.width + x]
+    }
+
+    pub fn get_mut(&mut self, x: usize, y: usize) -> &mut Px {
+        &mut self.pixels[y * self.width + x]
+    }
+
+    /// Straight-alpha RGBA8 bytes, as stored in PNG.
+    pub fn to_rgba8(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pixels.len() * 4);
+        for p in &self.pixels {
+            let a = p.a.clamp(0.0, 1.0);
+            let un = |v: f32| if a > 0.0 { (v / a).clamp(0.0, 1.0) } else { 0.0 };
+            for v in [un(p.r), un(p.g), un(p.b), a] {
+                out.push((v * 255.0).round() as u8);
+            }
+        }
+        out
+    }
+
+    pub fn from_rgba8(width: usize, height: usize, bytes: &[u8]) -> Self {
+        let pixels = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| {
+                let a = c[3] as f32 / 255.0;
+                Px { r: c[0] as f32 / 255.0 * a, g: c[1] as f32 / 255.0 * a, b: c[2] as f32 / 255.0 * a, a }
+            })
+            .collect();
+        Image { width, height, pixels }
+    }
+
+    pub fn save_png(&self, path: &Path) -> std::io::Result<()> {
+        write_png(path, self.width, self.height, &self.to_rgba8())
+    }
+
+    pub fn load_png(path: &Path) -> std::io::Result<Self> {
+        let (w, h, rgba) = read_png(path)?;
+        Ok(Self::from_rgba8(w, h, &rgba))
+    }
+}
+
+pub fn write_png(path: &Path, width: usize, height: usize, rgba: &[u8]) -> std::io::Result<()> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut enc = png::Encoder::new(file, width as u32, height as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut w = enc.write_header().map_err(std::io::Error::other)?;
+    w.write_image_data(rgba).map_err(std::io::Error::other)
+}
+
+/// Reads any 8-bit PNG and returns straight-alpha RGBA8.
+pub fn read_png(path: &Path) -> std::io::Result<(usize, usize, Vec<u8>)> {
+    let mut dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path)?));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = dec.read_info().map_err(std::io::Error::other)?;
+    let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+    let info = reader.next_frame(&mut buf).map_err(std::io::Error::other)?;
+    let (w, h) = (info.width as usize, info.height as usize);
+    let src = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => src.to_vec(),
+        png::ColorType::Rgb => src.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => src.as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+        png::ColorType::Grayscale => src.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        other => return Err(std::io::Error::other(format!("unsupported PNG color type {other:?}"))),
+    };
+    Ok((w, h, rgba))
+}

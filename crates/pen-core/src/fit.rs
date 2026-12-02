@@ -16,23 +16,42 @@ use crate::Sample;
 
 /// Mischief canvas units per logical point (inferred).
 pub const MISCHIEF_UNITS_PER_POINT: f32 = 2.0;
-/// Segments at least this long get a Bézier (Mischief: 11 units).
-const LONG_SEGMENT: f32 = 11.0 / MISCHIEF_UNITS_PER_POINT;
-/// Bézier flattening tolerance (Mischief: 0.25 units).
-const TOLERANCE: f32 = 0.25 / MISCHIEF_UNITS_PER_POINT;
+
+/// Distance thresholds for fitting, in the caller's units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FitScale {
+    /// Segments at least this long get a Bézier (Mischief: 11 units).
+    pub long_segment: f32,
+    /// Bézier flattening tolerance (Mischief: 0.25 units).
+    pub tolerance: f32,
+}
+
+impl FitScale {
+    /// Thresholds for coordinates where one unit is `mischief_units`
+    /// Mischief units (1.0 for coordinates read from .art files).
+    pub fn new(mischief_units: f32) -> Self {
+        FitScale { long_segment: 11.0 / mischief_units, tolerance: 0.25 / mischief_units }
+    }
+}
 /// A turn between long segments is a corner below this direction dot product.
 const CORNER_DOT: f32 = 0.2;
 /// Keeps handles finite when a tangent is nearly perpendicular to the chord.
 const MIN_HANDLE_DOT: f32 = 0.3;
 const MAX_DEPTH: u32 = 12;
 
-/// Processes a stroke's raw samples into the points to draw.
+/// Processes a stroke's raw samples (in logical points) into the points
+/// to draw.
 pub fn process(raw: &[Sample], passes: u32) -> Vec<Sample> {
+    process_scaled(raw, passes, FitScale::new(MISCHIEF_UNITS_PER_POINT))
+}
+
+/// Like [`process`], with explicit distance thresholds.
+pub fn process_scaled(raw: &[Sample], passes: u32, scale: FitScale) -> Vec<Sample> {
     let points = dedupe(raw);
     if points.len() < 2 {
         return points;
     }
-    let (mut out, fixed) = fit(&points);
+    let (mut out, fixed) = fit(&points, scale);
     smooth(&mut out, &fixed, passes);
     out
 }
@@ -78,7 +97,7 @@ fn pos(s: Sample) -> V {
 }
 
 /// Returns the fitted points and which of them must not move.
-fn fit(p: &[Sample]) -> (Vec<Sample>, Vec<bool>) {
+fn fit(p: &[Sample], scale: FitScale) -> (Vec<Sample>, Vec<bool>) {
     let n = p.len();
     let seg_len = |i: usize| pos(p[i + 1]).sub(pos(p[i])).len();
     let seg_dir = |i: usize| pos(p[i + 1]).sub(pos(p[i])).unit();
@@ -86,8 +105,8 @@ fn fit(p: &[Sample]) -> (Vec<Sample>, Vec<bool>) {
     let corner = |j: usize| {
         j > 0
             && j + 1 < n
-            && seg_len(j - 1) >= LONG_SEGMENT
-            && seg_len(j) >= LONG_SEGMENT
+            && seg_len(j - 1) >= scale.long_segment
+            && seg_len(j) >= scale.long_segment
             && seg_dir(j - 1).dot(seg_dir(j)) < CORNER_DOT
     };
 
@@ -96,7 +115,7 @@ fn fit(p: &[Sample]) -> (Vec<Sample>, Vec<bool>) {
     for i in 0..n - 1 {
         let (a, b) = (p[i], p[i + 1]);
         let length = seg_len(i);
-        if length >= LONG_SEGMENT {
+        if length >= scale.long_segment {
             let d = seg_dir(i);
             let t0 = if i > 0 && !corner(i) { pos(b).sub(pos(p[i - 1])).unit() } else { d };
             let t1 = if i + 2 < n && !corner(i + 1) { pos(p[i + 2]).sub(pos(a)).unit() } else { d };
@@ -104,7 +123,7 @@ fn fit(p: &[Sample]) -> (Vec<Sample>, Vec<bool>) {
             let h1 = (length / 3.0) / t1.dot(d).max(MIN_HANDLE_DOT);
             let c1 = pos(a).add(t0.scale(h0));
             let c2 = pos(b).sub(t1.scale(h1));
-            flatten([pos(a), c1, c2, pos(b)], (0.0, 1.0), 0, &mut |t, v| {
+            flatten([pos(a), c1, c2, pos(b)], (0.0, 1.0), 0, scale.tolerance, &mut |t, v| {
                 out.push(Sample { x: v.0, y: v.1, pressure: a.pressure + (b.pressure - a.pressure) * t });
                 fixed.push(false);
             });
@@ -119,14 +138,14 @@ fn fit(p: &[Sample]) -> (Vec<Sample>, Vec<bool>) {
 }
 
 /// Adaptive subdivision; emits the end point of each flat piece in order.
-fn flatten(c: [V; 4], (t0, t1): (f32, f32), depth: u32, emit: &mut impl FnMut(f32, V)) {
+fn flatten(c: [V; 4], (t0, t1): (f32, f32), depth: u32, tolerance: f32, emit: &mut impl FnMut(f32, V)) {
     let chord = c[3].sub(c[0]);
     let len = chord.len();
     let dist = |v: V| {
         let w = v.sub(c[0]);
         if len > 0.0 { (w.0 * chord.1 - w.1 * chord.0).abs() / len } else { w.len() }
     };
-    if depth >= MAX_DEPTH || dist(c[1]).max(dist(c[2])) <= TOLERANCE {
+    if depth >= MAX_DEPTH || dist(c[1]).max(dist(c[2])) <= tolerance {
         emit(t1, c[3]);
         return;
     }
@@ -136,8 +155,8 @@ fn flatten(c: [V; 4], (t0, t1): (f32, f32), depth: u32, emit: &mut impl FnMut(f3
     let (abc, bcd) = (mid(ab, bc), mid(bc, cd));
     let m = mid(abc, bcd);
     let tm = (t0 + t1) * 0.5;
-    flatten([c[0], ab, abc, m], (t0, tm), depth + 1, emit);
-    flatten([m, bcd, cd, c[3]], (tm, t1), depth + 1, emit);
+    flatten([c[0], ab, abc, m], (t0, tm), depth + 1, tolerance, emit);
+    flatten([m, bcd, cd, c[3]], (tm, t1), depth + 1, tolerance, emit);
 }
 
 fn smooth(p: &mut [Sample], fixed: &[bool], passes: u32) {

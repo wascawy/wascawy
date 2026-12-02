@@ -199,6 +199,27 @@ Shapes are built as point lists with pressure 1.0 and drawn by the pen:
   `(c/2, d/2)`. **This contradicts** the Python reference's conversion
   (`cx + rx/4`). The fifth field (angle) isn't used here; unknown: where.
 
+## Rendering check against Mischief's export (observed)
+
+`crates/engine` replays `samples/brushes.art` with a CPU renderer built
+from the formulas in these notes and compares it with Mischief's PNG export
+(`examples/art-compare.rs`). Overall PSNR 38.6 dB, 0.09% of pixels off by
+more than 64 levels. Per brush: markers and plain erasers 46–57 dB, pencils
+46–48 dB (noise differences within ±15 levels), chisel 27 dB (drawn as a
+plain marker for now). This confirms:
+
+- Pen `size` is the stroke width in canvas units at full pressure, and at
+  zoom 1 canvas units are export pixels (canvas zoom factor 1).
+- Width and opacity respond **linearly** to pressure as in the shaders
+  (`ratio·(1 − p) + p`, `ratio = 1 − size_min`).
+- The marker's edge filter, the pencil's stamps/noise/correction, the
+  eraser's blend and premultiplied 8-bit vertex color are as described.
+- Stroke pressure bits were misread by earlier parsers (see
+  `art-format.md`); with that fixed, everything above lines up.
+
+Not yet matched: chisel cells (kind 2), shapes, images, layer operations,
+paper textures, non-identity transforms.
+
 ## Image export (observed from a sample)
 
 `samples/brushes.png` (exported by Mischief at zoom 1, 1920×1320): pixel
