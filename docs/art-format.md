@@ -53,7 +53,7 @@ the next check is saving a file this way and opening it in Mischief.
 | 0x23 | pen | Current pen (below) |
 | 0x42 | u32 | Unknown (4 in sample) |
 | 0x46 | u32/f32 | Unknown (1.0 in sample) |
-| 0x4a | 16 × f32 | View matrix |
+| 0x4a | 16 × f32 | View matrix (export pixel = view × layer × point) |
 | 0x8a | f32 | View zoom |
 | | u32 + n × u32 | Layer display order |
 | | u32 + n × layer | Layers |
@@ -81,14 +81,14 @@ are not stored, so an unknown code stops parsing.
 |---|---|---|
 | 0x01 | Stroke | `u32` point count, first point (3 × f32: x, y, pressure), then count−1 five-byte steps |
 | 0x02 | Line | 2 points (3 × f32 each) |
-| 0x03 | Polyline | `u32` count, points (3 × f32) |
-| 0x04 | Polyline (variant) | same as 0x03; difference unknown |
+| 0x03 | Polyline (open) | `u32` count, points (3 × f32) |
+| 0x04 | Polygon (closed) | same as 0x03; drawn back to the first point |
 | 0x05 | Rectangle | center x, center y, w, h, angle (f32) |
 | 0x06 | Ellipse | center x, center y, width, height, angle (f32); drawn with radii width/2, height/2 (see re-notes) |
 | 0x07 | Draw image | dst center (2 × f32), dst size (2 × f32), `u32` unknown, src size (2 × u32), `u32` image id |
 | 0x08 | Unknown | `u32` (0 in empty document) |
 | 0x0c | Merge layer | `u32` from layer, f32 src opacity, f32 dst opacity, matrix, zoom |
-| 0x0d | Layer transform | matrix, zoom |
+| 0x0d | Layer transform | matrix, zoom; undo history, the header holds the final layer matrix |
 | 0x0e | Cut | rect (4 × f32) |
 | 0x0f | Paste | `u32` from layer, rect, matrix, zoom, matrix, zoom |
 | 0x33 | Pen transform | matrix, zoom: the frame the following strokes are recorded in |
@@ -127,6 +127,6 @@ whether a first point follows, and no sample shows it.
 - Document fields `0x08`, `0x13`–`0x1f`, `0x42`, `0x46`
 - Layer `unknown_count`
 - Brush type values, and how noise, size_min and opacity_min apply
-- Action `0x08`; `0x03` vs `0x04`; ellipse fields; image types
+- Action `0x08`; shape angle units; image types
 - Whether stroke positions accumulate in `f32` or `f64` in Mischief
 - The compressor, for writing files

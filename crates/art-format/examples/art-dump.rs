@@ -29,14 +29,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("file: {path} ({} bytes)", bytes.len());
     println!("container: {:?} version {:#x}, {} pins", art.magic, art.container_version, art.pins.len());
     for pin in &art.pins {
-        println!("  pin {:?}", pin.name);
+        println!("  pin {:?} matrix {:?}", pin.name, pin.matrix);
     }
     println!("document version {}, background {:?} alpha {}", d.version, d.background_color, d.background_alpha);
     println!("pen: kind {} color {:?} {:?} eraser {}", d.pen.kind, d.pen.color, d.pen.settings, d.pen.is_eraser);
-    println!("view zoom {}", d.view_zoom);
+    println!("view zoom {}, matrix {:?}", d.view_zoom, d.view_matrix);
     println!("layers ({}), order {:?}:", d.layers.len(), d.layer_order);
     for (i, l) in d.layers.iter().enumerate() {
-        println!("  #{i} {:?} visible {} opacity {} zoom {}", l.name, l.visible, l.opacity, l.zoom);
+        println!("  #{i} {:?} visible {} opacity {} zoom {}, matrix {:?}", l.name, l.visible, l.opacity, l.zoom, l.matrix);
     }
     println!("images: {}", d.images.len());
     for (i, img) in d.images.iter().enumerate() {

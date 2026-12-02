@@ -197,7 +197,8 @@ Shapes are built as point lists with pressure 1.0 and drawn by the pen:
   5-point outline.
 - Ellipse (`0x06`): 120 points, one every 3°, center `(a, b)`, radii
   `(c/2, d/2)`. **This contradicts** the Python reference's conversion
-  (`cx + rx/4`). The fifth field (angle) isn't used here; unknown: where.
+  (`cx + rx/4`); confirmed against an export. The fifth field (angle)
+  isn't used here; unknown: where.
 
 ## Rendering check against Mischief's export (observed)
 
@@ -217,8 +218,21 @@ plain marker for now). This confirms:
 - Stroke pressure bits were misread by earlier parsers (see
   `art-format.md`); with that fixed, everything above lines up.
 
-Not yet matched: chisel cells (kind 2), shapes, images, layer operations,
-paper textures, non-identity transforms.
+**Shapes** (`samples/shapes.art`): 81.4 dB, max difference 1 level, so
+effectively pixel-identical. Confirms: shapes are point lists at pressure
+1.0 drawn with the current pen, without curve fitting; rectangles are
+centre + size; ellipses are 120 points with radii width/2, height/2;
+polyline `0x03` is open and `0x04` closed; joins are round.
+
+**Views** (`samples/brushes_zoom_pan.art`, 34.7 dB): an export renders the
+current view. Output pixel (y up) = view matrix × layer matrix × layer
+point, with brush widths scaled by the same factor. Both matrices are in
+the document header. Layer-transform actions (`0x0d`) are undo history:
+the header already holds each layer's final matrix, which is not simply
+the product of the logged transforms.
+
+Not yet matched: chisel cells (kind 2), images, layer merge/cut/paste,
+paper textures, shape angles, multiple layers.
 
 ## Image export (observed from a sample)
 

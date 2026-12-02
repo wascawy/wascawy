@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use kurrawong_engine::compare::{heatmap, stats};
 use kurrawong_engine::image::Image;
-use kurrawong_engine::render::{RenderOptions, render};
+use kurrawong_engine::render::{RenderOptions, layer_to_output, render};
 use kurrawong_engine::replay::replay;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -44,9 +44,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("overall: {}", stats(&ours, &reference, (0, 0, ours.width, ours.height)));
     // Per stroke, over its bounding box (overlapping boxes share pixels).
     for s in &log.strokes {
-        let reach = s.pen.settings.size as f64 * 0.5 + 3.0;
+        let xf = layer_to_output(&doc, s.layer as usize);
+        let reach = s.pen.settings.size as f64 * xf.scale() * 0.5 + 3.0;
         let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-        for &(x, y, _) in &s.points {
+        for (x, y, _) in s.points.iter().map(|&p| xf.apply(p)) {
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
         }
         let h = ours.height as f64;
@@ -63,12 +64,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (_, 2) => "chisel",
             _ => "other",
         };
+        let region = stats(&ours, &reference, rect);
+        let result = if region.pixels == 0 { "outside the view".to_string() } else { region.to_string() };
         println!(
-            "action {:>3} {kind:<6} size {:>4} opacity {:.2}: {}",
-            s.action,
-            s.pen.settings.size,
-            s.pen.settings.opacity,
-            stats(&ours, &reference, rect)
+            "action {:>3} {kind:<6} size {:>4} opacity {:.2}: {result}",
+            s.action, s.pen.settings.size, s.pen.settings.opacity
         );
     }
     println!("wrote {} and {}", out_dir.join("render.png").display(), out_dir.join("diff.png").display());

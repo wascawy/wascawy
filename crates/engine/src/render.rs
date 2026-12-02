@@ -27,19 +27,74 @@ impl Default for RenderOptions {
     }
 }
 
-/// Renders the document at zoom 1 into a `width × height` image whose
-/// origin is canvas (0, 0).
+/// 2D part of a column-major 4×4 matrix: `x' = a·x + c·y + tx`,
+/// `y' = b·x + d·y + ty`.
+#[derive(Debug, Clone, Copy)]
+pub struct Affine {
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+    tx: f64,
+    ty: f64,
+}
+
+impl Affine {
+    pub fn from_matrix(m: &art_format::Matrix) -> Self {
+        let m = m.map(f64::from);
+        Affine { a: m[0], b: m[1], c: m[4], d: m[5], tx: m[12], ty: m[13] }
+    }
+
+    /// `self ∘ other` (apply `other` first).
+    pub fn then_after(&self, other: &Affine) -> Self {
+        Affine {
+            a: self.a * other.a + self.c * other.b,
+            b: self.b * other.a + self.d * other.b,
+            c: self.a * other.c + self.c * other.d,
+            d: self.b * other.c + self.d * other.d,
+            tx: self.a * other.tx + self.c * other.ty + self.tx,
+            ty: self.b * other.tx + self.d * other.ty + self.ty,
+        }
+    }
+
+    pub fn apply(&self, (x, y, p): (f64, f64, f64)) -> (f64, f64, f64) {
+        (self.a * x + self.c * y + self.tx, self.b * x + self.d * y + self.ty, p)
+    }
+
+    /// Uniform scale factor (assumes no shear).
+    pub fn scale(&self) -> f64 {
+        (self.a * self.d - self.b * self.c).abs().sqrt()
+    }
+}
+
+/// Maps a layer's points to output pixels (y up): view matrix × layer matrix.
+pub fn layer_to_output(doc: &Document, layer: usize) -> Affine {
+    let view = Affine::from_matrix(&doc.view_matrix);
+    match doc.layers.get(layer) {
+        Some(l) => view.then_after(&Affine::from_matrix(&l.matrix)),
+        None => view,
+    }
+}
+
+/// Renders the document's current view into a `width × height` image,
+/// like Mischief's image export.
 pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts: RenderOptions) -> Image {
     let layer_count = doc.layers.len().max(1);
     let mut layers = vec![Image::new(width, height, Px::TRANSPARENT); layer_count];
     let mut coverage = Coverage::new(width, height);
+    let to_output: Vec<Affine> = (0..layer_count).map(|i| layer_to_output(doc, i)).collect();
 
     for stroke in &replay.strokes {
-        let layer = &mut layers[(stroke.layer as usize).min(layer_count - 1)];
-        let points = stroke_points(stroke, opts);
-        match stroke.pen.kind {
-            1 => draw_pencil(layer, &points, &stroke.pen, opts),
-            _ => draw_marker(layer, &mut coverage, &points, &stroke.pen, opts),
+        let li = (stroke.layer as usize).min(layer_count - 1);
+        let layer = &mut layers[li];
+        // Fit in layer units (Mischief's thresholds), then map to output.
+        let xf = to_output[li];
+        let points: Vec<_> = stroke_points(stroke, opts).into_iter().map(|p| xf.apply(p)).collect();
+        let mut pen = stroke.pen.clone();
+        pen.settings.size *= xf.scale() as f32;
+        match pen.kind {
+            1 => draw_pencil(layer, &points, &pen, opts),
+            _ => draw_marker(layer, &mut coverage, &points, &pen, opts),
         }
     }
 
@@ -64,7 +119,7 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
 }
 
 fn stroke_points(stroke: &StrokeOp, opts: RenderOptions) -> Vec<(f64, f64, f64)> {
-    if !opts.fit {
+    if !opts.fit || !stroke.freehand {
         return stroke.points.clone();
     }
     let raw: Vec<Sample> = stroke

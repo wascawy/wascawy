@@ -127,8 +127,8 @@ pub enum ActionKind {
     Stroke(Stroke),
     /// `0x02`: straight line (two points with pressure).
     Line([ShapePoint; 2]),
-    /// `0x03` and `0x04`: multi-point line. The difference between the two
-    /// codes is not known yet (open vs closed is a guess).
+    /// `0x03`: open polyline; `0x04`: closed polygon (drawn back to the
+    /// first point). Confirmed against a Mischief export.
     Polyline { code: u32, points: Vec<ShapePoint> },
     /// `0x05`: rectangle by center and size.
     Rect { x: f32, y: f32, w: f32, h: f32, angle: f32 },
