@@ -1,8 +1,11 @@
-# sh-nah-no-gains
+# Kurrawong
 
 A remake of the Mischief drawing app (infinite canvas, pressure-sensitive
 strokes) that runs natively on Apple Silicon and Linux, with Windows, iOS
-and Android later. Working name.
+and Android later.
+
+The name is a respelling of *currawong*, a bold, clever and noisy
+Australian bird; the K nods to the Qt/KDE family of apps.
 
 ## Plan
 
