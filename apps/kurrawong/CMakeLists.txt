@@ -36,6 +36,7 @@ qt_add_shaders(kurrawong "shaders"
         shaders/chisel.vert shaders/chisel.frag
         shaders/pencil.vert shaders/pencil.frag
         shaders/fill.vert shaders/fill.frag
-        shaders/quad.vert shaders/copy.frag)
+        shaders/quad.vert shaders/copy.frag
+        shaders/image.vert shaders/image.frag shaders/paper.frag)
 
 target_link_libraries(kurrawong PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate kw_bridge)

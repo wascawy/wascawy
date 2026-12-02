@@ -33,7 +33,8 @@ mod ffi {
     }
 
     /// One operation. `kind`: 0 stroke, 1 clear (fill vertices
-    /// `first..first + 6`), 2 merge `from` into `layer`.
+    /// `first..first + 6`), 2 merge `from` into `layer`, 3 draw image
+    /// `from` on `layer` (`geom_to_layer` maps the unit square, v down).
     struct Op {
         kind: u8,
         layer: u32,
@@ -73,6 +74,17 @@ mod ffi {
         fn pencil_vertices(self: &Scene) -> &[f32];
         fn fill_vertices(self: &Scene) -> &[f32];
         fn warnings(self: &Scene) -> Vec<String>;
+        fn image_count(self: &Scene) -> usize;
+        /// 0 × 0 if the image couldn't be decoded.
+        fn image_width(self: &Scene, index: usize) -> u32;
+        fn image_height(self: &Scene, index: usize) -> u32;
+        /// 8-bit premultiplied RGBA, rows top to bottom.
+        fn image_pixels(self: &Scene, index: usize) -> &[u8];
+        /// Index of the paper texture image, or -1 for plain colour.
+        fn paper_image(self: &Scene) -> i32;
+        /// Paper texture passes as (scale, alpha) pairs, flattened.
+        fn paper_passes(self: &Scene) -> Vec<f32>;
+        fn paper_strength(self: &Scene) -> f32;
     }
 }
 
@@ -160,6 +172,9 @@ impl Scene {
                     }
                 }
                 GpuOp::Clear { layer, first } => ffi::Op { kind: 1, layer: *layer, first: *first, count: 6, ..blank },
+                GpuOp::Image { layer, image, to_layer } => {
+                    ffi::Op { kind: 3, layer: *layer, from: *image, count: 6, geom_to_layer: xf(to_layer), ..blank }
+                }
                 GpuOp::Merge { into, from, opacity_src, opacity_dst } => ffi::Op {
                     kind: 2,
                     layer: *into,
@@ -186,5 +201,26 @@ impl Scene {
     }
     fn warnings(&self) -> Vec<String> {
         self.0.warnings.clone()
+    }
+    fn image_count(&self) -> usize {
+        self.0.images.len()
+    }
+    fn image_width(&self, index: usize) -> u32 {
+        self.0.images.get(index).and_then(|i| i.as_ref()).map_or(0, |i| i.width)
+    }
+    fn image_height(&self, index: usize) -> u32 {
+        self.0.images.get(index).and_then(|i| i.as_ref()).map_or(0, |i| i.height)
+    }
+    fn image_pixels(&self, index: usize) -> &[u8] {
+        self.0.images.get(index).and_then(|i| i.as_ref()).map_or(&[], |i| &i.rgba)
+    }
+    fn paper_image(&self) -> i32 {
+        self.0.paper_texture.as_ref().map_or(-1, |p| p.image as i32)
+    }
+    fn paper_passes(&self) -> Vec<f32> {
+        self.0.paper_texture.as_ref().map_or(Vec::new(), |p| p.passes.iter().flat_map(|&(s, a)| [s, a]).collect())
+    }
+    fn paper_strength(&self) -> f32 {
+        self.0.paper_texture.as_ref().map_or(1.0, |p| p.strength)
     }
 }

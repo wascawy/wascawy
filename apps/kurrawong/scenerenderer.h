@@ -75,6 +75,8 @@ private:
     };
 
     void createStaticResources();
+    void uploadImages(QRhiResourceUpdateBatch *u);
+    std::unique_ptr<QRhiShaderResourceBindings> textureSrb(QRhiTexture *tex, QRhiSampler *sampler);
     void ensureTargets(QSize size);
     void ensureCompositePipeline(QRhiRenderPassDescriptor *rp);
     // depth: 0 none, 1 depth-only max pass, 2 colour pass (EQUAL + stencil).
@@ -108,4 +110,16 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_maxPipelines[3];
     std::unique_ptr<QRhiGraphicsPipeline> m_fillPipeline, m_mergePipeline, m_compositePipeline;
     QRhiRenderPassDescriptor *m_compositeRp = nullptr;
+
+    // Placed images (index = document image) and the paper texture.
+    std::unique_ptr<QRhiBuffer> m_unitQuad;
+    std::unique_ptr<QRhiSampler> m_linearSampler, m_paperSampler;
+    std::vector<std::unique_ptr<QRhiTexture>> m_images;
+    std::vector<std::unique_ptr<QRhiShaderResourceBindings>> m_imageSrbs;
+    std::unique_ptr<QRhiTexture> m_paperTexture;
+    std::unique_ptr<QRhiShaderResourceBindings> m_paperSrb;
+    std::unique_ptr<QRhiGraphicsPipeline> m_imagePipeline, m_paperPipeline;
+    std::vector<float> m_paperPasses;
+    float m_paperStrength = 1.0f;
+    int m_paperImage = -1;
 };

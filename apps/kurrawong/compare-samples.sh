@@ -13,7 +13,8 @@ mkdir -p target/gpu-export
 for pair in brushes:brushes brushes_zoom_pan:brushes_zoom_pan shapes:shapes shapes_rotated:shapes_rotated \
     shape_drawn_rotated:shape_drawn_rotated shape_drawn_rotated_tilted:shape_drawn_rotated_tilted \
     zoom_draw:zoom_draw zoom_draw_zoomed:zoom_draw_zoomed layers:layers_hidden layer_order:layer_order \
-    merge:merge cut_paste:cut_paste paper_colour:paper_colour image:image paper_texture:paper_texture; do
+    merge:merge cut_paste:cut_paste paper_colour:paper_colour image:image image_no_move:image_no_move \
+    paper_texture:paper_texture; do
     art=${pair%%:*}
     png=${pair##*:}
     [ -f "samples/$art.art" ] && [ -f "samples/$png.png" ] || continue

@@ -1,6 +1,7 @@
 #include "scenerenderer.h"
 
 #include <QFile>
+#include <QImage>
 
 #include <algorithm>
 #include <cstring>
@@ -26,6 +27,8 @@ struct Uniforms
     float misc[4];  // px per geom unit, depth band, strong, unused
     float clip[4];  // x, y, w, h
     float flags[4]; // has clip, AA pad px, opacity, unused
+    float paper[16];    // paper texture passes: (scale, alpha) pairs
+    float paperInfo[4]; // pass count, strength, texture width, height
 };
 
 QShader loadShader(const char *name)
@@ -77,6 +80,10 @@ void SceneRenderer::setScene(rust::Box<kw::Scene> scene)
     m_layers = scene->layers();
     m_order = scene->order();
     m_paper = scene->paper();
+    m_paperImage = scene->paper_image();
+    m_paperStrength = scene->paper_strength();
+    const auto passes = scene->paper_passes();
+    m_paperPasses.assign(passes.begin(), passes.end());
     m_scene.emplace(std::move(scene));
     m_geometryDirty = true;
 }
@@ -97,6 +104,15 @@ void SceneRenderer::releaseResources()
     m_mergePipeline.reset();
     m_compositePipeline.reset();
     m_compositeRp = nullptr;
+    m_imagePipeline.reset();
+    m_paperPipeline.reset();
+    m_imageSrbs.clear();
+    m_images.clear();
+    m_paperSrb.reset();
+    m_paperTexture.reset();
+    m_unitQuad.reset();
+    m_linearSampler.reset();
+    m_paperSampler.reset();
     m_targets.clear();
     m_depth.reset();
     m_layerRp.reset();
@@ -169,6 +185,56 @@ void SceneRenderer::createStaticResources()
     m_sampler.reset(m_rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
                                       QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
     m_sampler->create();
+    m_linearSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                            QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    m_linearSampler->create();
+    m_paperSampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::Linear,
+                                           QRhiSampler::Repeat, QRhiSampler::Repeat));
+    m_paperSampler->create();
+}
+
+void SceneRenderer::uploadImages(QRhiResourceUpdateBatch *u)
+{
+    m_images.clear();
+    m_imageSrbs.clear();
+    m_paperTexture.reset();
+    m_paperSrb.reset();
+    if (!m_scene)
+        return;
+    const kw::Scene &s = **m_scene;
+    auto qimage = [&](size_t i) {
+        const auto px = s.image_pixels(i);
+        return QImage(px.data(), int(s.image_width(i)), int(s.image_height(i)), QImage::Format_RGBA8888_Premultiplied).copy();
+    };
+    for (size_t i = 0; i < s.image_count(); ++i) {
+        const QSize size(int(s.image_width(i)), int(s.image_height(i)));
+        if (size.isEmpty()) {
+            m_images.emplace_back();
+            continue;
+        }
+        std::unique_ptr<QRhiTexture> tex(m_rhi->newTexture(QRhiTexture::RGBA8, size));
+        tex->create();
+        u->uploadTexture(tex.get(), qimage(i));
+        m_images.push_back(std::move(tex));
+    }
+    if (m_paperImage >= 0 && size_t(m_paperImage) < s.image_count()) {
+        const QSize size(int(s.image_width(m_paperImage)), int(s.image_height(m_paperImage)));
+        m_paperTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, size, 1,
+                                               QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
+        m_paperTexture->create();
+        u->uploadTexture(m_paperTexture.get(), qimage(size_t(m_paperImage)));
+        u->generateMips(m_paperTexture.get());
+    }
+}
+
+std::unique_ptr<QRhiShaderResourceBindings> SceneRenderer::textureSrb(QRhiTexture *tex, QRhiSampler *sampler)
+{
+    const auto stages = QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage;
+    std::unique_ptr<QRhiShaderResourceBindings> srb(m_rhi->newShaderResourceBindings());
+    srb->setBindings({QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(0, stages, m_ubuf.get(), sizeof(Uniforms)),
+                      QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, tex, sampler)});
+    srb->create();
+    return srb;
 }
 
 void SceneRenderer::ensureTargets(QSize size)
@@ -217,13 +283,14 @@ void SceneRenderer::ensureTargets(QSize size)
     m_strokeSrb.reset(m_rhi->newShaderResourceBindings());
     m_strokeSrb->setBindings({QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(0, stages, m_ubuf.get(), sizeof(Uniforms))});
     m_strokeSrb->create();
-    for (auto &t : m_targets) {
-        t.srb.reset(m_rhi->newShaderResourceBindings());
-        t.srb->setBindings({QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(0, stages, m_ubuf.get(), sizeof(Uniforms)),
-                            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
-                                                                      t.texture.get(), m_sampler.get())});
-        t.srb->create();
-    }
+    for (auto &t : m_targets)
+        t.srb = textureSrb(t.texture.get(), m_sampler.get());
+    m_imageSrbs.clear();
+    for (auto &tex : m_images)
+        m_imageSrbs.push_back(tex ? textureSrb(tex.get(), m_linearSampler.get()) : nullptr);
+    m_paperSrb = m_paperTexture ? textureSrb(m_paperTexture.get(), m_paperSampler.get()) : nullptr;
+    m_imagePipeline.reset();
+    m_paperPipeline.reset();
 
     if (!m_fillPipeline) {
         const char *names[3][2] = {{"marker.vert", "marker.frag"}, {"pencil.vert", "pencil.frag"}, {"chisel.vert", "chisel.frag"}};
@@ -239,6 +306,8 @@ void SceneRenderer::ensureTargets(QSize size)
         m_fillPipeline = makePipeline("fill.vert", "fill.frag", pointLayout, NoBlend, 0, m_layerRp.get(), m_strokeSrb.get());
         m_mergePipeline = makePipeline("quad.vert", "copy.frag", pointLayout, Over, 0, m_layerRp.get(),
                                        m_targets.front().srb.get());
+        m_imagePipeline = makePipeline("image.vert", "image.frag", pointLayout, Over, 0, m_layerRp.get(),
+                                       m_targets.front().srb.get());
     }
 }
 
@@ -247,6 +316,7 @@ void SceneRenderer::ensureCompositePipeline(QRhiRenderPassDescriptor *rp)
     if (m_compositePipeline && m_compositeRp && m_compositeRp->isCompatible(rp))
         return;
     m_compositePipeline = makePipeline("quad.vert", "copy.frag", pointLayout, Over, 0, rp, m_targets.front().srb.get());
+    m_paperPipeline = makePipeline("quad.vert", "paper.frag", pointLayout, NoBlend, 0, rp, m_targets.front().srb.get());
     m_compositeRp = rp;
 }
 
@@ -265,6 +335,10 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         m_quad.reset(rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(quad)));
         m_quad->create();
         u->uploadStaticBuffer(m_quad.get(), quad);
+        static const float unit[] = {0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1};
+        m_unitQuad.reset(rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(unit)));
+        m_unitQuad->create();
+        u->uploadStaticBuffer(m_unitQuad.get(), unit);
     }
     if (m_geometryDirty && m_scene) {
         const kw::Scene &s = **m_scene;
@@ -272,6 +346,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         m_chisel = staticBuffer(rhi, u, s.chisel_vertices());
         m_pencil = staticBuffer(rhi, u, s.pencil_vertices());
         m_fill = staticBuffer(rhi, u, s.fill_vertices());
+        uploadImages(u);
         m_geometryDirty = false;
         m_targetSize = {}; // slot count may have changed
     }
@@ -330,6 +405,24 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             un.flags[2] = l < m_layers.size() ? m_layers[l].opacity : 1.0f;
             std::memcpy(ubo.data() + (m_ops.size() + l) * m_uboStride, &un, sizeof un);
         }
+        // Paper texture slot (after the layer slots).
+        Uniforms paper{};
+        paper.color[0] = m_paper.r;
+        paper.color[1] = m_paper.g;
+        paper.color[2] = m_paper.b;
+        paper.color[3] = 1.0f;
+        paper.misc[0] = float(size.width());
+        paper.misc[1] = float(size.height());
+        paper.misc[2] = rhi->isYUpInFramebuffer() ? 1.0f : 0.0f;
+        const size_t passCount = std::min<size_t>(m_paperPasses.size() / 2, 8);
+        std::copy_n(m_paperPasses.begin(), passCount * 2, paper.paper);
+        paper.paperInfo[0] = float(passCount);
+        paper.paperInfo[1] = m_paperStrength;
+        if (m_paperTexture) {
+            paper.paperInfo[2] = float(m_paperTexture->pixelSize().width());
+            paper.paperInfo[3] = float(m_paperTexture->pixelSize().height());
+        }
+        std::memcpy(ubo.data() + (m_ops.size() + layerCount) * m_uboStride, &paper, sizeof paper);
     }
     u->updateDynamicBuffer(m_ubuf.get(), 0, quint32(ubo.size()), ubo.data());
 
@@ -376,6 +469,16 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             endPass();
             beginLayerPass(layer);
         }
+        if (op.kind == 3) { // placed image
+            if (op.from < m_imageSrbs.size() && m_imageSrbs[op.from]) {
+                cb->setGraphicsPipeline(m_imagePipeline.get());
+                cb->setShaderResources(m_imageSrbs[op.from].get(), 1, &ofs);
+                const QRhiCommandBuffer::VertexInput vin(m_unitQuad.get(), 0);
+                cb->setVertexInput(0, 1, &vin);
+                cb->draw(6);
+            }
+            continue;
+        }
         if (op.kind == 1) { // clear (cut)
             cb->setGraphicsPipeline(m_fillPipeline.get());
             cb->setShaderResources(m_strokeSrb.get(), 1, &ofs);
@@ -407,8 +510,15 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     const QColor paper = QColor::fromRgbF(m_paper.r, m_paper.g, m_paper.b);
     cb->beginPass(target, paper, {1.0f, 0}, u);
     cb->setViewport(viewport);
-    cb->setGraphicsPipeline(m_compositePipeline.get());
     const QRhiCommandBuffer::VertexInput vin(m_quad.get(), 0);
+    if (m_paperSrb) {
+        const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(m_ops.size() + layerCount) * m_uboStride);
+        cb->setGraphicsPipeline(m_paperPipeline.get());
+        cb->setShaderResources(m_paperSrb.get(), 1, &ofs);
+        cb->setVertexInput(0, 1, &vin);
+        cb->draw(6);
+    }
+    cb->setGraphicsPipeline(m_compositePipeline.get());
     for (uint32_t layer : m_order) {
         if (layer >= layerCount || !touched[layer] || (layer < m_layers.size() && !m_layers[layer].visible))
             continue;

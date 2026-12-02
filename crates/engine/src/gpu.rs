@@ -69,6 +69,27 @@ pub enum GpuOp {
     /// Composite layer `from` onto `into` (scaled by `opacity_src`), then
     /// empty `from`.
     Merge { into: u32, from: u32, opacity_src: f32, opacity_dst: f32 },
+    /// Draw `GpuScene::images[image]` on the layer; `to_layer` maps image
+    /// coordinates (u, v in 0..1, v down) to the layer.
+    Image { layer: u32, image: u32, to_layer: Affine },
+}
+
+/// A decoded image, 8-bit premultiplied RGBA, rows top to bottom.
+#[derive(Debug, Clone, Default)]
+pub struct GpuImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// The paper texture and how to draw it (see `paper.rs`).
+#[derive(Debug, Clone)]
+pub struct GpuPaper {
+    /// Index into `GpuScene::images`.
+    pub image: u32,
+    /// Texture passes as (scale, alpha); the first is drawn opaque.
+    pub passes: Vec<(f32, f32)>,
+    pub strength: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +114,9 @@ pub struct GpuScene {
     pub chisel: Vec<f32>,
     pub pencil: Vec<f32>,
     pub fill: Vec<f32>,
+    /// Embedded images (`None` if one couldn't be decoded).
+    pub images: Vec<Option<GpuImage>>,
+    pub paper_texture: Option<GpuPaper>,
     pub warnings: Vec<String>,
 }
 
@@ -117,14 +141,32 @@ pub fn build(doc: &Document, replay: &Replay, px_per_unit: f64) -> GpuScene {
         scene.layers.push(GpuLayer { visible: true, opacity: 1.0, matrix: Affine::IDENTITY });
         scene.order = vec![0];
     }
-    if doc.paper_texture != 0 {
-        scene.warnings.push("paper texture not drawn by the GPU renderer yet".into());
+    for (i, img) in doc.images.iter().enumerate() {
+        let decoded = crate::image::decode_embedded(&img.data).ok().map(|im| GpuImage {
+            width: im.width as u32,
+            height: im.height as u32,
+            rgba: im.pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect(),
+        });
+        if decoded.is_none() {
+            scene.warnings.push(format!("image {i} couldn't be decoded"));
+        }
+        scene.images.push(decoded);
+    }
+    if doc.paper_texture != 0 && scene.images.first().is_some_and(|i| i.is_some()) {
+        // Drawn as at zoom 1, fixed to the output, like the CPU reference.
+        scene.paper_texture = Some(GpuPaper {
+            image: 0,
+            passes: crate::paper::passes(1.25).into_iter().map(|(s, a)| (s as f32, a)).collect(),
+            strength: doc.paper_strength,
+        });
     }
 
     for op in &replay.ops {
         match op {
             Op::Draw(stroke) => add_stroke(&mut scene, stroke, Affine::IDENTITY, None, px_per_unit),
-            Op::Image { action, .. } => scene.warnings.push(format!("action {action}: image not drawn by the GPU renderer yet")),
+            Op::Image { layer, image, to_layer, .. } => {
+                scene.ops.push(GpuOp::Image { layer: *layer, image: *image, to_layer: *to_layer })
+            }
             Op::Merge { into, from, opacity_src, opacity_dst, .. } => scene.ops.push(GpuOp::Merge {
                 into: *into,
                 from: *from,

@@ -14,6 +14,8 @@ layout(std140, binding = 0) uniform U {
     vec4 misc;     // px per geom unit, depth band, strong (pencil), unused
     vec4 clip;     // x, y, w, h in geom units
     vec4 flags;    // has clip, AA pad (px), opacity (composite), unused
+    vec4 paper[4]; // paper texture passes: (scale, alpha) pairs
+    vec4 paperInfo; // pass count, strength, texture width, height
 };
 float resp(float ratio, float p) { return ratio * (1.0 - p) + p; }
 void main()

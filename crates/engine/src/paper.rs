@@ -55,7 +55,7 @@ impl Paper {
 
 /// The texture passes as (scale, blend alpha), first one drawn opaque.
 /// `z` is Mischief's `1.25 × paper zoom`.
-fn passes(z: f64) -> Vec<(f64, f32)> {
+pub fn passes(z: f64) -> Vec<(f64, f32)> {
     let mut out = Vec::new();
     let (z, base, first, step): (f64, f64, f64, fn(f64) -> f64) = if z >= 1.0 {
         (z, 1.5, 3.0, |f| f * 3.0)
