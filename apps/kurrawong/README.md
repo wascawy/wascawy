@@ -14,6 +14,10 @@ undo and save `.art` files.
   save can't damage an existing drawing). Opened files are never
   overwritten until you choose Save As.
 
+Checked 2026-12-02 on macOS: drawing with Apple Pencil via Sidecar and
+with the trackpad works, and Mischief 2.1.5 opens files drawn and saved in
+Kurrawong and shows them correctly.
+
 - `scenerenderer.*`: draws a scene (built by `crates/engine/src/gpu.rs`)
   with QRhi: one texture per layer, operations in action-log order, then
   the layers composited over the paper colour.
