@@ -164,6 +164,7 @@ ApplicationWindow {
     Shortcut { sequence: "B"; onActivated: { canvas.mode = 0; app.erasing = false } }
     Shortcut { sequence: "E"; onActivated: { canvas.mode = 0; app.erasing = true } }
     Shortcut { sequence: "I"; onActivated: canvas.mode = 7 }
+    Shortcut { sequence: "U"; onActivated: canvas.mode = 8 }
     Shortcut { sequence: "Tab"; onActivated: app.panelsVisible = !app.panelsVisible }
 
     Platform.MenuBar {

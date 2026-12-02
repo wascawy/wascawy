@@ -8,6 +8,8 @@
 #include <QQuickWindow>
 #include <QTabletEvent>
 #include <QTimer>
+#include <QDateTime>
+#include <QGuiApplication>
 
 #include <algorithm>
 #include <cmath>
@@ -502,6 +504,7 @@ void DocCanvas::setMode(int mode)
 {
     if (mode == m_mode)
         return;
+    finishPolyline(true);
     m_mode = mode;
     emit modeChanged();
 }
@@ -562,10 +565,15 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
                  : m_mode == 2           ? Drag::Pan
                  : m_mode == 3           ? Drag::Rotate
                  : m_mode == 7           ? Drag::Pick
+                 : m_mode == 8           ? Drag::Shape
                  : m_mode >= 4           ? Drag::Layer
                                          : Drag::Draw;
         if (m_drag == Drag::Pick) {
             pick(pos);
+            return;
+        }
+        if (m_drag == Drag::Shape) {
+            shapePointer(phase, pos, p);
             return;
         }
         if (m_drag == Drag::Layer) {
@@ -617,6 +625,9 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
     case Drag::Pick:
         pick(pos);
         break;
+    case Drag::Shape:
+        shapePointer(phase, pos, p);
+        break;
     case Drag::Layer: {
         double zoomScale = 1;
         m_layerPreview = layerDrag(pos, &zoomScale);
@@ -641,6 +652,103 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
     m_dragLast = pos;
     if (phase == Phase::Release)
         m_drag = Drag::None;
+}
+
+// ---- Shapes -----------------------------------------------------------------
+
+void DocCanvas::setShapeKind(int kind)
+{
+    if (kind == m_shapeKind)
+        return;
+    finishPolyline(true);
+    m_shapeKind = kind;
+    emit shapeKindChanged();
+}
+
+// The shape from the press to `to` (or the polyline so far), in the
+// bridge's terms: rectangles corner to corner, ellipses from the centre,
+// both square with Shift (Mischief's rules).
+std::pair<uint8_t, std::vector<float>> DocCanvas::shapeNow(QPointF to, float pressure) const
+{
+    const QPointF o = toOutput(to), a = m_shapeAnchor;
+    double dx = a.x() - o.x(), dy = a.y() - o.y();
+    if (QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier) {
+        const double m = std::max(std::abs(dx), std::abs(dy));
+        dx = std::copysign(m, dx);
+        dy = std::copysign(m, dy);
+    }
+    switch (m_shapeKind) {
+    case 0:
+        return {0, {float(a.x()), float(a.y()), pressure, float(o.x()), float(o.y()), pressure}};
+    case 1:
+        return {3, {float(a.x() - dx / 2), float(a.y() - dy / 2), float(std::abs(dx)), float(std::abs(dy))}};
+    case 2:
+        return {4, {float(a.x()), float(a.y()), float(2 * std::abs(dx)), float(2 * std::abs(dy))}};
+    default:
+        return {uint8_t(m_shapeKind == 4 ? 2 : 1), m_polyPoints};
+    }
+}
+
+void DocCanvas::shapePointer(Phase phase, QPointF pos, float pressure)
+{
+    const QPointF o = toOutput(pos);
+    const bool poly = m_shapeKind >= 3;
+    if (phase == Phase::Press) {
+        if (poly) {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            const QPointF d = o - m_lastPolyClickPos;
+            const bool doubleClick = !m_polyPoints.empty() && now - m_lastPolyClick < 400 && QPointF::dotProduct(d, d) < 100;
+            m_lastPolyClick = now;
+            m_lastPolyClickPos = o;
+            if (doubleClick) {
+                m_drag = Drag::None;
+                finishPolyline(true);
+                return;
+            }
+            // Each press adds a point; dragging moves it until release.
+            m_polyPoints.insert(m_polyPoints.end(), {float(o.x()), float(o.y()), pressure});
+        } else {
+            m_shapeAnchor = o;
+        }
+    } else if (poly && m_polyPoints.size() >= 3) {
+        const size_t n = m_polyPoints.size();
+        m_polyPoints[n - 3] = float(o.x());
+        m_polyPoints[n - 2] = float(o.y());
+        m_polyPoints[n - 1] = pressure;
+    }
+    const auto [kind, values] = shapeNow(pos, pressure);
+    const rust::Slice<const float> v(values.data(), values.size());
+    if (phase == Phase::Release && !poly) {
+        const QPointF d = o - m_shapeAnchor;
+        if (QPointF::dotProduct(d, d) >= 1) {
+            m_editor->add_shape(toXf(view()), kind, v);
+            edited();
+        } else {
+            m_editor->clear_live_shape();
+        }
+    } else {
+        m_editor->set_live_shape(toXf(view()), kind, v);
+    }
+    update();
+}
+
+// Ends a polyline or polygon: adds it (if it has two points) or drops it.
+void DocCanvas::finishPolyline(bool keep)
+{
+    if (m_polyPoints.empty())
+        return;
+    // Drop the point following the pen if it repeats the last click.
+    std::vector<float> &p = m_polyPoints;
+    while (p.size() >= 6 && p[p.size() - 3] == p[p.size() - 6] && p[p.size() - 2] == p[p.size() - 5])
+        p.resize(p.size() - 3);
+    if (keep && p.size() >= 6) {
+        m_editor->add_shape(toXf(view()), uint8_t(m_shapeKind == 4 ? 2 : 1), rust::Slice<const float>(p.data(), p.size()));
+        edited();
+    } else {
+        m_editor->clear_live_shape();
+    }
+    p.clear();
+    update();
 }
 
 // Reads the colour under `pos` from the next frame (see colorPicked).
@@ -794,6 +902,16 @@ void DocCanvas::keyPressEvent(QKeyEvent *e)
     if (e->key() == Qt::Key_Space && !e->isAutoRepeat()) {
         m_spaceHeld = true;
         return;
+    }
+    if (m_mode == 8 && !m_polyPoints.empty()) {
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+            finishPolyline(true);
+            return;
+        }
+        if (e->key() == Qt::Key_Escape) {
+            finishPolyline(false);
+            return;
+        }
     }
     // Arrow keys nudge the layer with the move tool, like Mischief: one
     // pixel on screen (ten with Shift), each its own undo step.

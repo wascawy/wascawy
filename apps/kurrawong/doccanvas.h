@@ -44,9 +44,16 @@ class DocCanvas : public QQuickRhiItem
     // sensitivities, 0 none .. 1 full), noise, eraser}.
     Q_PROPERTY(QVariantMap tool READ tool WRITE setTool NOTIFY toolChanged)
     // What the pen or left button does: 0 draw, 1 zoom, 2 pan, 3 rotate the
-    // view; 4 scale, 5 move, 6 rotate the active layer; 7 pick a colour.
+    // view; 4 scale, 5 move, 6 rotate the active layer; 7 pick a colour;
+    // 8 draw shapes (see shapeKind).
     Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
+    // The shape tool's shape: 0 line, 1 rectangle, 2 ellipse, 3 polyline,
+    // 4 polygon. Lines, rectangles (corner to corner) and ellipses (from the
+    // centre) are dragged, Shift keeping them square; polylines and polygons
+    // take a point per click, finished with a double-click or Return
+    // (Escape cancels).
+    Q_PROPERTY(int shapeKind READ shapeKind WRITE setShapeKind NOTIFY shapeKindChanged)
 
 public:
     DocCanvas();
@@ -65,6 +72,8 @@ public:
     QVariantMap tool() const { return m_tool; }
     void setTool(const QVariantMap &tool);
     int mode() const { return m_mode; }
+    int shapeKind() const { return m_shapeKind; }
+    void setShapeKind(int kind);
     void setMode(int mode);
     qreal zoom() const { return view().uniformScale(); }
 
@@ -97,6 +106,7 @@ signals:
     void savePathChanged();
     void documentChanged();
     void thumbnailsChanged();
+    void shapeKindChanged();
     // The colour picker read `color` from the canvas (as shown).
     void colorPicked(const QColor &color);
     void toolChanged();
@@ -119,7 +129,11 @@ protected:
 private:
     friend class DocCanvasRenderer;
     enum class Phase { Press, Move, Release };
-    enum class Drag { None, Draw, Zoom, Pan, Rotate, Layer, Pick };
+    enum class Drag { None, Draw, Zoom, Pan, Rotate, Layer, Pick, Shape };
+    // Shapes: the shape being drawn, as the bridge takes it (kind, values).
+    std::pair<uint8_t, std::vector<float>> shapeNow(QPointF to, float pressure) const;
+    void shapePointer(Phase phase, QPointF pos, float pressure);
+    void finishPolyline(bool keep);
     // The layer transform for a drag from m_dragStart to `pos` in layer
     // mode (output pixels), and the factor it scales the layer's zoom by.
     Affine2 layerDrag(QPointF pos, double *zoomScale) const;
@@ -162,6 +176,11 @@ private:
 
     Drag m_drag = Drag::None;
     Affine2 m_layerPreview; // while dragging a layer tool
+    int m_shapeKind = 1;
+    QPointF m_shapeAnchor;              // output pixels
+    std::vector<float> m_polyPoints;    // x, y, pressure; dragging moves the last
+    qint64 m_lastPolyClick = 0;
+    QPointF m_lastPolyClickPos;
     QPoint m_pickAt;        // colour picker: output pixel to read (y up)
     bool m_pickPending = false;
     QPointF m_dragStart, m_dragLast;

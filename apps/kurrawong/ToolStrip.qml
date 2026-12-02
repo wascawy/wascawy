@@ -44,7 +44,29 @@ KPanel {
         }
         Tool { icon: Icons.eyedropper; tip: "Colour picker (I)"; checked: canvas.mode === 7; onClicked: canvas.mode = 7 }
         Sep {}
-        Tool { icon: Icons.shapes; tip: "Shapes (not yet)"; enabled: false }
+        Tool { icon: Icons.shapes; tip: "Shapes (U)"; checked: canvas.mode === 8; onClicked: canvas.mode = 8 }
+        // Which shape, while the shape tool is on.
+        Column {
+            visible: canvas.mode === 8
+            anchors.horizontalCenter: parent.horizontalCenter
+            Repeater {
+                model: [
+                    { icon: Icons.shapeLine, tip: "Line" },
+                    { icon: Icons.shapeRect, tip: "Rectangle (Shift: square)" },
+                    { icon: Icons.shapeEllipse, tip: "Ellipse from the centre (Shift: circle)" },
+                    { icon: Icons.shapePolyline, tip: "Polyline: click points, double-click or Return to finish" },
+                    { icon: Icons.shapePolygon, tip: "Polygon: click points, double-click or Return to finish" }
+                ]
+                KButton {
+                    required property var modelData
+                    required property int index
+                    width: 40; height: 34; iconSize: 24
+                    icon: modelData.icon; tip: modelData.tip
+                    checked: canvas.shapeKind === index
+                    onClicked: canvas.shapeKind = index
+                }
+            }
+        }
         Tool { icon: Icons.select; tip: "Selection (not yet)"; enabled: false }
         Sep {}
         Tool { icon: Icons.undo; tip: "Undo"; enabled: canvas.canUndo; onClicked: canvas.undo() }

@@ -16,8 +16,9 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   chisel), size and opacity, min/max size for pressure, 15 presets. The
   previews are drawn by the engine's reference renderer.
 - Tools (right): zoom, pan and rotate the view; brush; eraser; colour
-  picker (reads the canvas as shown; I); undo; redo. Shapes and selection
-  are shown but not yet available.
+  picker (reads the canvas as shown; I); shapes (U: line, rectangle,
+  ellipse, polyline, polygon, drawn with the current pen as Mischief
+  records them); undo; redo. Selection is shown but not yet available.
 - Layers and pins (bottom right): add, select, show/hide, rename
   (double-click), reorder, set opacity of, merge down, clear and delete
   layers; thumbnails show each layer's content scaled to fit (rendered on
@@ -26,7 +27,7 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Input: pen (window tablet events, plus the macOS native fallback when Qt
   delivers the pen as a mouse) or left mouse button. Middle button or
   Space + drag pans; two-finger scroll pans; pinch or Cmd/Ctrl + scroll
-  zooms. Keys: B brush, E eraser, I colour picker, Tab hides the panels, Cmd+0 resets the
+  zooms. Keys: B brush, E eraser, I colour picker, U shapes, Tab hides the panels, Cmd+0 resets the
   view, plus the usual New/Open/Save/Undo/Redo.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never

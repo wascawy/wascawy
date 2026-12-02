@@ -33,6 +33,32 @@ use crate::render::{RenderOptions, render};
 use crate::gpu::SceneLens;
 use crate::replay::{Pen, Replay, Replayer, StrokeOp, replay};
 
+/// A shape in input pixels (y up), as Mischief's shape tools record them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
+    Line([Sample; 2]),
+    /// Open (a polyline) or closed (a polygon).
+    Polyline { points: Vec<Sample>, closed: bool },
+    /// Centre and size.
+    Rect { cx: f32, cy: f32, w: f32, h: f32 },
+    /// Centre and full width and height.
+    Ellipse { cx: f32, cy: f32, w: f32, h: f32 },
+}
+
+impl Shape {
+    fn action(&self) -> ActionKind {
+        let pt = |s: &Sample| art_format::ShapePoint { x: s.x, y: s.y, pressure: s.pressure };
+        match self {
+            Shape::Line([a, b]) => ActionKind::Line([pt(a), pt(b)]),
+            Shape::Polyline { points, closed } => {
+                ActionKind::Polyline { code: if *closed { 4 } else { 3 }, points: points.iter().map(pt).collect() }
+            }
+            &Shape::Rect { cx, cy, w, h } => ActionKind::Rect { x: cx, y: cy, w, h, angle: 0.0 },
+            &Shape::Ellipse { cx, cy, w, h } => ActionKind::Ellipse { cx, cy, w, h, angle: 0.0 },
+        }
+    }
+}
+
 /// The pen used for new strokes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tool {
@@ -668,14 +694,25 @@ impl Editor {
         self.live_revision += 1;
         let Some(stroke) = encode_stroke(&self.smoothed(&live.raw)) else { return };
 
+        self.checkpoint();
+        let mut actions = self.pen_actions(&live.input_to_layer);
+        actions.push(Action { layer: self.active_layer, kind: ActionKind::Stroke(stroke) });
+        self.art.document.actions.extend(actions);
+        let from = self.undo.last().map_or(0, |s| s.actions);
+        self.extend_scene(from);
+    }
+
+    /// The pen-state actions a drawing through `input_to_layer` on the
+    /// active layer needs first: those that differ from what the log last
+    /// set for the layer (transform, settings, colour, eraser).
+    fn pen_actions(&self, input_to_layer: &Affine) -> Vec<Action> {
         let layer = self.active_layer;
-        let transform = (to_matrix(&live.input_to_layer), live.input_to_layer.scale() as f32);
+        let transform = (to_matrix(input_to_layer), input_to_layer.scale() as f32);
         let settings = (self.tool.kind, self.tool.settings);
         let (color, eraser) = (self.tool.color, self.tool.eraser);
-        self.checkpoint();
         let written = self.written.get(&layer).cloned().unwrap_or_default();
-        let actions = &mut self.art.document.actions;
-        let mut push = |kind| actions.push(Action { layer, kind });
+        let mut out = Vec::new();
+        let mut push = |kind| out.push(Action { layer, kind });
         if written.transform != Some(transform) {
             push(ActionKind::PenTransform { matrix: transform.0, zoom: transform.1 });
         }
@@ -688,8 +725,52 @@ impl Editor {
         if written.eraser != Some(eraser) {
             push(ActionKind::PenEraser(eraser));
         }
-        push(ActionKind::Stroke(stroke));
-        let from = self.undo.last().map_or(0, |s| s.actions);
+        out
+    }
+
+    /// Input (output pixels, y up) → active layer, for the view.
+    fn input_to_layer(&self, canvas_to_output: &Affine) -> Affine {
+        let layer = self.art.document.layers.get(self.active_layer as usize);
+        let layer_to_output = match layer {
+            Some(l) => canvas_to_output.then_after(&Affine::from_matrix(&l.matrix)),
+            None => *canvas_to_output,
+        };
+        layer_to_output.inverse()
+    }
+
+    /// The shape's actions: pen state, then the shape (in input pixels,
+    /// mapped by the pen transform, as Mischief records shapes).
+    fn shape_actions(&self, canvas_to_output: &Affine, shape: &Shape) -> Vec<Action> {
+        let mut actions = self.pen_actions(&self.input_to_layer(canvas_to_output));
+        actions.push(Action { layer: self.active_layer, kind: shape.action() });
+        actions
+    }
+
+    /// Shows `shape` as the in-progress drawing (None clears it).
+    pub fn set_live_shape(&mut self, canvas_to_output: &Affine, shape: Option<&Shape>) {
+        let mut scene = GpuScene::default();
+        if let Some(shape) = shape {
+            let mut replayer = self.replayer.clone();
+            let mut out = Replay::default();
+            let base = self.art.document.actions.len();
+            for (i, a) in self.shape_actions(canvas_to_output, shape).iter().enumerate() {
+                replayer.step(base + i, a, &mut out);
+            }
+            for op in &out.ops {
+                gpu::add_op(&mut scene, op, &self.sketch, self.px_per_unit);
+            }
+        }
+        self.live_scene = scene;
+        self.live_revision += 1;
+    }
+
+    /// Adds `shape` to the document (one undo step) and clears the live one.
+    pub fn add_shape(&mut self, canvas_to_output: &Affine, shape: &Shape) {
+        self.set_live_shape(canvas_to_output, None);
+        let actions = self.shape_actions(canvas_to_output, shape);
+        self.checkpoint();
+        let from = self.art.document.actions.len();
+        self.art.document.actions.extend(actions);
         self.extend_scene(from);
     }
 
@@ -1119,6 +1200,41 @@ mod layer_command_tests {
         assert_eq!(e.document().layers[0].zoom, 2.0);
         e.set_layer_visible(0, false);
         assert!(!e.transform_active_layer(&Affine::IDENTITY, &shift, 1.0));
+    }
+
+    #[test]
+    fn shapes_are_recorded_like_mischief_and_drawn() {
+        let s = |x: f32, y: f32| Sample { x, y, pressure: 1.0 };
+        let mut e = Editor::new();
+        // Zoomed 2x: shapes are in input pixels, mapped by the pen transform.
+        let view = Affine { a: 2.0, b: 0.0, c: 0.0, d: 2.0, tx: 0.0, ty: 0.0 };
+        let rect = Shape::Rect { cx: 200.0, cy: 200.0, w: 200.0, h: 100.0 };
+        e.set_live_shape(&view, Some(&rect));
+        let live = e.live_scene().marker.clone();
+        assert!(!live.is_empty(), "no live preview");
+        e.add_shape(&view, &rect);
+        assert!(e.live_scene().ops.is_empty(), "preview not cleared");
+        // The preview is exactly the shape's final geometry.
+        assert!(e.scene().marker.ends_with(&live));
+        assert!(matches!(e.document().actions.last().unwrap().kind,
+            ActionKind::Rect { x, y, w, h, angle } if (x, y, w, h, angle) == (200.0, 200.0, 200.0, 100.0, 0.0)));
+        // Canvas: centre (100, 100), 100 x 50; edges inked, middle not.
+        assert!(ink_at(&mut e, 50, 100) > 0.9, "left edge");
+        assert!(ink_at(&mut e, 100, 125) > 0.9, "top edge");
+        assert!(ink_at(&mut e, 100, 100) < 0.01, "inside");
+
+        e.add_shape(&Affine::IDENTITY, &Shape::Ellipse { cx: 300.0, cy: 150.0, w: 100.0, h: 100.0 });
+        assert!(ink_at(&mut e, 350, 150) > 0.9 && ink_at(&mut e, 300, 150) < 0.01);
+        e.add_shape(&Affine::IDENTITY, &Shape::Line([s(20.0, 250.0), s(380.0, 250.0)]));
+        assert!(ink_at(&mut e, 200, 250) > 0.9);
+        let tri = vec![s(20.0, 20.0), s(120.0, 20.0), s(70.0, 60.0)];
+        e.add_shape(&Affine::IDENTITY, &Shape::Polyline { points: tri.clone(), closed: true });
+        assert!(ink_at(&mut e, 45, 40) > 0.5, "closing edge drawn");
+        assert!(matches!(&e.document().actions.last().unwrap().kind, ActionKind::Polyline { code: 4, points } if points.len() == 3));
+        assert_scene_fresh(&e);
+        assert!(e.undo());
+        assert!(ink_at(&mut e, 45, 40) < 0.01);
+        assert_scene_fresh(&e);
     }
 
     #[test]

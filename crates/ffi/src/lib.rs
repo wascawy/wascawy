@@ -145,6 +145,12 @@ mod ffi {
         fn begin_stroke(self: &mut Editor, view: Xf, x: f32, y: f32, pressure: f32);
         fn add_sample(self: &mut Editor, x: f32, y: f32, pressure: f32);
         fn end_stroke(self: &mut Editor);
+        /// Shapes, in input pixels for `view`. `kind`: 0 line, 1 polyline,
+        /// 2 polygon (`values`: x, y, pressure per point), 3 rectangle,
+        /// 4 ellipse (`values`: centre x, y, width, height).
+        fn set_live_shape(self: &mut Editor, view: Xf, kind: u8, values: &[f32]);
+        fn clear_live_shape(self: &mut Editor);
+        fn add_shape(self: &mut Editor, view: Xf, kind: u8, values: &[f32]);
         fn cancel_stroke(self: &mut Editor);
         fn undo(self: &mut Editor) -> bool;
         fn can_undo(self: &Editor) -> bool;
@@ -234,6 +240,25 @@ fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<ff
 }
 
 pub struct Editor(editor::Editor);
+
+fn shape(kind: u8, v: &[f32]) -> Option<editor::Shape> {
+    use editor::Shape;
+    let points = || -> Vec<Sample> { v.as_chunks::<3>().0.iter().map(|&[x, y, pressure]| Sample { x, y, pressure }).collect() };
+    let box4 = || (v.len() >= 4).then(|| (v[0], v[1], v[2], v[3]));
+    match kind {
+        0 => {
+            let p = points();
+            (p.len() >= 2).then(|| Shape::Line([p[0], p[p.len() - 1]]))
+        }
+        1 | 2 => {
+            let points = points();
+            (points.len() >= 2).then_some(Shape::Polyline { points, closed: kind == 2 })
+        }
+        3 => box4().map(|(cx, cy, w, h)| Shape::Rect { cx, cy, w, h }),
+        4 => box4().map(|(cx, cy, w, h)| Shape::Ellipse { cx, cy, w, h }),
+        _ => None,
+    }
+}
 
 fn affine(x: &ffi::Xf) -> Affine {
     Affine { a: x.a as f64, b: x.b as f64, c: x.c as f64, d: x.d as f64, tx: x.tx as f64, ty: x.ty as f64 }
@@ -328,6 +353,18 @@ impl Editor {
     }
     fn add_sample(&mut self, x: f32, y: f32, pressure: f32) {
         self.0.add_sample(Sample { x, y, pressure });
+    }
+    fn set_live_shape(&mut self, view: ffi::Xf, kind: u8, values: &[f32]) {
+        let shape = shape(kind, values);
+        self.0.set_live_shape(&affine(&view), shape.as_ref());
+    }
+    fn clear_live_shape(&mut self) {
+        self.0.set_live_shape(&Affine::IDENTITY, None);
+    }
+    fn add_shape(&mut self, view: ffi::Xf, kind: u8, values: &[f32]) {
+        if let Some(shape) = shape(kind, values) {
+            self.0.add_shape(&affine(&view), &shape);
+        }
     }
     fn end_stroke(&mut self) {
         self.0.end_stroke();
