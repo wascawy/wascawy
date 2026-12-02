@@ -16,9 +16,10 @@ Rectangle {
     property string cornerSide: "right"
     default property alias content: body.data
 
-    // Panels are laid out at "Large" size and scaled by the window's
-    // uiScale (0.5 matches Mischief's panels).
-    scale: Window.window && Window.window.uiScale ? Window.window.uiScale : 1
+    // `fit` scales this panel's layout to Mischief's size; the window's
+    // uiScale (Panel Size menu) enlarges all panels together.
+    property real fit: 1
+    scale: fit * (Window.window && Window.window.uiScale ? Window.window.uiScale : 1)
     transformOrigin: Item.TopLeft
     readonly property real shownWidth: width * scale
     readonly property real shownHeight: height * scale

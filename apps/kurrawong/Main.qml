@@ -27,8 +27,8 @@ ApplicationWindow {
     property color penColor: "black"
     property var swatches: Array(16).fill("")
     property bool panelsVisible: true
-    // Panel size: 0.5 matches Mischief; 0.75 and 1 are larger.
-    property real uiScale: settings.uiScale
+    // Panel size: 1 matches Mischief; 1.5 and 2 are larger.
+    property real uiScale: settings.panelSize
     readonly property var slots: erasing ? eraserSlots : brushSlots
     readonly property int slotIndex: erasing ? eraserIndex : brushIndex
     readonly property var slot: slots[slotIndex]
@@ -91,7 +91,7 @@ ApplicationWindow {
         property string erasers: ""
         property string swatches: ""
         property string color: "#000000"
-        property real uiScale: 0.5
+        property real panelSize: 1
     }
     Component.onCompleted: {
         try {
@@ -124,10 +124,10 @@ ApplicationWindow {
         Component.onCompleted: if (initialFile.toString() !== "") open(initialFile)
     }
 
-    ColorPanel { app: app; visible: app.panelsVisible }
-    BrushPanel { id: brushPanel; app: app; dockBottom: true; visible: app.panelsVisible }
-    ToolStrip { app: app; canvas: canvas; dockRight: true; visible: app.panelsVisible }
-    LayersPanel { canvas: canvas; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible }
+    ColorPanel { app: app; fit: 0.5; visible: app.panelsVisible }
+    BrushPanel { id: brushPanel; app: app; fit: 0.5; dockBottom: true; visible: app.panelsVisible }
+    ToolStrip { app: app; canvas: canvas; fit: 0.625; dockRight: true; visible: app.panelsVisible }
+    LayersPanel { canvas: canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible }
 
     // Size / opacity slider that pops out beside the compact brush panel.
     property Item flyoutAnchor: null
@@ -145,10 +145,10 @@ ApplicationWindow {
         visible: app.flyoutAnchor !== null && app.panelsVisible && !brushPanel.expanded
         readonly property point at: app.flyoutAnchor
             ? app.flyoutAnchor.mapToItem(app.contentItem, app.flyoutAnchor.width, 0) : Qt.point(0, 0)
-        scale: app.uiScale
+        scale: brushPanel.scale
         transformOrigin: Item.TopLeft
         x: brushPanel.x + brushPanel.shownWidth + 6
-        y: at.y + (app.flyoutAnchor ? app.flyoutAnchor.height * app.uiScale / 2 : 0) - height * app.uiScale / 2
+        y: at.y + (app.flyoutAnchor ? app.flyoutAnchor.height * scale / 2 : 0) - height * scale / 2
         width: 270
         height: 42
         radius: 6
@@ -209,9 +209,9 @@ ApplicationWindow {
             }
             Platform.Menu {
                 title: "Panel Size"
-                Platform.MenuItem { text: "Small (like Mischief)"; checkable: true; checked: app.uiScale === 0.5; onTriggered: settings.uiScale = 0.5 }
-                Platform.MenuItem { text: "Medium"; checkable: true; checked: app.uiScale === 0.75; onTriggered: settings.uiScale = 0.75 }
-                Platform.MenuItem { text: "Large"; checkable: true; checked: app.uiScale === 1; onTriggered: settings.uiScale = 1 }
+                Platform.MenuItem { text: "Small (like Mischief)"; checkable: true; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
+                Platform.MenuItem { text: "Medium"; checkable: true; checked: app.uiScale === 1.5; onTriggered: settings.panelSize = 1.5 }
+                Platform.MenuItem { text: "Large"; checkable: true; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
             }
         }
     }
