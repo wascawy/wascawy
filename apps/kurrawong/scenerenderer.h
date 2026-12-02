@@ -30,6 +30,10 @@ struct Affine2
         const double c = std::cos(radians), s = std::sin(radians);
         return {c, s, -s, c, 0, 0};
     }
+    bool operator==(const Affine2 &o) const
+    {
+        return a == o.a && b == o.b && c == o.c && d == o.d && tx == o.tx && ty == o.ty;
+    }
     Affine2 inverse() const
     {
         const double det = a * d - b * c;
@@ -64,10 +68,30 @@ public:
     SceneRenderer();
     ~SceneRenderer();
 
+    // One-shot use (export, benchmark): the whole scene, uploaded by the
+    // next render().
     void setScene(rust::Box<kw::Scene> scene);
+
+    // Incremental use (the canvas), between frames on the render thread.
+    // `attach` first; uploads made by the sync calls go out with the next
+    // frame.
+    void attach(QRhi *rhi);
+    // A new document: paper, view, layers and images (no geometry); clears
+    // ops and geometry.
+    void setDocument(rust::Box<kw::Scene> doc);
+    // Keeps the first `keep` ops and appends `tail`.
+    void syncOps(size_t keep, rust::Vec<kw::Op> tail);
+    // Geometry `kind` (0 marker, 1 chisel, 2 pencil, 3 fill) is now `all`,
+    // of which the first `keep` floats are unchanged since the last sync.
+    void syncGeometry(int kind, rust::Slice<const float> all, size_t keep);
+    void setLayers(rust::Vec<kw::Layer> layers, rust::Vec<uint32_t> order);
     // The in-progress stroke, drawn after the document's operations.
     void setLive(rust::Box<kw::Scene> live);
-    bool hasScene() const { return m_scene.has_value(); }
+    // All of the above from the editor: what changed since the last call
+    // (everything if `newDocument`). Needs `attach` first.
+    void syncEditor(kw::Editor &editor, bool newDocument);
+
+    bool hasScene() const { return m_doc.has_value(); }
     // Canvas → output pixels for the view saved in the document.
     Affine2 savedView() const;
 
@@ -75,6 +99,10 @@ public:
     // `canvasToOutput` maps canvas units to output pixels, y up. If
     // `readback` is given, `readTexture` (the target's texture) is read
     // back at the end of the frame.
+    //
+    // Layers are kept rendered between frames: while the view and size
+    // stay the same, only operations added since the last frame are drawn
+    // (the in-progress stroke goes on a copy of its layer).
     void render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target, const Affine2 &canvasToOutput,
                 QRhiReadbackResult *readback = nullptr, QRhiTexture *readTexture = nullptr);
 
@@ -87,12 +115,25 @@ private:
         std::unique_ptr<QRhiTextureRenderTarget> clearTarget; // clears on begin
         std::unique_ptr<QRhiTextureRenderTarget> loadTarget;  // keeps contents
         std::unique_ptr<QRhiShaderResourceBindings> srb;      // samples this layer
+        bool cleared = false;
+    };
+    // A vertex buffer with room to grow; `size` floats are valid.
+    struct Geometry
+    {
+        std::unique_ptr<QRhiBuffer> buffer;
+        size_t capacity = 0;
+        size_t size = 0;
     };
 
+    QRhiResourceUpdateBatch *batch();
     void createStaticResources();
     void uploadImages(QRhiResourceUpdateBatch *u);
+    void makeImageSrbs();
     std::unique_ptr<QRhiShaderResourceBindings> textureSrb(QRhiTexture *tex, QRhiSampler *sampler);
+    LayerTarget makeTarget();
     void ensureTargets(QSize size);
+    void ensureUbo(quint32 slotCount);
+    void rebuildBindings();
     void ensureCompositePipeline(QRhiRenderPassDescriptor *rp);
     // depth: 0 none, 1 depth-only max pass, 2 colour pass (EQUAL + stencil).
     std::unique_ptr<QRhiGraphicsPipeline> makePipeline(const char *vert, const char *frag,
@@ -100,19 +141,38 @@ private:
                                                       int depth, QRhiRenderPassDescriptor *rp,
                                                       QRhiShaderResourceBindings *srb);
 
-    std::optional<rust::Box<kw::Scene>> m_scene;
-    rust::Vec<kw::Op> m_ops;
+    // The document (for export: including geometry, loaded on render).
+    std::optional<rust::Box<kw::Scene>> m_doc;
+    bool m_loadDocGeometry = false;
+    bool m_imagesDirty = false;
+    std::vector<kw::Op> m_ops;
     rust::Vec<kw::Layer> m_layers;
     rust::Vec<uint32_t> m_order;
     kw::Rgba m_paper{1, 1, 1, 1};
-    bool m_geometryDirty = false;
+    Geometry m_geometry[4]; // marker, chisel, pencil, fill
     std::optional<rust::Box<kw::Scene>> m_live;
     rust::Vec<kw::Op> m_liveOps;
     bool m_liveDirty = false;
+    uint64_t m_layersRevision = ~0ull, m_liveRevision = ~0ull;
     std::unique_ptr<QRhiBuffer> m_liveMarker, m_liveChisel, m_livePencil;
 
+    // Layer cache: valid for m_cacheView at m_targetSize, with the first
+    // m_drawnOps ops drawn.
+    bool m_cacheValid = false;
+    Affine2 m_cacheView;
+    size_t m_drawnOps = 0;
+    // A copy of the layers as they were after m_checkpointOps ops, kept a
+    // few dozen ops behind, so undo restores it and redraws only the ops
+    // since instead of everything.
+    std::vector<std::unique_ptr<QRhiTexture>> m_checkpoint;
+    size_t m_checkpointOps = 0;
+    size_t m_checkpointCount = 0; // layers that existed then
+    bool m_checkpointValid = false;
+    bool m_restoreCheckpoint = false;
+
     QRhi *m_rhi = nullptr;
-    std::unique_ptr<QRhiBuffer> m_marker, m_chisel, m_pencil, m_fill, m_quad, m_ubuf;
+    QRhiResourceUpdateBatch *m_pending = nullptr;
+    std::unique_ptr<QRhiBuffer> m_quad, m_ubuf;
     quint32 m_uboStride = 0;
     quint32 m_uboSlots = 0;
     std::unique_ptr<QRhiSampler> m_sampler;
@@ -120,6 +180,7 @@ private:
 
     QSize m_targetSize;
     std::vector<LayerTarget> m_targets;
+    LayerTarget m_scratch; // the live stroke's layer, copied
     std::unique_ptr<QRhiRenderBuffer> m_depth;
     std::unique_ptr<QRhiRenderPassDescriptor> m_layerRp;
 

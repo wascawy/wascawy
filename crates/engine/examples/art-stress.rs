@@ -129,7 +129,7 @@ fn bench(path: &str) {
     println!("  live stroke: 300 samples              {}  (last sample {}, slowest {})", ms(live), ms(last).trim(), ms(slowest).trim());
     let t = Instant::now();
     editor.end_stroke();
-    println!("  end stroke (rebuild)                  {}", ms(t.elapsed()));
+    println!("  end stroke                            {}", ms(t.elapsed()));
     let t = Instant::now();
     editor.undo();
     println!("  undo                                  {}", ms(t.elapsed()));

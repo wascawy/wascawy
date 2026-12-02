@@ -24,7 +24,9 @@
 #include <rhi/qrhi.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 
@@ -97,16 +99,18 @@ int exportImage(const QString &artPath, const QString &pngPath, QSize size)
     return 0;
 }
 
-// Times the GPU side headlessly: uploading the scene, then full redraws
-// while panning (each frame re-renders every stroke, as the canvas does).
+// Times the canvas's GPU work headlessly, through the same editor sync the
+// canvas uses: opening, redraws with nothing changed, drawing a stroke
+// (live frames and the frame after it ends), and panning (full redraws).
+// Also checks that the incrementally updated image matches a full redraw.
 int benchmark(const QString &artPath, QSize size, int frames)
 {
     using Clock = std::chrono::steady_clock;
     auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
     auto t0 = Clock::now();
-    rust::Box<kw::Scene> scene = [&] {
+    rust::Box<kw::Editor> editor = [&] {
         try {
-            return kw::open_scene(artPath.toStdString());
+            return kw::open_editor(artPath.toStdString());
         } catch (const rust::Error &e) {
             std::fprintf(stderr, "%s\n", e.what());
             std::exit(1);
@@ -128,7 +132,8 @@ int benchmark(const QString &artPath, QSize size, int frames)
         std::fprintf(stderr, "couldn't create a GPU context\n");
         return 1;
     }
-    std::unique_ptr<QRhiTexture> tex(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
+    std::unique_ptr<QRhiTexture> tex(rhi->newTexture(QRhiTexture::RGBA8, size, 1,
+                                                     QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
     tex->create();
     std::unique_ptr<QRhiRenderBuffer> ds(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
     ds->create();
@@ -140,34 +145,106 @@ int benchmark(const QString &artPath, QSize size, int frames)
     rt->create();
 
     SceneRenderer renderer;
-    renderer.setScene(std::move(scene));
-    const Affine2 view = renderer.savedView();
-    auto frame = [&](const Affine2 &v) {
+    renderer.attach(rhi.get());
+    auto frame = [&](SceneRenderer &r, const Affine2 &v, QRhiReadbackResult *rb = nullptr) {
         QRhiCommandBuffer *cb = nullptr;
         rhi->beginOffscreenFrame(&cb);
-        renderer.render(rhi.get(), cb, rt.get(), v);
+        r.render(rhi.get(), cb, rt.get(), v, rb, rb ? tex.get() : nullptr);
         rhi->endOffscreenFrame(); // waits for the GPU
     };
+    struct Stats { double mean = 0, worst = 0; };
+    auto timed = [&](int n, auto &&body) {
+        Stats st;
+        for (int i = 0; i < n; ++i) {
+            const auto t = Clock::now();
+            body(i);
+            const double d = ms(Clock::now() - t);
+            st.mean += d / n;
+            st.worst = std::max(st.worst, d);
+        }
+        return st;
+    };
+
     t0 = Clock::now();
-    frame(view);
+    renderer.syncEditor(*editor, true);
+    const Affine2 view = Affine2::from(editor->saved_view());
+    frame(renderer, view);
     const double first = ms(Clock::now() - t0);
-    std::vector<double> times;
-    for (int i = 0; i < frames; ++i) {
-        const auto t = Clock::now();
-        frame(Affine2::translate(4.0 * i, 2.0 * i) * view);
-        times.push_back(ms(Clock::now() - t));
+
+    const Stats idle = timed(frames, [&](int) {
+        renderer.syncEditor(*editor, false);
+        frame(renderer, view);
+    });
+
+    // A 200-sample stroke across the middle of the view.
+    const kw::Xf xf{float(view.a), float(view.b), float(view.c), float(view.d), float(view.tx), float(view.ty)};
+    auto sample = [&](int i) {
+        const double t = i / 199.0;
+        return std::array<float, 3>{float(size.width() * (0.2 + 0.6 * t)),
+                                    float(size.height() * (0.5 + 0.2 * std::sin(t * 12))), 0.8f};
+    };
+    auto p0 = sample(0);
+    editor->begin_stroke(xf, p0[0], p0[1], p0[2]);
+    const Stats live = timed(199, [&](int i) {
+        const auto p = sample(i + 1);
+        editor->add_sample(p[0], p[1], p[2]);
+        renderer.syncEditor(*editor, false);
+        frame(renderer, view);
+    });
+    t0 = Clock::now();
+    editor->end_stroke();
+    renderer.syncEditor(*editor, false);
+    frame(renderer, view);
+    const double endStroke = ms(Clock::now() - t0);
+
+    // A second stroke, then undo it: back to the checkpoint, redrawing the
+    // ops since.
+    p0 = sample(199);
+    editor->begin_stroke(xf, p0[0], p0[1] * 0.5f, p0[2]);
+    for (int i = 198; i >= 0; i -= 3) {
+        const auto p = sample(i);
+        editor->add_sample(p[0], p[1] * 0.5f, p[2]);
     }
-    std::sort(times.begin(), times.end());
-    double sum = 0;
-    for (double t : times)
-        sum += t;
+    editor->end_stroke();
+    renderer.syncEditor(*editor, false);
+    frame(renderer, view);
+    t0 = Clock::now();
+    editor->undo();
+    renderer.syncEditor(*editor, false);
+    frame(renderer, view);
+    const double undo = ms(Clock::now() - t0);
+
+    // The cached result (appends, live strokes, undo) must match a full
+    // redraw of the same document.
+    QRhiReadbackResult cached, fresh;
+    frame(renderer, view, &cached);
+    {
+        SceneRenderer check;
+        check.attach(rhi.get());
+        check.syncEditor(*editor, true);
+        frame(check, view, &fresh);
+        check.releaseResources();
+    }
+    int maxDiff = 0;
+    for (qsizetype i = 0; i < std::min(cached.data.size(), fresh.data.size()); ++i)
+        maxDiff = std::max(maxDiff, std::abs(int(uchar(cached.data[i])) - int(uchar(fresh.data[i]))));
+
+    const Stats pan = timed(frames, [&](int i) {
+        renderer.syncEditor(*editor, false);
+        frame(renderer, Affine2::translate(4.0 * (i + 1), 2.0 * (i + 1)) * view);
+    });
     renderer.releaseResources();
+
     std::printf("%s at %dx%d (%s)\n", qPrintable(artPath), size.width(), size.height(), rhi->backendName());
-    std::printf("  open (Rust)                 %8.2f ms\n", open);
-    std::printf("  first frame (upload+draw)   %8.2f ms\n", first);
-    std::printf("  redraw: mean %.2f ms, median %.2f ms, worst %.2f ms over %d frames\n", sum / times.size(),
-                times[times.size() / 2], times.back(), frames);
-    return 0;
+    std::printf("  open (Rust)                       %8.2f ms\n", open);
+    std::printf("  first frame (upload + draw)       %8.2f ms\n", first);
+    std::printf("  frame, nothing changed            %8.2f ms (worst %.2f)\n", idle.mean, idle.worst);
+    std::printf("  frame while drawing a stroke      %8.2f ms (worst %.2f)\n", live.mean, live.worst);
+    std::printf("  end stroke + frame                %8.2f ms\n", endStroke);
+    std::printf("  undo + frame                      %8.2f ms\n", undo);
+    std::printf("  frame while panning (full redraw) %8.2f ms (worst %.2f)\n", pan.mean, pan.worst);
+    std::printf("  cached vs full redraw: max channel difference %d\n", maxDiff);
+    return maxDiff <= 1 ? 0 : 3;
 }
 
 } // namespace

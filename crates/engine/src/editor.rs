@@ -10,8 +10,12 @@
 //! - Pen transform, settings, colour and eraser actions are written only
 //!   when they change.
 //!
-//! The in-progress stroke has its own small GPU scene (`live_scene`), so the
-//! document's scene is only rebuilt when a stroke ends.
+//! The in-progress stroke has its own small GPU scene (`live_scene`). A
+//! finished stroke is replayed on its own and its geometry appended to the
+//! document's scene; undo truncates the scene back. The whole scene is only
+//! built when a document is opened. `take_sync` tells the renderer how much
+//! of the scene is unchanged since it last looked, so it uploads only the
+//! rest.
 
 use std::collections::HashMap;
 
@@ -26,7 +30,8 @@ use crate::affine::Affine;
 use crate::gpu::{self, GpuScene};
 use crate::image::Image;
 use crate::render::{RenderOptions, render};
-use crate::replay::{Pen, StrokeOp, replay};
+use crate::gpu::SceneLens;
+use crate::replay::{Pen, Replay, Replayer, StrokeOp, replay};
 
 /// The pen used for new strokes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,15 +87,27 @@ pub struct Editor {
     undo: Vec<Step>,
     redo: Vec<Redo>,
     written: HashMap<u32, Written>,
+    /// Replay state after the last action, to extend the scene from.
+    replayer: Replayer,
+    /// Sketch-layer strokes (pastes draw from them; edits don't change them).
+    sketch: HashMap<u32, Vec<StrokeOp>>,
+    /// Output scale used for zoom-dependent geometry, fixed when opened.
+    px_per_unit: f64,
+    /// The scene prefix unchanged since the last `take_sync`.
+    sync_keep: SceneLens,
 }
 
-/// Document size before an undoable step (strokes and new layers only
-/// append, so undo truncates).
+/// The state before an undoable step. Strokes and new layers only append,
+/// so undo truncates back to it.
 struct Step {
     actions: usize,
     layers: usize,
     order: Vec<u32>,
     active_layer: u32,
+    scene: SceneLens,
+    warnings: usize,
+    replayer: Replayer,
+    written: HashMap<u32, Written>,
 }
 
 /// What an undo removed, to put back.
@@ -220,6 +237,7 @@ impl Editor {
         let d = &art.document;
         let tool = Tool { kind: d.pen.kind, color: d.pen.color, settings: d.pen.settings, eraser: d.pen.is_eraser };
         let active_layer = d.active_layer.min(d.layers.len().saturating_sub(1) as u32);
+        let replayer = Replayer::new(d);
         let mut editor = Editor {
             art,
             scene: GpuScene::default(),
@@ -233,6 +251,10 @@ impl Editor {
             undo: Vec::new(),
             redo: Vec::new(),
             written: HashMap::new(),
+            replayer,
+            sketch: HashMap::new(),
+            px_per_unit: 1.0,
+            sync_keep: [0; 5],
         };
         editor.rebuild();
         editor
@@ -304,15 +326,56 @@ impl Editor {
         }
     }
 
-    fn checkpoint(&mut self) {
+    fn step_here(&self) -> Step {
         let d = &self.art.document;
-        self.undo.push(Step {
+        Step {
             actions: d.actions.len(),
             layers: d.layers.len(),
             order: d.layer_order.clone(),
             active_layer: self.active_layer,
-        });
+            scene: self.scene.lens(),
+            warnings: self.scene.warnings.len(),
+            replayer: self.replayer.clone(),
+            written: self.written.clone(),
+        }
+    }
+
+    fn checkpoint(&mut self) {
+        let step = self.step_here();
+        self.undo.push(step);
         self.redo.clear();
+    }
+
+    /// How much of the scene is unchanged since the last call (ops, then
+    /// marker, chisel, pencil and fill vertex floats). Everything after
+    /// that is new or replaced.
+    pub fn take_sync(&mut self) -> SceneLens {
+        std::mem::replace(&mut self.sync_keep, self.scene.lens())
+    }
+
+    /// Replays actions `from..` and appends their geometry to the scene.
+    fn extend_scene(&mut self, from: usize) {
+        let d = &self.art.document;
+        let mut out = Replay::default();
+        for (i, action) in d.actions.iter().enumerate().skip(from) {
+            self.replayer.step(i, action, &mut out);
+            note_written(&mut self.written, action);
+        }
+        for op in &out.ops {
+            gpu::add_op(&mut self.scene, op, &self.sketch, self.px_per_unit);
+        }
+        self.scene.warnings.extend(out.warnings);
+        self.revision += 1;
+    }
+
+    fn sync_layers(&mut self) {
+        let d = &self.art.document;
+        self.scene.layers = d
+            .layers
+            .iter()
+            .map(|l| gpu::GpuLayer { visible: l.visible, opacity: l.opacity, matrix: Affine::from_matrix(&l.matrix) })
+            .collect();
+        self.scene.order = d.layer_order.clone();
     }
 
     /// Adds a layer above the active one, like Mischief: a new layer entry
@@ -335,7 +398,8 @@ impl Editor {
         d.layer_order.insert(at, index);
         d.actions.push(Action { layer: index, kind: ActionKind::AddLayer(index) });
         self.active_layer = index;
-        self.rebuild();
+        self.sync_layers();
+        self.extend_scene(self.art.document.actions.len() - 1);
         index
     }
 
@@ -399,23 +463,25 @@ impl Editor {
         }
     }
 
-    /// Rebuilds the scene and the record of pen state written to the log.
+    /// Builds the scene, replay state and the record of pen state written
+    /// to the log from scratch (when a document is opened).
     fn rebuild(&mut self) {
         let d = &self.art.document;
         let r = replay(d);
-        self.scene = gpu::build(d, &r, Affine::from_matrix(&d.view_matrix).scale());
+        self.px_per_unit = Affine::from_matrix(&d.view_matrix).scale();
+        self.scene = gpu::build(d, &r, self.px_per_unit);
+        self.sketch = r.sketch;
+        self.replayer = Replayer::new(d);
+        let mut scratch = Replay::default();
+        for (i, a) in d.actions.iter().enumerate() {
+            self.replayer.step(i, a, &mut scratch);
+            scratch.ops.clear();
+        }
         self.revision += 1;
+        self.sync_keep = [0; 5];
         self.written.clear();
         for a in &d.actions {
-            let w = self.written.entry(a.layer).or_default();
-            match &a.kind {
-                ActionKind::AddLayer(_) => *w = Written::default(),
-                ActionKind::PenTransform { matrix, zoom } => w.transform = Some((*matrix, *zoom)),
-                ActionKind::PenSettings { kind, settings } => w.settings = Some((*kind, *settings)),
-                ActionKind::PenColor(c) => w.color = Some(*c),
-                ActionKind::PenEraser(e) => w.eraser = Some(*e),
-                _ => {}
-            }
+            note_written(&mut self.written, a);
         }
     }
 
@@ -497,7 +563,8 @@ impl Editor {
             push(ActionKind::PenEraser(eraser));
         }
         push(ActionKind::Stroke(stroke));
-        self.rebuild();
+        let from = self.undo.last().map_or(0, |s| s.actions);
+        self.extend_scene(from);
     }
 
     pub fn cancel_stroke(&mut self) {
@@ -517,24 +584,44 @@ impl Editor {
             active_layer: self.active_layer,
         });
         self.active_layer = step.active_layer;
-        self.rebuild();
+        self.replayer = step.replayer;
+        self.written = step.written;
+        self.scene.truncate(step.scene);
+        self.scene.warnings.truncate(step.warnings);
+        for (keep, len) in self.sync_keep.iter_mut().zip(step.scene) {
+            *keep = (*keep).min(len);
+        }
+        self.sync_layers();
+        self.revision += 1;
         true
     }
 
     pub fn redo(&mut self) -> bool {
         let Some(r) = self.redo.pop() else { return false };
+        let step = self.step_here();
+        let from = step.actions;
+        self.undo.push(step);
         let d = &mut self.art.document;
-        self.undo.push(Step {
-            actions: d.actions.len(),
-            layers: d.layers.len(),
-            order: std::mem::replace(&mut d.layer_order, r.order),
-            active_layer: self.active_layer,
-        });
+        d.layer_order = r.order;
         d.actions.extend(r.actions);
         d.layers.extend(r.layers);
         self.active_layer = r.active_layer;
-        self.rebuild();
+        self.sync_layers();
+        self.extend_scene(from);
         true
+    }
+}
+
+/// Records the pen state an action writes for its layer.
+fn note_written(written: &mut HashMap<u32, Written>, a: &Action) {
+    let w = written.entry(a.layer).or_default();
+    match &a.kind {
+        ActionKind::AddLayer(_) => *w = Written::default(),
+        ActionKind::PenTransform { matrix, zoom } => w.transform = Some((*matrix, *zoom)),
+        ActionKind::PenSettings { kind, settings } => w.settings = Some((*kind, *settings)),
+        ActionKind::PenColor(c) => w.color = Some(*c),
+        ActionKind::PenEraser(e) => w.eraser = Some(*e),
+        _ => {}
     }
 }
 
@@ -687,6 +774,48 @@ mod tests {
         let doc = art_format::parse(&bytes).unwrap().document;
         assert_eq!(doc.layers.len(), 2);
         assert_eq!(doc.layer_order, vec![0, 1]);
+    }
+
+    /// The scene built incrementally (strokes, layers, undo, redo) matches
+    /// one built from scratch from the same document.
+    #[test]
+    fn incremental_scene_matches_a_rebuild() {
+        let view = Affine { a: 1.5, b: 0.2, c: -0.2, d: 1.5, tx: 30.0, ty: -10.0 };
+        let mut e = Editor::new();
+        let line = |y: f32| -> Vec<Sample> { (0..40).map(|i| s(10.0 + i as f32 * 6.0, y + (i as f32 * 0.3).sin() * 20.0, 0.7)).collect() };
+        draw(&mut e, &view, &line(50.0));
+        let mut tool = e.tool();
+        tool.kind = 2;
+        e.set_tool(tool);
+        draw(&mut e, &view, &line(120.0));
+        e.add_layer();
+        tool.kind = 1;
+        e.set_tool(tool);
+        draw(&mut e, &Affine::IDENTITY, &line(200.0));
+        assert!(e.undo() && e.undo());
+        assert!(e.redo());
+        draw(&mut e, &view, &line(260.0));
+        let d = e.document();
+        let fresh = gpu::build(d, &replay(d), e.px_per_unit);
+        let s = e.scene();
+        assert_eq!(format!("{:?}", s.ops), format!("{:?}", fresh.ops));
+        assert_eq!((&s.marker, &s.chisel, &s.pencil, &s.fill), (&fresh.marker, &fresh.chisel, &fresh.pencil, &fresh.fill));
+        assert_eq!(format!("{:?}{:?}", s.layers, s.order), format!("{:?}{:?}", fresh.layers, fresh.order));
+    }
+
+    #[test]
+    fn take_sync_reports_the_unchanged_prefix() {
+        let mut e = Editor::new();
+        assert_eq!(e.take_sync(), [0; 5]);
+        draw(&mut e, &Affine::IDENTITY, &[s(10.0, 10.0, 1.0), s(100.0, 10.0, 1.0)]);
+        let after_one = e.scene().lens();
+        assert_eq!(e.take_sync(), [0; 5]);
+        draw(&mut e, &Affine::IDENTITY, &[s(10.0, 50.0, 1.0), s(100.0, 50.0, 1.0)]);
+        assert_eq!(e.take_sync(), after_one);
+        // Undo then a new stroke: the undone part counts as changed.
+        e.undo();
+        draw(&mut e, &Affine::IDENTITY, &[s(10.0, 90.0, 1.0), s(100.0, 99.0, 1.0)]);
+        assert_eq!(e.take_sync(), after_one);
     }
 
     #[test]

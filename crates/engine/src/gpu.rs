@@ -17,6 +17,8 @@
 //!   pressure, stamp radius (geom units)
 //! - fill, stride 2: position (layer units)
 
+use std::collections::HashMap;
+
 use art_format::Document;
 
 use crate::affine::Affine;
@@ -162,38 +164,77 @@ pub fn build(doc: &Document, replay: &Replay, px_per_unit: f64) -> GpuScene {
     }
 
     for op in &replay.ops {
-        match op {
-            Op::Draw(stroke) => add_stroke(&mut scene, stroke, Affine::IDENTITY, None, px_per_unit),
-            Op::Image { layer, image, to_layer, .. } => {
-                scene.ops.push(GpuOp::Image { layer: *layer, image: *image, to_layer: *to_layer })
+        add_op(&mut scene, op, &replay.sketch, px_per_unit);
+    }
+    scene
+}
+
+/// Appends one replay operation's GPU ops and geometry to `scene`.
+/// `sketch` holds the sketch-layer strokes that pastes draw from.
+pub fn add_op(scene: &mut GpuScene, op: &Op, sketch: &HashMap<u32, Vec<StrokeOp>>, px_per_unit: f64) {
+    match op {
+        Op::Draw(stroke) => add_stroke(scene, stroke, Affine::IDENTITY, None, px_per_unit),
+        Op::Image { layer, image, to_layer, .. } => {
+            scene.ops.push(GpuOp::Image { layer: *layer, image: *image, to_layer: *to_layer })
+        }
+        Op::Merge { into, from, opacity_src, opacity_dst, .. } => scene.ops.push(GpuOp::Merge {
+            into: *into,
+            from: *from,
+            opacity_src: *opacity_src,
+            opacity_dst: *opacity_dst,
+        }),
+        Op::Cut { layer, rect, .. } => {
+            let [x, y, w, h] = *rect;
+            let first = (scene.fill.len() / FILL_STRIDE) as u32;
+            for (cx, cy) in [(x, y), (x + w, y), (x + w, y + h), (x, y), (x + w, y + h), (x, y + h)] {
+                scene.fill.extend_from_slice(&[cx, cy]);
             }
-            Op::Merge { into, from, opacity_src, opacity_dst, .. } => scene.ops.push(GpuOp::Merge {
-                into: *into,
-                from: *from,
-                opacity_src: *opacity_src,
-                opacity_dst: *opacity_dst,
-            }),
-            Op::Cut { layer, rect, .. } => {
-                let [x, y, w, h] = *rect;
-                let first = (scene.fill.len() / FILL_STRIDE) as u32;
-                for (cx, cy) in [(x, y), (x + w, y), (x + w, y + h), (x, y), (x + w, y + h), (x, y + h)] {
-                    scene.fill.extend_from_slice(&[cx, cy]);
-                }
-                scene.ops.push(GpuOp::Clear { layer: *layer, first });
-            }
-            Op::Paste { layer, from, rect, source, place, .. } => {
-                let xf = Affine::from_matrix(place).then_after(&Affine::from_matrix(source));
-                if let Some(strokes) = replay.sketch.get(from) {
-                    for s in strokes {
-                        let mut s = s.clone();
-                        s.layer = *layer;
-                        add_stroke(&mut scene, &s, xf, Some(*rect), px_per_unit);
-                    }
+            scene.ops.push(GpuOp::Clear { layer: *layer, first });
+        }
+        Op::Paste { layer, from, rect, source, place, .. } => {
+            let xf = Affine::from_matrix(place).then_after(&Affine::from_matrix(source));
+            if let Some(strokes) = sketch.get(from) {
+                for s in strokes {
+                    let mut s = s.clone();
+                    s.layer = *layer;
+                    add_stroke(scene, &s, xf, Some(*rect), px_per_unit);
                 }
             }
         }
     }
-    scene
+}
+
+/// Lengths of a scene's op list and vertex arrays (marker, chisel, pencil,
+/// fill, in floats), for truncating back to an earlier state.
+pub type SceneLens = [usize; 5];
+
+impl GpuScene {
+    pub fn lens(&self) -> SceneLens {
+        [self.ops.len(), self.marker.len(), self.chisel.len(), self.pencil.len(), self.fill.len()]
+    }
+
+    /// Drops everything appended after `lens` was taken.
+    pub fn truncate(&mut self, lens: SceneLens) {
+        self.ops.truncate(lens[0]);
+        self.marker.truncate(lens[1]);
+        self.chisel.truncate(lens[2]);
+        self.pencil.truncate(lens[3]);
+        self.fill.truncate(lens[4]);
+    }
+
+    /// The scene without its ops and geometry: paper, view, layers, images.
+    pub fn without_geometry(&self) -> GpuScene {
+        GpuScene {
+            paper: self.paper,
+            view: self.view,
+            layers: self.layers.clone(),
+            order: self.order.clone(),
+            images: self.images.clone(),
+            paper_texture: self.paper_texture.clone(),
+            warnings: self.warnings.clone(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Appends one stroke's operation and vertices to `scene`.

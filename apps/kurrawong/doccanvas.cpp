@@ -31,29 +31,33 @@ public:
     void synchronize(QQuickRhiItem *item) override
     {
         // The GUI thread is blocked here, so reading the editor is safe.
+        // Only what changed since the last frame is sent to the GPU.
         auto *canvas = static_cast<DocCanvas *>(item);
-        const kw::Editor &editor = *canvas->m_editor;
+        QRhi *rhi = item->window() ? item->window()->rhi() : nullptr;
+        if (!rhi) {
+            m_resync = true;
+            return;
+        }
+        m_resync = false;
+        m_scene.attach(rhi);
         const bool newDocument = canvas->m_editorGeneration != m_generation;
-        if (newDocument || editor.revision() != m_revision) {
-            m_scene.setScene(editor.snapshot());
-            m_revision = editor.revision();
-            m_generation = canvas->m_editorGeneration;
-        }
-        if (newDocument || editor.live_revision() != m_liveRevision) {
-            m_scene.setLive(editor.live_snapshot());
-            m_liveRevision = editor.live_revision();
-        }
+        m_generation = canvas->m_editorGeneration;
+        m_scene.syncEditor(*canvas->m_editor, newDocument);
         m_view = canvas->view();
     }
 
-    void render(QRhiCommandBuffer *cb) override { m_scene.render(rhi(), cb, renderTarget(), m_view); }
+    void render(QRhiCommandBuffer *cb) override
+    {
+        m_scene.render(rhi(), cb, renderTarget(), m_view);
+        if (m_resync)
+            update(); // the scene graph wasn't ready at the last sync
+    }
 
 private:
     SceneRenderer m_scene;
     Affine2 m_view;
     quint64 m_generation = ~0ull;
-    uint64_t m_revision = ~0ull;
-    uint64_t m_liveRevision = ~0ull;
+    bool m_resync = false;
 };
 
 DocCanvas::DocCanvas()

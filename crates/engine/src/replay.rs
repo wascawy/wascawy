@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use art_format::{ActionKind, Document, Matrix, PenSettings, Rgb};
+use art_format::{Action, ActionKind, Document, Matrix, PenSettings, Rgb};
 
 use crate::affine::Affine;
 
@@ -69,6 +69,7 @@ impl Replay {
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
 /// Pen state while walking a list of actions.
+#[derive(Debug, Clone)]
 struct PenState {
     pen: Pen,
     transform: (Matrix, f32),
@@ -122,19 +123,28 @@ impl PenState {
     }
 }
 
-/// Walks the action log (and the sketch layers), tracking pen state.
-pub fn replay(doc: &Document) -> Replay {
-    let mut out = Replay::default();
-    let mut state = PenState::new(doc);
+/// Replays the action log one action at a time, so an editor can extend a
+/// replay as actions are appended (and restore a saved copy on undo).
+#[derive(Debug, Clone)]
+pub struct Replayer {
+    state: PenState,
+}
 
-    for (i, action) in doc.actions.iter().enumerate() {
+impl Replayer {
+    pub fn new(doc: &Document) -> Self {
+        Replayer { state: PenState::new(doc) }
+    }
+
+    /// Replays action `i`, appending any drawing operation to `out.ops`.
+    pub fn step(&mut self, i: usize, action: &Action, out: &mut Replay) {
+        let state = &mut self.state;
         let kind = &action.kind;
         if state.update(kind) {
-            continue;
+            return;
         }
         if let Some(stroke) = state.drawable(kind, i, action.layer, &mut out.warnings) {
             out.ops.push(Op::Draw(stroke));
-            continue;
+            return;
         }
         match kind {
             ActionKind::MergeLayer { from_layer, opacity_src, opacity_dst, matrix, .. } => {
@@ -175,6 +185,15 @@ pub fn replay(doc: &Document) -> Replay {
             ActionKind::AddLayer(_) | ActionKind::LayerTransform { .. } => {}
             other => out.warnings.push(format!("action {i}: {} not rendered yet", kind_name(other))),
         }
+    }
+}
+
+/// Walks the action log (and the sketch layers), tracking pen state.
+pub fn replay(doc: &Document) -> Replay {
+    let mut out = Replay::default();
+    let mut replayer = Replayer::new(doc);
+    for (i, action) in doc.actions.iter().enumerate() {
+        replayer.step(i, action, &mut out);
     }
 
     for sketch in &doc.sketch_layers {

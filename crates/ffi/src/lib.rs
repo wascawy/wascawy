@@ -77,6 +77,14 @@ mod ffi {
         eraser: bool,
     }
 
+    struct SyncLens {
+        ops: usize,
+        marker: usize,
+        chisel: usize,
+        pencil: usize,
+        fill: usize,
+    }
+
     struct LayerInfo {
         index: u32,
         name: String,
@@ -107,6 +115,19 @@ mod ffi {
         fn live_revision(self: &Editor) -> u64;
         /// Copies of the document scene and the in-progress stroke's scene.
         fn snapshot(self: &Editor) -> Box<Scene>;
+        /// The document's paper, view, layers and images, without geometry
+        /// (taken when a document is opened; geometry follows via sync).
+        fn document_snapshot(self: &Editor) -> Box<Scene>;
+        /// How much of the scene (ops; marker, chisel, pencil, fill
+        /// floats) is unchanged since the last call; the rest is new.
+        fn take_sync(self: &mut Editor) -> SyncLens;
+        fn ops_from(self: &Editor, from: usize) -> Vec<Op>;
+        fn scene_marker(self: &Editor) -> &[f32];
+        fn scene_chisel(self: &Editor) -> &[f32];
+        fn scene_pencil(self: &Editor) -> &[f32];
+        fn scene_fill(self: &Editor) -> &[f32];
+        fn scene_layers(self: &Editor) -> Vec<Layer>;
+        fn scene_order(self: &Editor) -> Vec<u32>;
         fn live_snapshot(self: &Editor) -> Box<Scene>;
         fn editor_warnings(self: &Editor) -> Vec<String>;
         /// Samples are in output pixels (y up) of the view `view`.
@@ -219,6 +240,34 @@ impl Editor {
     fn live_revision(&self) -> u64 {
         self.0.live_revision()
     }
+    fn document_snapshot(&self) -> Box<Scene> {
+        Box::new(Scene(self.0.scene().without_geometry()))
+    }
+    fn take_sync(&mut self) -> ffi::SyncLens {
+        let [ops, marker, chisel, pencil, fill] = self.0.take_sync();
+        ffi::SyncLens { ops, marker, chisel, pencil, fill }
+    }
+    fn ops_from(&self, from: usize) -> Vec<ffi::Op> {
+        ffi_ops(self.0.scene().ops.get(from..).unwrap_or(&[]))
+    }
+    fn scene_marker(&self) -> &[f32] {
+        &self.0.scene().marker
+    }
+    fn scene_chisel(&self) -> &[f32] {
+        &self.0.scene().chisel
+    }
+    fn scene_pencil(&self) -> &[f32] {
+        &self.0.scene().pencil
+    }
+    fn scene_fill(&self) -> &[f32] {
+        &self.0.scene().fill
+    }
+    fn scene_layers(&self) -> Vec<ffi::Layer> {
+        layers_of(self.0.scene())
+    }
+    fn scene_order(&self) -> Vec<u32> {
+        self.0.scene().order.clone()
+    }
     fn snapshot(&self) -> Box<Scene> {
         Box::new(Scene(self.0.scene().clone()))
     }
@@ -319,37 +368,8 @@ impl Editor {
     }
 }
 
-fn xf(a: &Affine) -> ffi::Xf {
-    ffi::Xf { a: a.a as f32, b: a.b as f32, c: a.c as f32, d: a.d as f32, tx: a.tx as f32, ty: a.ty as f32 }
-}
-
-fn open_scene(path: &str) -> Result<Box<Scene>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let doc = art_format::parse(&bytes).map_err(|e| format!("{path}: {e}"))?.document;
-    let replay = kurrawong_engine::replay::replay(&doc);
-    let px_per_unit = Affine::from_matrix(&doc.view_matrix).scale();
-    Ok(Box::new(Scene(gpu::build(&doc, &replay, px_per_unit))))
-}
-
-impl Scene {
-    fn paper(&self) -> ffi::Rgba {
-        let [r, g, b] = self.0.paper;
-        ffi::Rgba { r, g, b, a: 1.0 }
-    }
-
-    fn view(&self) -> ffi::Xf {
-        xf(&self.0.view.unwrap_or(Affine::IDENTITY))
-    }
-
-    fn layers(&self) -> Vec<ffi::Layer> {
-        self.0.layers.iter().map(|l| ffi::Layer { visible: l.visible, opacity: l.opacity, matrix: xf(&l.matrix) }).collect()
-    }
-
-    fn order(&self) -> Vec<u32> {
-        self.0.order.clone()
-    }
-
-    fn ops(&self) -> Vec<ffi::Op> {
+/// Converts GPU ops for C++.
+fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
         let blank = ffi::Op {
             kind: 0,
             layer: 0,
@@ -370,8 +390,7 @@ impl Scene {
             opacity_src: 1.0,
             opacity_dst: 1.0,
         };
-        self.0
-            .ops
+        ops
             .iter()
             .map(|op| match op {
                 GpuOp::Stroke(s) => {
@@ -414,6 +433,44 @@ impl Scene {
                 },
             })
             .collect()
+}
+
+fn layers_of(scene: &GpuScene) -> Vec<ffi::Layer> {
+    scene.layers.iter().map(|l| ffi::Layer { visible: l.visible, opacity: l.opacity, matrix: xf(&l.matrix) }).collect()
+}
+
+fn xf(a: &Affine) -> ffi::Xf {
+    ffi::Xf { a: a.a as f32, b: a.b as f32, c: a.c as f32, d: a.d as f32, tx: a.tx as f32, ty: a.ty as f32 }
+}
+
+fn open_scene(path: &str) -> Result<Box<Scene>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let doc = art_format::parse(&bytes).map_err(|e| format!("{path}: {e}"))?.document;
+    let replay = kurrawong_engine::replay::replay(&doc);
+    let px_per_unit = Affine::from_matrix(&doc.view_matrix).scale();
+    Ok(Box::new(Scene(gpu::build(&doc, &replay, px_per_unit))))
+}
+
+impl Scene {
+    fn paper(&self) -> ffi::Rgba {
+        let [r, g, b] = self.0.paper;
+        ffi::Rgba { r, g, b, a: 1.0 }
+    }
+
+    fn view(&self) -> ffi::Xf {
+        xf(&self.0.view.unwrap_or(Affine::IDENTITY))
+    }
+
+    fn layers(&self) -> Vec<ffi::Layer> {
+        layers_of(&self.0)
+    }
+
+    fn order(&self) -> Vec<u32> {
+        self.0.order.clone()
+    }
+
+    fn ops(&self) -> Vec<ffi::Op> {
+        ffi_ops(&self.0.ops)
     }
 
     fn marker_vertices(&self) -> &[f32] {
