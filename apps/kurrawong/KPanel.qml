@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import "theme.js" as T
 import "icons.js" as Icons
 
@@ -15,8 +16,14 @@ Rectangle {
     property string cornerSide: "right"
     default property alias content: body.data
 
-    x: dockRight ? parent.width - width - mx : mx
-    y: dockBottom ? parent.height - height - my : my
+    // Panels are laid out at "Large" size and scaled by the window's
+    // uiScale (0.5 matches Mischief's panels).
+    scale: Window.window && Window.window.uiScale ? Window.window.uiScale : 1
+    transformOrigin: Item.TopLeft
+    readonly property real shownWidth: width * scale
+    readonly property real shownHeight: height * scale
+    x: dockRight ? parent.width - shownWidth - mx : mx
+    y: dockBottom ? parent.height - shownHeight - my : my
     // Sized by the visible content only (compact and full forms swap).
     readonly property size contentSize: {
         let w = 0, h = 0
@@ -33,12 +40,12 @@ Rectangle {
 
     function moveTo(nx, ny) {
         const p = parent
-        nx = Math.max(0, Math.min(p.width - width, nx))
-        ny = Math.max(0, Math.min(p.height - height, ny))
-        dockRight = nx + width / 2 > p.width / 2
-        dockBottom = ny + height / 2 > p.height / 2
-        mx = dockRight ? p.width - width - nx : nx
-        my = dockBottom ? p.height - height - ny : ny
+        nx = Math.max(0, Math.min(p.width - shownWidth, nx))
+        ny = Math.max(0, Math.min(p.height - shownHeight, ny))
+        dockRight = nx + shownWidth / 2 > p.width / 2
+        dockBottom = ny + shownHeight / 2 > p.height / 2
+        mx = dockRight ? p.width - shownWidth - nx : nx
+        my = dockBottom ? p.height - shownHeight - ny : ny
     }
 
     Item {

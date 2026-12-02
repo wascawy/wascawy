@@ -545,7 +545,9 @@ pub fn brush_preview(tool: Tool, width: usize, height: usize, paper: Rgb) -> Ima
     let mut e = Editor::new();
     e.art.document.background_color = paper;
     let mut tool = tool;
-    tool.settings.size = tool.settings.size.min(height as f32 * 0.4);
+    // Fit the stroke in the image (a chisel's nib is about 3× its radius).
+    let max = height as f32 * if tool.kind == 2 { 0.15 } else { 0.4 };
+    tool.settings.size = tool.settings.size.min(max);
     e.set_tool(tool);
     let (w, h) = (width as f32, height as f32);
     let n = 48;

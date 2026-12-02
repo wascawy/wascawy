@@ -26,7 +26,8 @@ The icons and styling are Kurrawong's own.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never
   overwritten until you choose Save As.
-- Brush slots, swatches and the colour are kept in the app's preferences
+- View ▸ Panel Size: Small matches Mischief (the default), Medium, Large.
+- Brush slots, swatches, the colour and panel size are kept in the app's preferences
   (Qt `Settings`).
 
 Checked 2026-12-02 on macOS: drawing with Apple Pencil via Sidecar and

@@ -27,6 +27,8 @@ ApplicationWindow {
     property color penColor: "black"
     property var swatches: Array(16).fill("")
     property bool panelsVisible: true
+    // Panel size: 0.5 matches Mischief; 0.75 and 1 are larger.
+    property real uiScale: settings.uiScale
     readonly property var slots: erasing ? eraserSlots : brushSlots
     readonly property int slotIndex: erasing ? eraserIndex : brushIndex
     readonly property var slot: slots[slotIndex]
@@ -89,6 +91,7 @@ ApplicationWindow {
         property string erasers: ""
         property string swatches: ""
         property string color: "#000000"
+        property real uiScale: 0.5
     }
     Component.onCompleted: {
         try {
@@ -142,8 +145,10 @@ ApplicationWindow {
         visible: app.flyoutAnchor !== null && app.panelsVisible && !brushPanel.expanded
         readonly property point at: app.flyoutAnchor
             ? app.flyoutAnchor.mapToItem(app.contentItem, app.flyoutAnchor.width, 0) : Qt.point(0, 0)
-        x: brushPanel.x + brushPanel.width + 6
-        y: at.y + (app.flyoutAnchor ? app.flyoutAnchor.height / 2 : 0) - height / 2
+        scale: app.uiScale
+        transformOrigin: Item.TopLeft
+        x: brushPanel.x + brushPanel.shownWidth + 6
+        y: at.y + (app.flyoutAnchor ? app.flyoutAnchor.height * app.uiScale / 2 : 0) - height * app.uiScale / 2
         width: 270
         height: 42
         radius: 6
@@ -201,6 +206,12 @@ ApplicationWindow {
             Platform.MenuItem {
                 text: app.panelsVisible ? "Hide Panels" : "Show Panels"
                 onTriggered: app.panelsVisible = !app.panelsVisible
+            }
+            Platform.Menu {
+                title: "Panel Size"
+                Platform.MenuItem { text: "Small (like Mischief)"; checkable: true; checked: app.uiScale === 0.5; onTriggered: settings.uiScale = 0.5 }
+                Platform.MenuItem { text: "Medium"; checkable: true; checked: app.uiScale === 0.75; onTriggered: settings.uiScale = 0.75 }
+                Platform.MenuItem { text: "Large"; checkable: true; checked: app.uiScale === 1; onTriggered: settings.uiScale = 1 }
             }
         }
     }
