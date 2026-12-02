@@ -101,8 +101,8 @@ fn stroke_steps_decode_signs_and_pressure() {
     assert_eq!(
         stroke.steps,
         vec![
-            StrokeStep { dx: 64, dy: -32, pressure: 0x3ff },
-            StrokeStep { dx: -16, dy: 8, pressure: 0x280 },
+            StrokeStep::new(64, -32, 0x3ff),
+            StrokeStep::new(-16, 8, 0x280),
         ]
     );
     let points: Vec<_> = stroke.points().collect();

@@ -30,7 +30,10 @@ pub enum Magic {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pin {
     pub matrix: Matrix,
+    /// Decoded name (trimmed, cut at the first NUL).
     pub name: String,
+    /// The name field as stored, written back unchanged.
+    pub name_bytes: Vec<u8>,
 }
 
 /// Column-major 4x4 float matrix as stored in the file.
@@ -116,7 +119,10 @@ pub struct PenSettings {
 pub struct Layer {
     pub visible: bool,
     pub opacity: f32,
+    /// Decoded name (cut at the first NUL).
     pub name: String,
+    /// The 256-byte name field as stored, written back unchanged.
+    pub name_bytes: Vec<u8>,
     /// Named `action_count` in the reference, but the sample file has 392
     /// here with a single action, so the meaning is unclear.
     pub unknown_count: u32,
@@ -215,11 +221,20 @@ pub struct StrokeStep {
     pub dx: i16,
     pub dy: i16,
     pub pressure: u16,
+    /// The stored sign bits (bit 0: x, bit 1: y). Normally they follow from
+    /// `dx` and `dy`, but Mischief sometimes stores a zero move as "−0";
+    /// keeping the bits lets such files round-trip byte for byte.
+    pub sign_bits: u8,
 }
 
 impl StrokeStep {
     pub const UNITS_PER_STEP: f64 = 32.0;
     pub const MAX_PRESSURE: u16 = 0x3ff;
+
+    /// A step with the sign bits implied by `dx` and `dy`.
+    pub fn new(dx: i16, dy: i16, pressure: u16) -> Self {
+        StrokeStep { dx, dy, pressure, sign_bits: (dx < 0) as u8 | ((dy < 0) as u8) << 1 }
+    }
 }
 
 impl Stroke {

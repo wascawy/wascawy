@@ -12,15 +12,22 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`write`] is the inverse of [`parse`]: parse → write → parse gives the
+//! same document, with the same body bytes.
+//!
 //! Format notes live in `docs/art-format.md`. Credits: NOTICE.md.
 
+mod compress;
 mod decompress;
 mod model;
 mod parse;
+mod write;
 
+pub use compress::compress;
 pub use decompress::decompress;
 pub use model::*;
 pub use parse::{parse, parse_document};
+pub use write::{write, write_document};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {

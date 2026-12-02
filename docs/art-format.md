@@ -36,9 +36,14 @@ Evidence: the binary contains the LZMA SDK (`LzmaCompress`, `LzmaEncode`,
 sample when given a synthetic `.lzma` header (`5d`, dictionary size,
 `u64` length). m1el's decoder is a by-hand reconstruction of LZMA.
 
-**Writing:** any LZMA1 encoder with those properties, keeping only the raw
-stream after its 13-byte header. Not yet tested against Mischief itself:
-the next check is saving a file this way and opening it in Mischief.
+**Writing:** `art_format::write` serialises a document exactly as it was
+read (all samples round-trip byte for byte, including the occasional
+"−0" stroke step) and compresses it with a literal-only LZMA1 encoder
+(`src/compress.rs`). Python's `lzma` module decodes the output, and
+Mischief 2.1.5 opens rewritten files (`examples/art-rewrite.rs`) and shows
+them unchanged: strokes, layers, sketch layers, images, paper. Output
+is 10–20% larger than Mischief's, more for files with embedded images,
+because there's no match finding yet.
 
 ## Document (decompressed)
 
@@ -125,6 +130,9 @@ Mischief's export.
 In all sample strokes the first point's pressure is exactly 20/255
 (0.0784), so it is probably a fixed value rather than a measurement.
 
+The sign bits can be set on a zero magnitude ("−0"); writers must keep
+them to reproduce a file exactly.
+
 A stroke with point count 0 is rejected: the two references disagree on
 whether a first point follows, and no sample shows it.
 
@@ -136,4 +144,3 @@ whether a first point follows, and no sample shows it.
 - Brush type values, and how noise, size_min and opacity_min apply
 - Action `0x08`'s argument; shape angle (always 0 so far); the paper transform
 - Whether stroke positions accumulate in `f32` or `f64` in Mischief
-- The compressor, for writing files

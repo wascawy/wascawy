@@ -113,7 +113,8 @@ pub fn parse(file: &[u8]) -> Result<ArtFile, Error> {
         for _ in 0..n {
             let matrix = r.matrix()?;
             let name_len = r.u32()? as usize;
-            pins.push(Pin { matrix, name: text(r.bytes(name_len)?).trim().to_string() });
+            let name_bytes = r.bytes(name_len)?.to_vec();
+            pins.push(Pin { matrix, name: text(&name_bytes).trim().to_string(), name_bytes });
         }
     }
 
@@ -154,10 +155,14 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
     let n = r.count(4 + 4 + LAYER_NAME_LEN + 4 + 64 + 4)?;
     let mut layers = Vec::with_capacity(n);
     for _ in 0..n {
+        let visible = r.u32()? != 0;
+        let opacity = r.f32()?;
+        let name_bytes = r.bytes(LAYER_NAME_LEN)?.to_vec();
         layers.push(Layer {
-            visible: r.u32()? != 0,
-            opacity: r.f32()?,
-            name: text(r.bytes(LAYER_NAME_LEN)?),
+            visible,
+            opacity,
+            name: text(&name_bytes),
+            name_bytes,
             unknown_count: r.u32()?,
             matrix: r.matrix()?,
             zoom: r.f32()?,
@@ -332,10 +337,12 @@ fn stroke(r: &mut Reader, index: usize, offset: usize) -> Result<Stroke, Error> 
         let low = r.u8()? as u16;
         let magnitude_x = (bits & 0x3fff) as i16;
         let magnitude_y = ((bits >> 15) & 0x3fff) as i16;
+        let (neg_x, neg_y) = (bits & (1 << 14) != 0, bits & (1 << 29) != 0);
         steps.push(StrokeStep {
-            dx: if bits & (1 << 14) != 0 { -magnitude_x } else { magnitude_x },
-            dy: if bits & (1 << 29) != 0 { -magnitude_y } else { magnitude_y },
+            dx: if neg_x { -magnitude_x } else { magnitude_x },
+            dy: if neg_y { -magnitude_y } else { magnitude_y },
             pressure: ((bits >> 30) as u16) << 8 | low,
+            sign_bits: neg_x as u8 | (neg_y as u8) << 1,
         });
     }
     Ok(Stroke { start, steps })
