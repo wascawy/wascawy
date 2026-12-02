@@ -129,6 +129,30 @@ How it works:
   band numbers densities within about 6·10⁻⁵ tie, and culling changes
   which band a stroke gets, so a tie can resolve to the other fragment.
 
+## Opening (2026-12-03)
+
+At 50,000 strokes, opening took about 2.0 s on the UI thread:
+
+| Stage | Before | After |
+|---|---:|---:|
+| Decompress (41 MB body) | 1650 ms | 1500 ms |
+| Parse body | 26 ms | 26 ms |
+| Replay (twice: scene and undo state) | 47 ms | 47 ms |
+| Stroke geometry (fit, stamps, bounds) | 272 ms | 94 ms |
+
+- Decompression dominates and can't go much faster: `.art` bodies are
+  one LZMA stream, which decodes serially. liblzma takes 1.34 s on the
+  same stream (31 MB/s); ours is now about 27 MB/s (literal contexts in
+  one table, as in the LZMA SDK). Recompressing the stress file with
+  real match finding (23.6 MB instead of 32 MB) still takes 1.35 s to
+  decode. `cargo run --release -p art-format --example art-time -- FILE`
+  times the stages.
+- Stroke geometry is built on all cores (each stroke's is independent),
+  then appended in log order into buffers reserved once.
+- The app opens files on a worker thread and swaps the document in when
+  it's ready ("Opening …" in the status bar meanwhile), so the window
+  stays responsive. Only the latest open counts.
+
 ## Plan
 
 1. Incremental scene. Done.
@@ -139,6 +163,8 @@ How it works:
    out.
 4. Memory: generate the expanded geometry on the GPU from the points
    instead of expanding strokes into quads on the CPU. Done.
+5. Opening: geometry on all cores, open off the UI thread. Done.
+   Decompression (~30 ms per MB of body) remains.
 
 ## Adaptively sampled distance fields
 

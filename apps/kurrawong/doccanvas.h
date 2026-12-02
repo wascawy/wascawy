@@ -120,6 +120,7 @@ private:
 
     rust::Box<kw::Editor> m_editor;
     quint64 m_editorGeneration = 0; // changes with each new/opened document
+    quint64 m_openRequest = 0;      // the latest open(); older results are dropped
     QString m_status;
     QString m_name;
     QUrl m_savePath;

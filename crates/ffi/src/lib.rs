@@ -528,3 +528,10 @@ impl Scene {
         self.0.paper_texture.as_ref().map_or(1.0, |p| p.strength)
     }
 }
+
+// The app opens documents on a worker thread and hands the editor to the UI
+// thread, so it must stay `Send`.
+const _: () = {
+    const fn send<T: Send>() {}
+    send::<Editor>();
+};

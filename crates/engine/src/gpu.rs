@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use art_format::Document;
 
 use crate::affine::Affine;
-use crate::geometry::{chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
+use crate::geometry::{P, chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
 use crate::replay::{Op, Replay, StrokeOp};
 
 pub const MARKER_STRIDE: usize = 3;
@@ -171,10 +171,48 @@ pub fn build(doc: &Document, replay: &Replay, px_per_unit: f64) -> GpuScene {
         });
     }
 
+    // Each stroke's geometry (curve fitting, stamps, bounds) is independent:
+    // build them on all cores, then append in log order.
+    let mut strokes = stroke_geometries(&replay.ops, px_per_unit).into_iter();
+    let size = |b: Brush| strokes.as_slice().iter().flatten().filter(|g| g.op.brush == b).map(|g| g.data.len()).sum();
+    let (marker, chisel, pencil) = (size(Brush::Marker), size(Brush::Chisel), size(Brush::Pencil));
+    scene.marker.reserve(marker);
+    scene.chisel.reserve(chisel);
+    scene.pencil.reserve(pencil);
     for op in &replay.ops {
-        add_op(&mut scene, op, &replay.sketch, px_per_unit);
+        match op {
+            Op::Draw(_) => {
+                if let Some(g) = strokes.next().expect("one geometry per stroke") {
+                    append_stroke(&mut scene, g);
+                }
+            }
+            _ => add_op(&mut scene, op, &replay.sketch, px_per_unit),
+        }
     }
     scene
+}
+
+/// The geometry of every `Op::Draw` in `ops`, in order, built on several
+/// threads.
+fn stroke_geometries(ops: &[Op], px_per_unit: f64) -> Vec<Option<StrokeGeometry>> {
+    let strokes: Vec<&StrokeOp> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Draw(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    let build = |s: &&StrokeOp| stroke_geometry(s, stroke_points(s, true), Affine::IDENTITY, None, px_per_unit);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
+    if threads < 2 || strokes.len() < 256 {
+        return strokes.iter().map(build).collect();
+    }
+    let chunk = strokes.len().div_ceil(threads);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> =
+            strokes.chunks(chunk).map(|part| scope.spawn(move || part.iter().map(build).collect::<Vec<_>>())).collect();
+        handles.into_iter().flat_map(|h| h.join().expect("geometry thread")).collect()
+    })
 }
 
 /// Appends one replay operation's GPU ops and geometry to `scene`.
@@ -247,9 +285,28 @@ impl GpuScene {
 
 /// Appends one stroke's operation and vertices to `scene`.
 pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine, clip: Option<[f32; 4]>, px_per_unit: f64) {
-    let pts = stroke_points(stroke, true);
+    if let Some(g) = stroke_geometry(stroke, stroke_points(stroke, true), geom_to_layer, clip, px_per_unit) {
+        append_stroke(scene, g);
+    }
+}
+
+/// One stroke's buffer contents and op, with `first` still 0 (set by
+/// [`append_stroke`]). `None` for a stroke with no points.
+struct StrokeGeometry {
+    data: Vec<f32>,
+    op: DrawStroke,
+}
+
+/// Builds a stroke's geometry from its fitted points.
+fn stroke_geometry(
+    stroke: &StrokeOp,
+    pts: Vec<P>,
+    geom_to_layer: Affine,
+    clip: Option<[f32; 4]>,
+    px_per_unit: f64,
+) -> Option<StrokeGeometry> {
     if pts.is_empty() {
-        return;
+        return None;
     }
     let pen = &stroke.pen;
     let brush = match pen.kind {
@@ -257,12 +314,8 @@ pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine
         2 => Brush::Chisel,
         _ => Brush::Marker,
     };
-    let (buffer, stride) = match brush {
-        Brush::Marker => (&mut scene.marker, MARKER_STRIDE),
-        Brush::Chisel => (&mut scene.chisel, CHISEL_STRIDE),
-        Brush::Pencil => (&mut scene.pencil, PENCIL_STRIDE),
-    };
-    let first = (buffer.len() / stride) as u32;
+    let mut data = Vec::with_capacity(pts.len() * 4);
+    let buffer = &mut data;
     let scale = px_per_unit * geom_to_layer.scale();
     let radius = |p: f64| pen.settings.size as f64 * 0.5 * response(pen.settings.size_min, p);
     // What the quads can cover, before the anti-aliasing room.
@@ -306,7 +359,7 @@ pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine
             n
         }
     };
-    scene.ops.push(GpuOp::Stroke(DrawStroke {
+    let op = DrawStroke {
         layer: stroke.layer,
         brush,
         eraser: pen.eraser,
@@ -316,13 +369,27 @@ pub fn add_stroke(scene: &mut GpuScene, stroke: &StrokeOp, geom_to_layer: Affine
         opacity_ratio: 1.0 - pen.settings.opacity_min,
         noise: pen.settings.noise,
         strong: pen.settings.opacity >= 0.3,
-        first,
+        first: 0,
         count,
         nib_scale: scale as f32,
         geom_to_layer,
         clip,
         bounds,
-    }));
+    };
+    Some(StrokeGeometry { data, op })
+}
+
+/// Appends a stroke's geometry to `scene`.
+fn append_stroke(scene: &mut GpuScene, g: StrokeGeometry) {
+    let StrokeGeometry { data, mut op } = g;
+    let (buffer, stride) = match op.brush {
+        Brush::Marker => (&mut scene.marker, MARKER_STRIDE),
+        Brush::Chisel => (&mut scene.chisel, CHISEL_STRIDE),
+        Brush::Pencil => (&mut scene.pencil, PENCIL_STRIDE),
+    };
+    op.first = (buffer.len() / stride) as u32;
+    buffer.extend_from_slice(&data);
+    scene.ops.push(GpuOp::Stroke(op));
 }
 
 /// Offset of a chisel nib's ends from its centre along each axis (the

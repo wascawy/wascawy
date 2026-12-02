@@ -47,6 +47,7 @@ impl<'a> Decoder<'a> {
         })
     }
 
+    #[inline(always)]
     fn next_byte(&mut self) -> u32 {
         let byte = match self.input.get(self.pos) {
             Some(&b) => b,
@@ -62,6 +63,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// The format renormalizes at most once per bit (an `if`, not a `while`).
+    #[inline(always)]
     fn renormalize(&mut self) {
         if self.scale < 0x0100_0000 {
             self.scale <<= 8;
@@ -70,6 +72,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// Decodes one bit with an adaptive probability, then updates it.
+    #[inline(always)]
     fn bit(&mut self, prob: &mut u16) -> u32 {
         self.renormalize();
         let split = (self.scale >> 11) * (*prob as u32);
@@ -162,39 +165,39 @@ impl LsbTree {
 /// Literal byte, optionally predicted by a "match byte" (the byte that would
 /// have come next had the previous copy continued). Prediction applies until
 /// the first bit that differs from it.
-struct Literal {
-    no_context: [u16; 256],
-    context_zero: [u16; 256],
-    context_one: [u16; 256],
-}
+///
+/// One table of three 256-entry context sets, laid out as in the LZMA SDK so
+/// the hot loops index it directly: 0x000 no prediction (or after the first
+/// differing bit), 0x100 predicted bit 0, 0x200 predicted bit 1.
+struct Literal([u16; 0x300]);
 
 impl Literal {
     fn new() -> Self {
-        Literal {
-            no_context: [CENTER; 256],
-            context_zero: [CENTER; 256],
-            context_one: [CENTER; 256],
-        }
+        Literal([CENTER; 0x300])
     }
 
+    #[inline]
     fn get(&mut self, d: &mut Decoder, match_byte: Option<u8>) -> u8 {
-        let mut use_context = match_byte.is_some();
-        let match_byte = match_byte.unwrap_or(0) as u32;
-        let mut value: u32 = 0;
-        for bitnr in 0..8 {
-            let ref_bit = (match_byte >> (7 - bitnr)) & 1;
-            let table = match (use_context, ref_bit) {
-                (false, _) => &mut self.no_context,
-                (true, 0) => &mut self.context_zero,
-                (true, _) => &mut self.context_one,
-            };
-            let bit = d.bit(&mut table[((1 << bitnr) | value) as usize]);
-            value = (value << 1) | bit;
-            if use_context && bit != ref_bit {
-                use_context = false;
+        let probs = &mut self.0;
+        let mut symbol: usize = 1;
+        if let Some(m) = match_byte {
+            let mut m = m as usize;
+            // `offs` is 0x100 while still matching, 0 after a mismatch.
+            let mut offs = 0x100;
+            while symbol < 0x100 {
+                m <<= 1;
+                let match_bit = m & offs;
+                let bit = d.bit(&mut probs[offs + match_bit + symbol]) as usize;
+                symbol = (symbol << 1) | bit;
+                offs &= if bit != 0 { match_bit } else { !match_bit };
+            }
+        } else {
+            while symbol < 0x100 {
+                let bit = d.bit(&mut probs[symbol & 0xff]) as usize;
+                symbol = (symbol << 1) | bit;
             }
         }
-        value as u8
+        symbol as u8
     }
 }
 

@@ -2,12 +2,16 @@
 #include "macpen.h"
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QNativeGestureEvent>
 #include <QQuickWindow>
 #include <QTabletEvent>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <optional>
+#include <thread>
 
 namespace {
 
@@ -136,21 +140,47 @@ void DocCanvas::setEditor(rust::Box<kw::Editor> editor, const QString &name)
 
 void DocCanvas::newDocument()
 {
+    ++m_openRequest; // a file still opening no longer replaces this
     m_savePath = QUrl();
     setEditor(kw::new_editor(), QStringLiteral("Untitled"));
 }
 
+// Opens on a worker thread (decompressing and replaying a big drawing
+// takes a second or two); the window stays responsive meanwhile and the
+// document is swapped in when it's ready. Only the latest request counts.
 void DocCanvas::open(const QUrl &url)
 {
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
-    try {
-        auto editor = kw::open_editor(path.toStdString());
-        // Opened files are only overwritten after an explicit Save As.
-        m_savePath = QUrl();
-        setEditor(std::move(editor), url.fileName());
-    } catch (const rust::Error &e) {
-        setStatus(QStringLiteral("Couldn't open: ") + QString::fromUtf8(e.what()));
-    }
+    const QString name = url.fileName();
+    const quint64 request = ++m_openRequest;
+    setStatus(QStringLiteral("Opening %1…").arg(name));
+    QPointer<DocCanvas> self(this);
+    std::thread([self, request, path, name] {
+        struct Result {
+            std::optional<rust::Box<kw::Editor>> editor;
+            QString error;
+        };
+        auto result = std::make_shared<Result>();
+        try {
+            result->editor.emplace(kw::open_editor(path.toStdString()));
+        } catch (const rust::Error &e) {
+            result->error = QString::fromUtf8(e.what());
+        }
+        QCoreApplication *app = QCoreApplication::instance();
+        if (!app)
+            return;
+        QMetaObject::invokeMethod(app, [self, request, name, result] {
+            if (!self || request != self->m_openRequest)
+                return;
+            if (!result->editor) {
+                self->setStatus(QStringLiteral("Couldn't open: ") + result->error);
+                return;
+            }
+            // Opened files are only overwritten after an explicit Save As.
+            self->m_savePath = QUrl();
+            self->setEditor(std::move(*result->editor), name);
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 bool DocCanvas::saveAs(const QUrl &url)
