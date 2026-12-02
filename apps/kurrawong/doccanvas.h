@@ -1,17 +1,18 @@
 #pragma once
 
 // The drawing canvas: owns the document editor (Rust), turns pen, mouse
-// and trackpad input into strokes, pan and zoom, and hands snapshots of the
-// scene to SceneRenderer on the render thread.
+// and trackpad input into strokes and view changes, and hands snapshots of
+// the scene to SceneRenderer on the render thread.
 //
-// Input: pen or left mouse button draws; middle button, or Space + drag,
-// pans; two-finger scroll pans; pinch or Ctrl/Cmd + scroll zooms.
+// Input: in draw mode the pen or left button draws; in zoom, pan and rotate
+// modes it changes the view. Middle button or Space + drag always pans,
+// two-finger scroll pans, pinch or Ctrl/Cmd + scroll zooms.
 
-#include <QColor>
 #include <QPointF>
 #include <QPointer>
 #include <QQuickRhiItem>
 #include <QUrl>
+#include <QVariant>
 
 #include "scenerenderer.h"
 
@@ -22,48 +23,69 @@ class DocCanvas : public QQuickRhiItem
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString documentName READ documentName NOTIFY savePathChanged)
     Q_PROPERTY(QUrl savePath READ savePath NOTIFY savePathChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY documentChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY documentChanged)
     Q_PROPERTY(bool modified READ modified NOTIFY documentChanged)
-    // Pen for new strokes. brush: 0 marker, 1 pencil, 2 chisel.
-    Q_PROPERTY(int brush READ brush WRITE setBrush NOTIFY toolChanged)
-    Q_PROPERTY(bool eraser READ eraser WRITE setEraser NOTIFY toolChanged)
-    Q_PROPERTY(qreal brushSize READ brushSize WRITE setBrushSize NOTIFY toolChanged)
-    Q_PROPERTY(qreal brushOpacity READ brushOpacity WRITE setBrushOpacity NOTIFY toolChanged)
-    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY toolChanged)
+    // Layers, top first: [{index, name, visible, opacity}].
+    Q_PROPERTY(QVariantList layers READ layers NOTIFY documentChanged)
+    Q_PROPERTY(int activeLayer READ activeLayer WRITE setActiveLayer NOTIFY documentChanged)
+    // Saved views: [{name}].
+    Q_PROPERTY(QVariantList pins READ pins NOTIFY documentChanged)
+    // Pen for new strokes: {kind (0 marker, 1 pencil, 2 chisel), color,
+    // size (screen px), sizeMin, opacity, opacityMin (pressure
+    // sensitivities, 0 none .. 1 full), noise, eraser}.
+    Q_PROPERTY(QVariantMap tool READ tool WRITE setTool NOTIFY toolChanged)
+    // What the pen or left button does: 0 draw, 1 zoom, 2 pan, 3 rotate.
+    Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY modeChanged)
+    Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
 
 public:
     DocCanvas();
     ~DocCanvas() override;
 
     QString status() const { return m_status; }
+    QString documentName() const { return m_name; }
     QUrl savePath() const { return m_savePath; }
     bool canUndo() const;
+    bool canRedo() const;
     bool modified() const { return m_modified; }
-
-    int brush() const;
-    void setBrush(int kind);
-    bool eraser() const;
-    void setEraser(bool on);
-    qreal brushSize() const;
-    void setBrushSize(qreal size);
-    qreal brushOpacity() const;
-    void setBrushOpacity(qreal opacity);
-    QColor color() const;
-    void setColor(const QColor &c);
+    QVariantList layers() const;
+    int activeLayer() const;
+    void setActiveLayer(int layer);
+    QVariantList pins() const;
+    QVariantMap tool() const { return m_tool; }
+    void setTool(const QVariantMap &tool);
+    int mode() const { return m_mode; }
+    void setMode(int mode);
+    qreal zoom() const { return view().uniformScale(); }
 
     Q_INVOKABLE void newDocument();
     Q_INVOKABLE void open(const QUrl &url);
     // Saves to `url` and remembers it for later saves.
     Q_INVOKABLE bool saveAs(const QUrl &url);
     Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
     Q_INVOKABLE void resetView();
+    Q_INVOKABLE void addLayer();
+    Q_INVOKABLE void setLayerVisible(int layer, bool visible);
+    Q_INVOKABLE void setLayerOpacity(int layer, qreal opacity);
+    Q_INVOKABLE void renameLayer(int layer, const QString &name);
+    // Moves the active layer up or down the stack.
+    Q_INVOKABLE void moveActiveLayer(bool up);
+    Q_INVOKABLE void goToPin(int index);
+    Q_INVOKABLE void addPin();
+    Q_INVOKABLE void removePin(int index);
 
 signals:
     void statusChanged();
     void savePathChanged();
     void documentChanged();
     void toolChanged();
+    void modeChanged();
+    void viewChanged();
+    void pressed();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
@@ -80,30 +102,37 @@ protected:
 private:
     friend class DocCanvasRenderer;
     enum class Phase { Press, Move, Release };
+    enum class Drag { None, Draw, Zoom, Pan, Rotate };
 
     Affine2 view() const { return m_user * m_docView; }
+    void setView(const Affine2 &v);
     QPointF toOutput(QPointF itemPos) const;
+    QPointF outputCentre() const;
     void zoomAt(QPointF itemPos, double factor);
     void panBy(QPointF itemDelta);
     void setStatus(const QString &s);
     void setEditor(rust::Box<kw::Editor> editor, const QString &name);
-    void penSample(Phase phase, QPointF itemPos, qreal pressure);
+    void applyTool();
+    void edited();
+    // Pen or mouse: `navigate` forces panning (middle button, Space).
+    void pointer(Phase phase, QPointF itemPos, qreal pressure, bool navigate = false);
     bool handleWindowTablet(QTabletEvent *e);
-    kw::ToolSettings tool() const;
-    void setTool(const kw::ToolSettings &t);
 
     rust::Box<kw::Editor> m_editor;
     quint64 m_editorGeneration = 0; // changes with each new/opened document
     QString m_status;
+    QString m_name;
     QUrl m_savePath;
     bool m_modified = false;
+    QVariantMap m_tool;
+    int m_mode = 0;
     Affine2 m_docView; // view saved in the document
-    Affine2 m_user;    // pan/zoom on top of it
+    Affine2 m_user;    // view changes on top of it
 
-    bool m_drawing = false;
+    Drag m_drag = Drag::None;
+    QPointF m_dragStart, m_dragLast;
+    Affine2 m_dragStartUser;
     bool m_tabletStroke = false;
-    bool m_panning = false;
     bool m_spaceHeld = false;
-    QPointF m_lastPan;
     QPointer<QObject> m_filteredWindow;
 };

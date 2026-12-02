@@ -3,16 +3,31 @@
 Qt 6 / QML app with a GPU renderer for Mischief documents: open, draw,
 undo and save `.art` files.
 
-- Drawing: pen (tablet events at the window; on macOS a native fallback
-  when Qt delivers the pen as a mouse) or left mouse button. Marker,
-  pencil, chisel and eraser; size, opacity and colour in the toolbar.
-  Strokes are recorded like Mischief's (view coordinates + pen transform,
-  curve-fit smoothing, 1/32-unit steps) by `crates/engine/src/editor.rs`.
-- Pan: middle button, Space + drag, or two-finger scroll. Zoom: pinch or
-  Cmd/Ctrl + scroll.
+The window follows Mischief's layout: the canvas fills it and panels
+float on top, each docked to the nearest corner (drag the dotted grip to
+move one; the corner button switches between its compact and full form).
+The icons and styling are Kurrawong's own.
+
+- Colour (top left): saturation/value square and hue bar, or a hue ring
+  with RGB and hex fields; 16 saved swatches.
+- Brushes (bottom left): six brush and six eraser slots (marker, pencil,
+  chisel), size and opacity, min/max size for pressure, 15 presets. The
+  previews are drawn by the engine's reference renderer.
+- Tools (right): zoom, pan and rotate the view; brush; eraser; undo; redo.
+  Colour picker, shapes and selection are shown but not yet available.
+- Layers and pins (bottom right): add, select, show/hide, rename
+  (double-click), reorder and set opacity of layers; add, delete and go to
+  pins (saved views).
+- Input: pen (window tablet events, plus the macOS native fallback when Qt
+  delivers the pen as a mouse) or left mouse button. Middle button or
+  Space + drag pans; two-finger scroll pans; pinch or Cmd/Ctrl + scroll
+  zooms. Keys: B brush, E eraser, Tab hides the panels, Cmd+0 resets the
+  view, plus the usual New/Open/Save/Undo/Redo.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never
   overwritten until you choose Save As.
+- Brush slots, swatches and the colour are kept in the app's preferences
+  (Qt `Settings`).
 
 Checked 2026-12-02 on macOS: drawing with Apple Pencil via Sidecar and
 with the trackpad works, and Mischief 2.1.5 opens files drawn and saved in
@@ -38,7 +53,7 @@ cmake --build target/kurrawong-build -j 8
 open target/kurrawong-build/kurrawong.app --args /path/to/drawing.art
 ```
 
-Shortcuts: Cmd+N/O/S, Shift+Cmd+S, Cmd+Z, E toggles the eraser.
+`--screenshot out.png [file.art]` saves an image of the window after start-up.
 
 ## Checking against Mischief
 

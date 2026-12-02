@@ -2,21 +2,26 @@
 //
 //   kurrawong [file.art]
 //   kurrawong --export file.art out.png WIDTHxHEIGHT
+//   kurrawong --screenshot out.png [file.art]
 //
 // --export renders the document's saved view headlessly, for comparing the
-// GPU renderer with Mischief's own exports.
+// GPU renderer with Mischief's own exports. --screenshot saves an image of
+// the window shortly after start-up, for checking the UI.
 
 #include <QGuiApplication>
 #include <QImage>
 #include <QOffscreenSurface>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickWindow>
+#include <QTimer>
 #include <QUrl>
 #include <rhi/qrhi.h>
 
 #include <cstdio>
 #include <memory>
 
+#include "brushpreview.h"
 #include "macpen.h"
 #include "scenerenderer.h"
 
@@ -89,6 +94,8 @@ int exportImage(const QString &artPath, const QString &pngPath, QSize size)
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("Kurrawong"));
+    QCoreApplication::setApplicationName(QStringLiteral("Kurrawong"));
     const QStringList args = app.arguments();
 
     if (args.size() >= 5 && args[1] == QLatin1String("--export")) {
@@ -101,15 +108,30 @@ int main(int argc, char *argv[])
         return exportImage(args[2], args[3], size);
     }
 
+    QString screenshot;
+    QStringList rest = args.mid(1);
+    if (rest.size() >= 2 && rest[0] == QLatin1String("--screenshot")) {
+        screenshot = rest[1];
+        rest = rest.mid(2);
+    }
+
     // Deliver every tablet sample, and read native pen pressure on macOS.
     QCoreApplication::setAttribute(Qt::AA_CompressTabletEvents, false);
     macPenInstall();
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("brush"), new BrushPreviewProvider);
     engine.rootContext()->setContextProperty(
         QStringLiteral("initialFile"),
-        args.size() >= 2 ? QUrl::fromLocalFile(args[1]) : QUrl());
+        !rest.isEmpty() ? QUrl::fromLocalFile(rest[0]) : QUrl());
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("Kurrawong", "Main");
+    if (!screenshot.isEmpty()) {
+        QTimer::singleShot(2500, &app, [&engine, screenshot] {
+            auto *w = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects()[0]);
+            const bool ok = w && w->grabWindow().save(screenshot);
+            QCoreApplication::exit(ok ? 0 : 1);
+        });
+    }
     return app.exec();
 }

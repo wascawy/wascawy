@@ -1,0 +1,87 @@
+import QtQuick
+import "theme.js" as T
+import "icons.js" as Icons
+
+// A floating panel docked to the nearest window corner. Drag the dotted
+// grip to move it; the corner button switches between compact and full.
+Rectangle {
+    id: panel
+    property bool expanded: false
+    property bool dockRight: false
+    property bool dockBottom: false
+    property real mx: 12
+    property real my: 12
+    // Where the expand/collapse button sits: "right", "left" or "none".
+    property string cornerSide: "right"
+    default property alias content: body.data
+
+    x: dockRight ? parent.width - width - mx : mx
+    y: dockBottom ? parent.height - height - my : my
+    // Sized by the visible content only (compact and full forms swap).
+    readonly property size contentSize: {
+        let w = 0, h = 0
+        for (const c of body.children)
+            if (c.visible) { w = Math.max(w, c.x + c.width); h = Math.max(h, c.y + c.height) }
+        return Qt.size(w, h)
+    }
+    implicitWidth: Math.max(contentSize.width, 40)
+    implicitHeight: header.height + contentSize.height
+    color: T.panel
+    radius: 7
+    border.color: T.panelBorder
+    border.width: 1
+
+    function moveTo(nx, ny) {
+        const p = parent
+        nx = Math.max(0, Math.min(p.width - width, nx))
+        ny = Math.max(0, Math.min(p.height - height, ny))
+        dockRight = nx + width / 2 > p.width / 2
+        dockBottom = ny + height / 2 > p.height / 2
+        mx = dockRight ? p.width - width - nx : nx
+        my = dockBottom ? p.height - height - ny : ny
+    }
+
+    Item {
+        id: header
+        width: parent.width
+        height: 22
+        Text {
+            text: "•••"
+            color: "#8a8883"
+            font.pixelSize: 9
+            font.letterSpacing: 1
+            anchors.verticalCenter: parent.verticalCenter
+            x: panel.cornerSide === "none" ? (parent.width - width) / 2
+               : panel.cornerSide === "left" ? parent.width - width - 10 : 10
+        }
+        KIcon {
+            visible: panel.cornerSide !== "none"
+            path: panel.expanded ? Icons.collapse : Icons.expand
+            width: 15
+            height: 15
+            lineWidth: 1.8
+            anchors.verticalCenter: parent.verticalCenter
+            x: panel.cornerSide === "left" ? 7 : parent.width - width - 7
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -6
+                onClicked: panel.expanded = !panel.expanded
+            }
+        }
+        DragHandler {
+            target: null
+            property real sx
+            property real sy
+            onActiveChanged: if (active) { sx = panel.x; sy = panel.y }
+            onTranslationChanged: if (active) panel.moveTo(sx + translation.x, sy + translation.y)
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: T.divider }
+    }
+    Item {
+        id: body
+        y: header.height
+        width: panel.contentSize.width
+        height: panel.contentSize.height
+        clip: true
+    }
+}

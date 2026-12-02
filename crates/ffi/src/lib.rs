@@ -77,7 +77,24 @@ mod ffi {
         eraser: bool,
     }
 
+    struct LayerInfo {
+        index: u32,
+        name: String,
+        visible: bool,
+        opacity: f32,
+    }
+
+    struct PinInfo {
+        name: String,
+        /// The pin's matrix as a 2D map.
+        matrix: Xf,
+    }
+
     extern "Rust" {
+        /// RGBA8 rows (top first) of a sample stroke drawn with `tool` on
+        /// paper colour (r, g, b).
+        fn brush_preview(tool: ToolSettings, width: u32, height: u32, r: u8, g: u8, b: u8) -> Vec<u8>;
+
         type Editor;
         fn new_editor() -> Box<Editor>;
         fn open_editor(path: &str) -> Result<Box<Editor>>;
@@ -102,6 +119,21 @@ mod ffi {
         fn tool(self: &Editor) -> ToolSettings;
         fn set_tool(self: &mut Editor, tool: ToolSettings);
         fn set_smoothing(self: &mut Editor, passes: u32);
+        fn redo(self: &mut Editor) -> bool;
+        fn can_redo(self: &Editor) -> bool;
+        fn layer_infos(self: &Editor) -> Vec<LayerInfo>;
+        /// Display order, bottom first.
+        fn layer_order(self: &Editor) -> Vec<u32>;
+        fn active_layer(self: &Editor) -> u32;
+        fn set_active_layer(self: &mut Editor, layer: u32);
+        fn add_layer(self: &mut Editor) -> u32;
+        fn set_layer_visible(self: &mut Editor, layer: u32, visible: bool);
+        fn set_layer_opacity(self: &mut Editor, layer: u32, opacity: f32);
+        fn set_layer_name(self: &mut Editor, layer: u32, name: &str);
+        fn move_layer(self: &mut Editor, layer: u32, up: bool) -> bool;
+        fn pins(self: &Editor) -> Vec<PinInfo>;
+        fn add_pin(self: &mut Editor, name: &str, matrix: Xf) -> bool;
+        fn remove_pin(self: &mut Editor, index: usize);
 
         type Scene;
         /// Opens an .art file and builds its GPU scene.
@@ -138,6 +170,26 @@ pub struct Editor(editor::Editor);
 
 fn affine(x: &ffi::Xf) -> Affine {
     Affine { a: x.a as f64, b: x.b as f64, c: x.c as f64, d: x.d as f64, tx: x.tx as f64, ty: x.ty as f64 }
+}
+
+fn tool_from(t: &ffi::ToolSettings) -> Tool {
+    Tool {
+        kind: t.kind,
+        color: art_format::Rgb { r: t.r, g: t.g, b: t.b },
+        settings: art_format::PenSettings {
+            noise: t.noise,
+            size: t.size,
+            size_min: t.size_min,
+            opacity: t.opacity,
+            opacity_min: t.opacity_min,
+        },
+        eraser: t.eraser,
+    }
+}
+
+fn brush_preview(tool: ffi::ToolSettings, width: u32, height: u32, r: u8, g: u8, b: u8) -> Vec<u8> {
+    let (w, h) = (width.clamp(1, 1024) as usize, height.clamp(1, 1024) as usize);
+    editor::brush_preview(tool_from(&tool), w, h, art_format::Rgb { r, g, b }).to_rgba8()
 }
 
 fn new_editor() -> Box<Editor> {
@@ -210,18 +262,57 @@ impl Editor {
         }
     }
     fn set_tool(&mut self, t: ffi::ToolSettings) {
-        self.0.set_tool(Tool {
-            kind: t.kind,
-            color: art_format::Rgb { r: t.r, g: t.g, b: t.b },
-            settings: art_format::PenSettings {
-                noise: t.noise,
-                size: t.size,
-                size_min: t.size_min,
-                opacity: t.opacity,
-                opacity_min: t.opacity_min,
-            },
-            eraser: t.eraser,
-        });
+        self.0.set_tool(tool_from(&t));
+    }
+    fn redo(&mut self) -> bool {
+        self.0.redo()
+    }
+    fn can_redo(&self) -> bool {
+        self.0.can_redo()
+    }
+    fn layer_infos(&self) -> Vec<ffi::LayerInfo> {
+        self.0
+            .layers()
+            .into_iter()
+            .map(|l| ffi::LayerInfo { index: l.index, name: l.name, visible: l.visible, opacity: l.opacity })
+            .collect()
+    }
+    fn layer_order(&self) -> Vec<u32> {
+        self.0.layer_order().to_vec()
+    }
+    fn active_layer(&self) -> u32 {
+        self.0.active_layer()
+    }
+    fn set_active_layer(&mut self, layer: u32) {
+        self.0.set_active_layer(layer);
+    }
+    fn add_layer(&mut self) -> u32 {
+        self.0.add_layer()
+    }
+    fn set_layer_visible(&mut self, layer: u32, visible: bool) {
+        self.0.set_layer_visible(layer, visible);
+    }
+    fn set_layer_opacity(&mut self, layer: u32, opacity: f32) {
+        self.0.set_layer_opacity(layer, opacity);
+    }
+    fn set_layer_name(&mut self, layer: u32, name: &str) {
+        self.0.set_layer_name(layer, name);
+    }
+    fn move_layer(&mut self, layer: u32, up: bool) -> bool {
+        self.0.move_layer(layer, up)
+    }
+    fn pins(&self) -> Vec<ffi::PinInfo> {
+        self.0
+            .pins()
+            .iter()
+            .map(|p| ffi::PinInfo { name: p.name.clone(), matrix: xf(&Affine::from_matrix(&p.matrix)) })
+            .collect()
+    }
+    fn add_pin(&mut self, name: &str, matrix: ffi::Xf) -> bool {
+        self.0.add_pin(name, editor::to_matrix(&affine(&matrix)))
+    }
+    fn remove_pin(&mut self, index: usize) {
+        self.0.remove_pin(index);
     }
     fn set_smoothing(&mut self, passes: u32) {
         self.0.set_smoothing(passes);

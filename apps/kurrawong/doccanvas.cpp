@@ -1,6 +1,7 @@
 #include "doccanvas.h"
 #include "macpen.h"
 
+#include <QColor>
 #include <QNativeGestureEvent>
 #include <QQuickWindow>
 #include <QTabletEvent>
@@ -13,6 +14,11 @@ namespace {
 kw::Xf toXf(const Affine2 &a)
 {
     return {float(a.a), float(a.b), float(a.c), float(a.d), float(a.tx), float(a.ty)};
+}
+
+QString str(const rust::String &s)
+{
+    return QString::fromUtf8(s.data(), qsizetype(s.size()));
 }
 
 } // namespace
@@ -56,7 +62,15 @@ DocCanvas::DocCanvas()
     setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton);
     setFlag(ItemAcceptsInputMethod, false);
     setFocus(true);
-    setStatus(QStringLiteral("New drawing"));
+    m_name = QStringLiteral("Untitled");
+    m_tool = {{QStringLiteral("kind"), 0},
+              {QStringLiteral("color"), QColor(Qt::black)},
+              {QStringLiteral("size"), 20.0},
+              {QStringLiteral("sizeMin"), 1.0},
+              {QStringLiteral("opacity"), 1.0},
+              {QStringLiteral("opacityMin"), 0.0},
+              {QStringLiteral("noise"), 0.0},
+              {QStringLiteral("eraser"), false}};
 }
 
 DocCanvas::~DocCanvas()
@@ -78,9 +92,14 @@ void DocCanvas::setStatus(const QString &s)
     emit statusChanged();
 }
 
-bool DocCanvas::canUndo() const
+bool DocCanvas::canUndo() const { return m_editor->can_undo(); }
+bool DocCanvas::canRedo() const { return m_editor->can_redo(); }
+
+void DocCanvas::edited()
 {
-    return m_editor->can_undo();
+    m_modified = true;
+    emit documentChanged();
+    update();
 }
 
 // ---- Documents --------------------------------------------------------------
@@ -91,32 +110,34 @@ void DocCanvas::setEditor(rust::Box<kw::Editor> editor, const QString &name)
     ++m_editorGeneration;
     m_docView = Affine2::from(m_editor->saved_view());
     m_user = {};
-    m_drawing = false;
+    m_drag = Drag::None;
     m_modified = false;
+    m_name = name;
+    applyTool();
     QStringList notes;
     for (const auto &w : m_editor->editor_warnings())
-        notes << QString::fromStdString(std::string(w));
-    setStatus(notes.isEmpty() ? name : name + QStringLiteral(" (") + notes.join(QStringLiteral("; ")) + QStringLiteral(")"));
+        notes << str(w);
+    setStatus(notes.join(QStringLiteral("; ")));
+    emit savePathChanged();
     emit documentChanged();
-    emit toolChanged();
+    emit viewChanged();
     update();
 }
 
 void DocCanvas::newDocument()
 {
     m_savePath = QUrl();
-    emit savePathChanged();
-    setEditor(kw::new_editor(), QStringLiteral("New drawing"));
+    setEditor(kw::new_editor(), QStringLiteral("Untitled"));
 }
 
 void DocCanvas::open(const QUrl &url)
 {
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
     try {
-        setEditor(kw::open_editor(path.toStdString()), url.fileName());
+        auto editor = kw::open_editor(path.toStdString());
         // Opened files are only overwritten after an explicit Save As.
         m_savePath = QUrl();
-        emit savePathChanged();
+        setEditor(std::move(editor), url.fileName());
     } catch (const rust::Error &e) {
         setStatus(QStringLiteral("Couldn't open: ") + QString::fromUtf8(e.what()));
     }
@@ -134,84 +155,154 @@ bool DocCanvas::saveAs(const QUrl &url)
         return false;
     }
     m_savePath = QUrl::fromLocalFile(path);
+    m_name = m_savePath.fileName();
     m_modified = false;
     emit savePathChanged();
     emit documentChanged();
-    setStatus(QStringLiteral("Saved ") + m_savePath.fileName());
+    setStatus(QString());
     return true;
 }
 
 void DocCanvas::undo()
 {
-    if (m_editor->undo()) {
-        m_modified = true;
-        emit documentChanged();
-        update();
-    }
+    if (m_editor->undo())
+        edited();
 }
 
-void DocCanvas::resetView()
+void DocCanvas::redo()
 {
-    m_user = {};
-    update();
+    if (m_editor->redo())
+        edited();
+}
+
+// ---- Layers and pins --------------------------------------------------------
+
+QVariantList DocCanvas::layers() const
+{
+    const rust::Vec<kw::LayerInfo> infos = m_editor->layer_infos();
+    const rust::Vec<uint32_t> order = m_editor->layer_order();
+    QVariantList out;
+    for (size_t k = order.size(); k-- > 0;) {
+        const uint32_t *it = &order[k];
+        if (*it >= infos.size())
+            continue;
+        const kw::LayerInfo &l = infos[*it];
+        out << QVariantMap{{QStringLiteral("index"), int(l.index)},
+                           {QStringLiteral("name"), str(l.name)},
+                           {QStringLiteral("visible"), l.visible},
+                           {QStringLiteral("opacity"), l.opacity}};
+    }
+    return out;
+}
+
+int DocCanvas::activeLayer() const { return int(m_editor->active_layer()); }
+
+void DocCanvas::setActiveLayer(int layer)
+{
+    if (layer < 0 || layer == activeLayer())
+        return;
+    m_editor->set_active_layer(uint32_t(layer));
+    emit documentChanged();
+}
+
+void DocCanvas::addLayer()
+{
+    m_editor->add_layer();
+    edited();
+}
+
+void DocCanvas::setLayerVisible(int layer, bool visible)
+{
+    m_editor->set_layer_visible(uint32_t(layer), visible);
+    edited();
+}
+
+void DocCanvas::setLayerOpacity(int layer, qreal opacity)
+{
+    m_editor->set_layer_opacity(uint32_t(layer), float(opacity));
+    edited();
+}
+
+void DocCanvas::renameLayer(int layer, const QString &name)
+{
+    m_editor->set_layer_name(uint32_t(layer), name.toStdString());
+    edited();
+}
+
+void DocCanvas::moveActiveLayer(bool up)
+{
+    if (m_editor->move_layer(m_editor->active_layer(), up))
+        edited();
+}
+
+QVariantList DocCanvas::pins() const
+{
+    QVariantList out;
+    for (const kw::PinInfo &p : m_editor->pins())
+        out << QVariantMap{{QStringLiteral("name"), str(p.name)}};
+    return out;
+}
+
+// A pin stores the view relative to the window centre (inferred: Mischief's
+// "Home" pin is the identity view offset by half its window size).
+void DocCanvas::goToPin(int index)
+{
+    const rust::Vec<kw::PinInfo> pins = m_editor->pins();
+    if (index < 0 || size_t(index) >= pins.size())
+        return;
+    const QPointF c = outputCentre();
+    setView(Affine2::translate(c.x(), c.y()) * Affine2::from(pins[size_t(index)].matrix));
+}
+
+void DocCanvas::addPin()
+{
+    const QPointF c = outputCentre();
+    const QString name = QStringLiteral("Pin %1").arg(m_editor->pins().size() + 1);
+    if (m_editor->add_pin(name.toStdString(), toXf(Affine2::translate(-c.x(), -c.y()) * view())))
+        edited();
+    else
+        setStatus(QStringLiteral("This file's format (Mischief 2.0) can't store pins"));
+}
+
+void DocCanvas::removePin(int index)
+{
+    m_editor->remove_pin(size_t(std::max(index, 0)));
+    edited();
 }
 
 // ---- Tool -------------------------------------------------------------------
 
-kw::ToolSettings DocCanvas::tool() const
+void DocCanvas::setTool(const QVariantMap &tool)
 {
-    return m_editor->tool();
-}
-
-void DocCanvas::setTool(const kw::ToolSettings &t)
-{
-    m_editor->set_tool(t);
+    for (auto it = tool.begin(); it != tool.end(); ++it)
+        m_tool.insert(it.key(), it.value());
+    applyTool();
     emit toolChanged();
 }
 
-int DocCanvas::brush() const { return int(tool().kind); }
-void DocCanvas::setBrush(int kind)
+void DocCanvas::applyTool()
 {
-    kw::ToolSettings t = tool();
-    if (int(t.kind) == kind)
-        return;
-    t.kind = uint32_t(std::clamp(kind, 0, 2));
-    t.noise = t.kind == 1 ? 0.2f : 0.0f; // Mischief's pencil default
-    setTool(t);
-}
-bool DocCanvas::eraser() const { return tool().eraser; }
-void DocCanvas::setEraser(bool on)
-{
-    kw::ToolSettings t = tool();
-    t.eraser = on;
-    setTool(t);
-}
-qreal DocCanvas::brushSize() const { return tool().size; }
-void DocCanvas::setBrushSize(qreal size)
-{
-    kw::ToolSettings t = tool();
-    t.size = float(std::clamp(size, 1.0, 256.0));
-    setTool(t);
-}
-qreal DocCanvas::brushOpacity() const { return tool().opacity; }
-void DocCanvas::setBrushOpacity(qreal opacity)
-{
-    kw::ToolSettings t = tool();
-    t.opacity = float(std::clamp(opacity, 0.0, 1.0));
-    setTool(t);
-}
-QColor DocCanvas::color() const
-{
-    const kw::ToolSettings t = tool();
-    return QColor(t.r, t.g, t.b);
-}
-void DocCanvas::setColor(const QColor &c)
-{
-    kw::ToolSettings t = tool();
+    const QColor c = m_tool.value(QStringLiteral("color")).value<QColor>();
+    kw::ToolSettings t{};
+    t.kind = uint32_t(std::clamp(m_tool.value(QStringLiteral("kind")).toInt(), 0, 2));
     t.r = uint8_t(c.red());
     t.g = uint8_t(c.green());
     t.b = uint8_t(c.blue());
-    setTool(t);
+    t.size = float(std::clamp(m_tool.value(QStringLiteral("size")).toDouble(), 0.5, 1000.0));
+    t.size_min = float(std::clamp(m_tool.value(QStringLiteral("sizeMin")).toDouble(), 0.0, 1.0));
+    t.opacity = float(std::clamp(m_tool.value(QStringLiteral("opacity")).toDouble(), 0.0, 1.0));
+    t.opacity_min = float(std::clamp(m_tool.value(QStringLiteral("opacityMin")).toDouble(), 0.0, 1.0));
+    t.noise = float(m_tool.value(QStringLiteral("noise")).toDouble());
+    t.eraser = m_tool.value(QStringLiteral("eraser")).toBool();
+    m_editor->set_tool(t);
+}
+
+void DocCanvas::setMode(int mode)
+{
+    if (mode == m_mode)
+        return;
+    m_mode = mode;
+    emit modeChanged();
 }
 
 // ---- View -------------------------------------------------------------------
@@ -222,10 +313,30 @@ QPointF DocCanvas::toOutput(QPointF p) const
     return {p.x() * dpr, (height() - p.y()) * dpr};
 }
 
+QPointF DocCanvas::outputCentre() const
+{
+    return toOutput({width() / 2, height() / 2});
+}
+
+void DocCanvas::setView(const Affine2 &v)
+{
+    m_user = v * m_docView.inverse();
+    emit viewChanged();
+    update();
+}
+
+void DocCanvas::resetView()
+{
+    m_user = {};
+    emit viewChanged();
+    update();
+}
+
 void DocCanvas::zoomAt(QPointF itemPos, double factor)
 {
     const QPointF c = toOutput(itemPos);
     m_user = Affine2::translate(c.x(), c.y()) * Affine2::scale(factor) * Affine2::translate(-c.x(), -c.y()) * m_user;
+    emit viewChanged();
     update();
 }
 
@@ -238,30 +349,64 @@ void DocCanvas::panBy(QPointF d)
 
 // ---- Input ------------------------------------------------------------------
 
-void DocCanvas::penSample(Phase phase, QPointF itemPos, qreal pressure)
+void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
 {
-    const QPointF o = toOutput(itemPos);
     const float p = float(std::clamp(pressure, 0.0, 1.0));
-    switch (phase) {
-    case Phase::Press:
-        m_drawing = true;
-        m_editor->begin_stroke(toXf(view()), float(o.x()), float(o.y()), p);
-        break;
-    case Phase::Move:
-        if (m_drawing)
-            m_editor->add_sample(float(o.x()), float(o.y()), p);
-        break;
-    case Phase::Release:
-        if (m_drawing) {
-            m_editor->add_sample(float(o.x()), float(o.y()), p);
-            m_editor->end_stroke();
-            m_drawing = false;
-            m_modified = true;
-            emit documentChanged();
+    if (phase == Phase::Press) {
+        emit pressed();
+        m_dragStart = m_dragLast = pos;
+        m_dragStartUser = m_user;
+        m_drag = navigate || m_spaceHeld ? Drag::Pan
+                 : m_mode == 1           ? Drag::Zoom
+                 : m_mode == 2           ? Drag::Pan
+                 : m_mode == 3           ? Drag::Rotate
+                                         : Drag::Draw;
+        if (m_drag == Drag::Draw) {
+            const QPointF o = toOutput(pos);
+            m_editor->begin_stroke(toXf(view()), float(o.x()), float(o.y()), p);
+            update();
         }
+        return;
+    }
+    switch (m_drag) {
+    case Drag::None:
+        return;
+    case Drag::Draw: {
+        const QPointF o = toOutput(pos);
+        m_editor->add_sample(float(o.x()), float(o.y()), p);
+        if (phase == Phase::Release) {
+            m_editor->end_stroke();
+            edited();
+        }
+        update();
         break;
     }
-    update();
+    case Drag::Pan:
+        panBy(pos - m_dragLast);
+        break;
+    case Drag::Zoom: {
+        // Drag up to zoom in around where the drag started.
+        const QPointF c = toOutput(m_dragStart);
+        const double k = std::pow(1.01, m_dragStart.y() - pos.y());
+        m_user = Affine2::translate(c.x(), c.y()) * Affine2::scale(k) * Affine2::translate(-c.x(), -c.y())
+                 * m_dragStartUser;
+        emit viewChanged();
+        update();
+        break;
+    }
+    case Drag::Rotate: {
+        // Rotate around the canvas centre by the angle swept by the pointer.
+        const QPointF c = outputCentre(), a = toOutput(m_dragStart) - c, b = toOutput(pos) - c;
+        const double angle = std::atan2(b.y(), b.x()) - std::atan2(a.y(), a.x());
+        m_user = Affine2::translate(c.x(), c.y()) * Affine2::rotate(angle) * Affine2::translate(-c.x(), -c.y())
+                 * m_dragStartUser;
+        update();
+        break;
+    }
+    }
+    m_dragLast = pos;
+    if (phase == Phase::Release)
+        m_drag = Drag::None;
 }
 
 void DocCanvas::itemChange(ItemChange change, const ItemChangeData &value)
@@ -297,17 +442,24 @@ bool DocCanvas::handleWindowTablet(QTabletEvent *e)
 {
     const QPointF local = mapFromScene(e->position());
     if (e->type() == QEvent::TabletPress) {
-        if (!contains(local) || m_spaceHeld)
-            return false; // toolbar etc., or panning
+        // Leave presses on the panels (siblings above the canvas) to them.
+        if (!contains(local))
+            return false;
+        if (QQuickItem *parent = parentItem()) {
+            const QPointF pp = parent->mapFromScene(e->position());
+            QQuickItem *top = parent->childAt(pp.x(), pp.y());
+            if (top && top != this)
+                return false;
+        }
         m_tabletStroke = true;
-        penSample(Phase::Press, local, e->pressure());
+        pointer(Phase::Press, local, e->pressure());
     } else if (!m_tabletStroke) {
         return false;
     } else if (e->type() == QEvent::TabletRelease) {
         m_tabletStroke = false;
-        penSample(Phase::Release, local, e->pressure());
+        pointer(Phase::Release, local, e->pressure());
     } else {
-        penSample(Phase::Move, local, e->pressure());
+        pointer(Phase::Move, local, e->pressure());
     }
     e->accept();
     return true;
@@ -336,42 +488,30 @@ void DocCanvas::wheelEvent(QWheelEvent *e)
     e->accept();
 }
 
+namespace {
+// Pen input that arrives as mouse events: real pressure from macOS.
+qreal mousePressure(const QMouseEvent *e)
+{
+    MacPenSample native;
+    return macPenLookup(e->timestamp(), &native) ? native.pressure : 1.0;
+}
+} // namespace
+
 void DocCanvas::mousePressEvent(QMouseEvent *e)
 {
     forceActiveFocus();
-    if (e->button() == Qt::MiddleButton || m_spaceHeld) {
-        m_panning = true;
-        m_lastPan = e->position();
-    } else {
-        // Pen input that arrives as mouse events: real pressure from macOS.
-        MacPenSample native;
-        const qreal p = macPenLookup(e->timestamp(), &native) ? native.pressure : 1.0;
-        penSample(Phase::Press, e->position(), p);
-    }
+    pointer(Phase::Press, e->position(), mousePressure(e), e->button() == Qt::MiddleButton);
     e->accept();
 }
 
 void DocCanvas::mouseMoveEvent(QMouseEvent *e)
 {
-    if (m_panning) {
-        panBy(e->position() - m_lastPan);
-        m_lastPan = e->position();
-        return;
-    }
-    MacPenSample native;
-    const qreal p = macPenLookup(e->timestamp(), &native) ? native.pressure : 1.0;
-    penSample(Phase::Move, e->position(), p);
+    pointer(Phase::Move, e->position(), mousePressure(e));
 }
 
 void DocCanvas::mouseReleaseEvent(QMouseEvent *e)
 {
-    if (m_panning) {
-        m_panning = false;
-        return;
-    }
-    MacPenSample native;
-    const qreal p = macPenLookup(e->timestamp(), &native) ? native.pressure : 1.0;
-    penSample(Phase::Release, e->position(), p);
+    pointer(Phase::Release, e->position(), mousePressure(e));
 }
 
 void DocCanvas::keyPressEvent(QKeyEvent *e)

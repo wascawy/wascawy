@@ -13,6 +13,8 @@
 //! The in-progress stroke has its own small GPU scene (`live_scene`), so the
 //! document's scene is only rebuilt when a stroke ends.
 
+use std::collections::HashMap;
+
 use art_format::{
     Action, ActionKind, ArtFile, Document, Layer, Magic, Matrix, Pen as FilePen, PenSettings, Pin, Rgb, ShapePoint,
     Stroke, StrokeStep,
@@ -22,6 +24,8 @@ use pen_core::fit::{FitScale, process_scaled};
 
 use crate::affine::Affine;
 use crate::gpu::{self, GpuScene};
+use crate::image::Image;
+use crate::render::{RenderOptions, render};
 use crate::replay::{Pen, StrokeOp, replay};
 
 /// The pen used for new strokes.
@@ -52,8 +56,10 @@ struct LiveStroke {
     input_to_layer: Affine,
 }
 
-/// Pen state as last written to the action log.
-#[derive(Default)]
+/// Pen state as last written to the action log for one layer. (Mischief
+/// writes the pen state again after adding a layer, so it's tracked per
+/// layer.)
+#[derive(Default, Clone)]
 struct Written {
     transform: Option<(Matrix, f32)>,
     settings: Option<(u32, PenSettings)>,
@@ -73,9 +79,35 @@ pub struct Editor {
     live: Option<LiveStroke>,
     live_scene: GpuScene,
     live_revision: u64,
-    /// Action counts before each undoable step.
-    undo: Vec<usize>,
-    written: Written,
+    undo: Vec<Step>,
+    redo: Vec<Redo>,
+    written: HashMap<u32, Written>,
+}
+
+/// Document size before an undoable step (strokes and new layers only
+/// append, so undo truncates).
+struct Step {
+    actions: usize,
+    layers: usize,
+    order: Vec<u32>,
+    active_layer: u32,
+}
+
+/// What an undo removed, to put back.
+struct Redo {
+    actions: Vec<Action>,
+    layers: Vec<Layer>,
+    order: Vec<u32>,
+    active_layer: u32,
+}
+
+/// A layer as the layers panel shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerInfo {
+    pub index: u32,
+    pub name: String,
+    pub visible: bool,
+    pub opacity: f32,
 }
 
 /// The layer unknown field from an empty Mischief 2.1.5 document; its
@@ -140,7 +172,8 @@ pub fn empty_document() -> ArtFile {
     }
 }
 
-fn to_matrix(a: &Affine) -> Matrix {
+/// The file's 4x4 matrix for a 2D affine map.
+pub fn to_matrix(a: &Affine) -> Matrix {
     [
         a.a as f32, a.b as f32, 0.0, 0.0, a.c as f32, a.d as f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, a.tx as f32, a.ty as f32,
         0.0, 1.0,
@@ -198,7 +231,8 @@ impl Editor {
             live_scene: GpuScene::default(),
             live_revision: 0,
             undo: Vec::new(),
-            written: Written::default(),
+            redo: Vec::new(),
+            written: HashMap::new(),
         };
         editor.rebuild();
         editor
@@ -242,6 +276,128 @@ impl Editor {
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    // ---- Layers -------------------------------------------------------------
+
+    pub fn layers(&self) -> Vec<LayerInfo> {
+        self.art
+            .document
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(i, l)| LayerInfo { index: i as u32, name: l.name.clone(), visible: l.visible, opacity: l.opacity })
+            .collect()
+    }
+    /// Display order, bottom first.
+    pub fn layer_order(&self) -> &[u32] {
+        &self.art.document.layer_order
+    }
+    pub fn active_layer(&self) -> u32 {
+        self.active_layer
+    }
+    pub fn set_active_layer(&mut self, layer: u32) {
+        if (layer as usize) < self.art.document.layers.len() {
+            self.active_layer = layer;
+        }
+    }
+
+    fn checkpoint(&mut self) {
+        let d = &self.art.document;
+        self.undo.push(Step {
+            actions: d.actions.len(),
+            layers: d.layers.len(),
+            order: d.layer_order.clone(),
+            active_layer: self.active_layer,
+        });
+        self.redo.clear();
+    }
+
+    /// Adds a layer above the active one, like Mischief: a new layer entry
+    /// and an add-layer action. Returns its index.
+    pub fn add_layer(&mut self) -> u32 {
+        self.checkpoint();
+        let d = &mut self.art.document;
+        let index = d.layers.len() as u32;
+        let name = format!("Layer {}", index + 1);
+        d.layers.push(Layer {
+            visible: true,
+            opacity: 1.0,
+            name_bytes: layer_name_bytes(&name),
+            name,
+            unknown_count: LAYER_UNKNOWN_COUNT,
+            matrix: IDENTITY,
+            zoom: 1.0,
+        });
+        let at = d.layer_order.iter().position(|&l| l == self.active_layer).map_or(d.layer_order.len(), |p| p + 1);
+        d.layer_order.insert(at, index);
+        d.actions.push(Action { layer: index, kind: ActionKind::AddLayer(index) });
+        self.active_layer = index;
+        self.rebuild();
+        index
+    }
+
+    /// Visibility and opacity are stored with the layer, not as actions.
+    pub fn set_layer_visible(&mut self, layer: u32, visible: bool) {
+        if let Some(l) = self.art.document.layers.get_mut(layer as usize) {
+            l.visible = visible;
+            if let Some(g) = self.scene.layers.get_mut(layer as usize) {
+                g.visible = visible;
+            }
+            self.revision += 1;
+        }
+    }
+    pub fn set_layer_opacity(&mut self, layer: u32, opacity: f32) {
+        if let Some(l) = self.art.document.layers.get_mut(layer as usize) {
+            l.opacity = opacity.clamp(0.0, 1.0);
+            if let Some(g) = self.scene.layers.get_mut(layer as usize) {
+                g.opacity = l.opacity;
+            }
+            self.revision += 1;
+        }
+    }
+    pub fn set_layer_name(&mut self, layer: u32, name: &str) {
+        if let Some(l) = self.art.document.layers.get_mut(layer as usize) {
+            l.name = name.chars().take(100).collect();
+            l.name_bytes = layer_name_bytes(&l.name);
+        }
+    }
+    /// Moves a layer one place up (towards the top) or down the stack.
+    pub fn move_layer(&mut self, layer: u32, up: bool) -> bool {
+        let order = &mut self.art.document.layer_order;
+        let Some(p) = order.iter().position(|&l| l == layer) else { return false };
+        let q = if up { p + 1 } else { p.wrapping_sub(1) };
+        if q >= order.len() {
+            return false;
+        }
+        order.swap(p, q);
+        self.scene.order = order.clone();
+        self.revision += 1;
+        true
+    }
+
+    // ---- Pins ---------------------------------------------------------------
+
+    pub fn pins(&self) -> &[Pin] {
+        &self.art.pins
+    }
+    /// Pins are stored only in container version 0x82 files.
+    pub fn add_pin(&mut self, name: &str, matrix: Matrix) -> bool {
+        if self.art.container_version < 0x82 {
+            return false;
+        }
+        let mut name_bytes = name.as_bytes().to_vec();
+        name_bytes.push(0);
+        self.art.pins.push(Pin { matrix, name: name.into(), name_bytes });
+        true
+    }
+    pub fn remove_pin(&mut self, index: usize) {
+        if index < self.art.pins.len() {
+            self.art.pins.remove(index);
+        }
+    }
 
     /// Rebuilds the scene and the record of pen state written to the log.
     fn rebuild(&mut self) {
@@ -249,13 +405,15 @@ impl Editor {
         let r = replay(d);
         self.scene = gpu::build(d, &r, Affine::from_matrix(&d.view_matrix).scale());
         self.revision += 1;
-        self.written = Written::default();
+        self.written.clear();
         for a in &d.actions {
+            let w = self.written.entry(a.layer).or_default();
             match &a.kind {
-                ActionKind::PenTransform { matrix, zoom } => self.written.transform = Some((*matrix, *zoom)),
-                ActionKind::PenSettings { kind, settings } => self.written.settings = Some((*kind, *settings)),
-                ActionKind::PenColor(c) => self.written.color = Some(*c),
-                ActionKind::PenEraser(e) => self.written.eraser = Some(*e),
+                ActionKind::AddLayer(_) => *w = Written::default(),
+                ActionKind::PenTransform { matrix, zoom } => w.transform = Some((*matrix, *zoom)),
+                ActionKind::PenSettings { kind, settings } => w.settings = Some((*kind, *settings)),
+                ActionKind::PenColor(c) => w.color = Some(*c),
+                ActionKind::PenEraser(e) => w.eraser = Some(*e),
                 _ => {}
             }
         }
@@ -322,19 +480,20 @@ impl Editor {
         let transform = (to_matrix(&live.input_to_layer), live.input_to_layer.scale() as f32);
         let settings = (self.tool.kind, self.tool.settings);
         let (color, eraser) = (self.tool.color, self.tool.eraser);
+        self.checkpoint();
+        let written = self.written.get(&layer).cloned().unwrap_or_default();
         let actions = &mut self.art.document.actions;
-        self.undo.push(actions.len());
         let mut push = |kind| actions.push(Action { layer, kind });
-        if self.written.transform != Some(transform) {
+        if written.transform != Some(transform) {
             push(ActionKind::PenTransform { matrix: transform.0, zoom: transform.1 });
         }
-        if self.written.settings != Some(settings) {
+        if written.settings != Some(settings) {
             push(ActionKind::PenSettings { kind: settings.0, settings: settings.1 });
         }
-        if self.written.color != Some(color) {
+        if written.color != Some(color) {
             push(ActionKind::PenColor(color));
         }
-        if self.written.eraser != Some(eraser) {
+        if written.eraser != Some(eraser) {
             push(ActionKind::PenEraser(eraser));
         }
         push(ActionKind::Stroke(stroke));
@@ -347,13 +506,73 @@ impl Editor {
         self.live_revision += 1;
     }
 
-    /// Removes the last stroke drawn in this session.
+    /// Undoes the last stroke or new layer from this session.
     pub fn undo(&mut self) -> bool {
-        let Some(len) = self.undo.pop() else { return false };
-        self.art.document.actions.truncate(len);
+        let Some(step) = self.undo.pop() else { return false };
+        let d = &mut self.art.document;
+        self.redo.push(Redo {
+            actions: d.actions.split_off(step.actions.min(d.actions.len())),
+            layers: d.layers.split_off(step.layers.min(d.layers.len())),
+            order: std::mem::replace(&mut d.layer_order, step.order),
+            active_layer: self.active_layer,
+        });
+        self.active_layer = step.active_layer;
         self.rebuild();
         true
     }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(r) = self.redo.pop() else { return false };
+        let d = &mut self.art.document;
+        self.undo.push(Step {
+            actions: d.actions.len(),
+            layers: d.layers.len(),
+            order: std::mem::replace(&mut d.layer_order, r.order),
+            active_layer: self.active_layer,
+        });
+        d.actions.extend(r.actions);
+        d.layers.extend(r.layers);
+        self.active_layer = r.active_layer;
+        self.rebuild();
+        true
+    }
+}
+
+/// A sample stroke drawn with `tool` on `paper`, for brush buttons:
+/// an S-curve across a `width` × `height` image with pressure rising then
+/// falling, rendered by the CPU reference renderer. Rows are top first.
+pub fn brush_preview(tool: Tool, width: usize, height: usize, paper: Rgb) -> Image {
+    let mut e = Editor::new();
+    e.art.document.background_color = paper;
+    let mut tool = tool;
+    tool.settings.size = tool.settings.size.min(height as f32 * 0.4);
+    e.set_tool(tool);
+    let (w, h) = (width as f32, height as f32);
+    let n = 48;
+    let pts: Vec<Sample> = (0..=n)
+        .map(|i| {
+            let t = i as f32 / n as f32;
+            let x = w * (0.12 + 0.76 * t);
+            let y = h * (0.5 + 0.22 * (t * std::f32::consts::TAU).sin());
+            Sample { x, y, pressure: (t * std::f32::consts::PI).sin().max(0.05) }
+        })
+        .collect();
+    e.begin_stroke(&Affine::IDENTITY, pts[0]);
+    for &p in &pts[1..] {
+        e.add_sample(p);
+    }
+    e.end_stroke();
+    let d = &e.art.document;
+    let mut img = render(d, &replay(d), width, height, RenderOptions::default());
+    // The renderer's rows are bottom first.
+    for y in 0..height / 2 {
+        for x in 0..width {
+            let (a, b) = (img.get(x, y), img.get(x, height - 1 - y));
+            *img.get_mut(x, y) = b;
+            *img.get_mut(x, height - 1 - y) = a;
+        }
+    }
+    img
 }
 
 impl Default for Editor {
@@ -433,6 +652,46 @@ mod tests {
         assert!(e.undo());
         assert_eq!(e.document().actions.len(), before);
         assert!(!e.undo());
+    }
+
+    #[test]
+    fn redo_restores_strokes_and_layers() {
+        let mut e = Editor::new();
+        draw(&mut e, &Affine::IDENTITY, &[s(10.0, 10.0, 1.0), s(100.0, 10.0, 1.0)]);
+        let layer = e.add_layer();
+        draw(&mut e, &Affine::IDENTITY, &[s(10.0, 50.0, 1.0), s(100.0, 50.0, 1.0)]);
+        let full = e.document().actions.len();
+        assert!(e.undo() && e.undo());
+        assert_eq!(e.document().layers.len(), 1);
+        assert_eq!(e.active_layer(), 0);
+        assert!(e.redo() && e.redo());
+        assert_eq!(e.document().actions.len(), full);
+        assert_eq!(e.active_layer(), layer);
+        assert!(!e.redo());
+    }
+
+    #[test]
+    fn new_layers_get_their_own_pen_state_and_save() {
+        let mut e = Editor::new();
+        let line = [s(10.0, 10.0, 1.0), s(100.0, 10.0, 1.0)];
+        draw(&mut e, &Affine::IDENTITY, &line);
+        let layer = e.add_layer();
+        let before = e.document().actions.len();
+        draw(&mut e, &Affine::IDENTITY, &line);
+        // Like Mischief: transform, settings, colour, eraser, then the stroke.
+        assert_eq!(e.document().actions.len(), before + 5);
+        assert!(e.document().actions[before..].iter().all(|a| a.layer == layer));
+        let bytes = e.to_bytes(&Affine::IDENTITY);
+        let doc = art_format::parse(&bytes).unwrap().document;
+        assert_eq!(doc.layers.len(), 2);
+        assert_eq!(doc.layer_order, vec![0, 1]);
+    }
+
+    #[test]
+    fn preview_has_ink() {
+        let img = brush_preview(Tool::default(), 120, 40, Rgb { r: 255, g: 255, b: 255 });
+        let dark = (0..40).flat_map(|y| (0..120).map(move |x| (x, y))).filter(|&(x, y)| img.get(x, y).r < 0.5).count();
+        assert!(dark > 100, "{dark}");
     }
 
     #[test]

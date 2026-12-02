@@ -25,6 +25,19 @@ struct Affine2
     static Affine2 from(const kw::Xf &x) { return {x.a, x.b, x.c, x.d, x.tx, x.ty}; }
     static Affine2 translate(double x, double y) { return {1, 0, 0, 1, x, y}; }
     static Affine2 scale(double k) { return {k, 0, 0, k, 0, 0}; }
+    static Affine2 rotate(double radians)
+    {
+        const double c = std::cos(radians), s = std::sin(radians);
+        return {c, s, -s, c, 0, 0};
+    }
+    Affine2 inverse() const
+    {
+        const double det = a * d - b * c;
+        if (det == 0)
+            return {};
+        const double ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
+        return {ia, ib, ic, id, -(ia * tx + ic * ty), -(ib * tx + id * ty)};
+    }
     // this ∘ o (apply o first).
     Affine2 operator*(const Affine2 &o) const
     {

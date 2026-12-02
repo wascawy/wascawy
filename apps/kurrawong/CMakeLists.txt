@@ -25,8 +25,10 @@ qt_add_executable(kurrawong MACOSX_BUNDLE main.cpp)
 
 qt_add_qml_module(kurrawong
     URI Kurrawong
-    QML_FILES Main.qml
-    SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp)
+    QML_FILES Main.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
+        ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml
+        theme.js icons.js presets.js
+    SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp brushpreview.h brushpreview.cpp)
 
 qt_add_shaders(kurrawong "shaders"
     PREFIX "/shaders"
