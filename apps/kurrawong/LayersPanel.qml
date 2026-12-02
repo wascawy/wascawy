@@ -74,9 +74,10 @@ KPanel {
             Row {
                 leftPadding: 6
                 Bar { icon: Icons.plus; tip: "New layer"; onClicked: canvas.addLayer() }
-                Bar { icon: Icons.fit; tip: "Transform layer (not yet)"; enabled: false }
-                Bar { icon: Icons.pan; tip: "Move layer (not yet)"; enabled: false }
-                Bar { icon: Icons.rotate; tip: "Rotate layer (not yet)"; enabled: false }
+                // Layer tools: drag on the canvas (they pivot on its centre).
+                Bar { icon: Icons.fit; tip: "Scale layer: drag up or down"; checked: canvas.mode === 4; onClicked: canvas.mode = 4 }
+                Bar { icon: Icons.pan; tip: "Move layer: drag, or arrow keys"; checked: canvas.mode === 5; onClicked: canvas.mode = 5 }
+                Bar { icon: Icons.rotate; tip: "Rotate layer: drag around the centre"; checked: canvas.mode === 6; onClicked: canvas.mode = 6 }
                 Bar {
                     icon: Icons.mergeDown; tip: "Merge down"
                     // Not on the bottom layer (the list runs top to bottom).

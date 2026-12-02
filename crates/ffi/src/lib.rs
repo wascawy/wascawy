@@ -167,6 +167,9 @@ mod ffi {
         /// false if refused (clear and merge need a visible layer, merge
         /// one below).
         fn delete_active_layer(self: &mut Editor) -> bool;
+        /// Moves, turns or scales the active layer by `xf` (output pixels,
+        /// for the view `view`); false for a hidden layer.
+        fn transform_active_layer(self: &mut Editor, view: Xf, xf: Xf, zoom_scale: f32) -> bool;
         /// Per layer: changes when the layer's thumbnail would.
         fn layer_signatures(self: &Editor) -> Vec<u64>;
         /// A snapshot for rendering these layers' thumbnails, on any thread.
@@ -395,6 +398,9 @@ impl Editor {
     }
     fn delete_active_layer(&mut self) -> bool {
         self.0.delete_active_layer()
+    }
+    fn transform_active_layer(&mut self, view: ffi::Xf, xf: ffi::Xf, zoom_scale: f32) -> bool {
+        self.0.transform_active_layer(&affine(&view), &affine(&xf), zoom_scale)
     }
     fn layer_signatures(&self) -> Vec<u64> {
         self.0.layer_signatures()

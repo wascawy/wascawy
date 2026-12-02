@@ -56,6 +56,8 @@ public:
         m_generation = canvas->m_editorGeneration;
         m_scene.syncEditor(*canvas->m_editor, newDocument);
         m_view = canvas->view();
+        m_scene.setLayerPreview(canvas->m_drag == DocCanvas::Drag::Layer ? int(canvas->m_editor->active_layer()) : -1,
+                                canvas->m_layerPreview);
     }
 
     void render(QRhiCommandBuffer *cb) override
@@ -517,7 +519,21 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
                  : m_mode == 1           ? Drag::Zoom
                  : m_mode == 2           ? Drag::Pan
                  : m_mode == 3           ? Drag::Rotate
+                 : m_mode >= 4           ? Drag::Layer
                                          : Drag::Draw;
+        if (m_drag == Drag::Layer) {
+            const QVariantList infos = layers();
+            const bool visible = std::any_of(infos.begin(), infos.end(), [&](const QVariant &v) {
+                const QVariantMap l = v.toMap();
+                return l.value(QStringLiteral("index")).toInt() == activeLayer() && l.value(QStringLiteral("visible")).toBool();
+            });
+            if (!visible) { // Mischief refuses too
+                flashStatus(kHiddenLayer);
+                m_drag = Drag::None;
+                return;
+            }
+            m_layerPreview = {};
+        }
         if (m_drag == Drag::Draw) {
             const QPointF o = toOutput(pos);
             m_editor->begin_stroke(toXf(view()), float(o.x()), float(o.y()), p);
@@ -551,6 +567,17 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
         update();
         break;
     }
+    case Drag::Layer: {
+        double zoomScale = 1;
+        m_layerPreview = layerDrag(pos, &zoomScale);
+        if (phase == Phase::Release) {
+            m_drag = Drag::None; // the preview ends as the transform lands
+            transformLayer(m_layerPreview, zoomScale);
+            m_layerPreview = {};
+        }
+        update();
+        break;
+    }
     case Drag::Rotate: {
         // Rotate around the canvas centre by the angle swept by the pointer.
         const QPointF c = outputCentre(), a = toOutput(m_dragStart) - c, b = toOutput(pos) - c;
@@ -564,6 +591,38 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
     m_dragLast = pos;
     if (phase == Phase::Release)
         m_drag = Drag::None;
+}
+
+// Like the view tools, but for the active layer and pivoting on the centre
+// of the window, as Mischief's layer tools do: drag up to scale, drag to
+// move, sweep around the centre to rotate.
+Affine2 DocCanvas::layerDrag(QPointF pos, double *zoomScale) const
+{
+    const QPointF c = outputCentre(), a = toOutput(m_dragStart), b = toOutput(pos);
+    switch (m_mode) {
+    case 4: {
+        const double k = std::pow(1.01, m_dragStart.y() - pos.y());
+        *zoomScale = k;
+        return Affine2::translate(c.x(), c.y()) * Affine2::scale(k) * Affine2::translate(-c.x(), -c.y());
+    }
+    case 5:
+        return Affine2::translate(b.x() - a.x(), b.y() - a.y());
+    default: {
+        const QPointF u = a - c, v = b - c;
+        const double angle = std::atan2(v.y(), v.x()) - std::atan2(u.y(), u.x());
+        return Affine2::translate(c.x(), c.y()) * Affine2::rotate(angle) * Affine2::translate(-c.x(), -c.y());
+    }
+    }
+}
+
+void DocCanvas::transformLayer(const Affine2 &xf, double zoomScale)
+{
+    if (xf == Affine2{})
+        return; // a click without a drag
+    if (m_editor->transform_active_layer(toXf(view()), toXf(xf), float(zoomScale)))
+        edited();
+    else
+        flashStatus(kHiddenLayer);
 }
 
 void DocCanvas::itemChange(ItemChange change, const ItemChangeData &value)
@@ -676,6 +735,24 @@ void DocCanvas::keyPressEvent(QKeyEvent *e)
     if (e->key() == Qt::Key_Space && !e->isAutoRepeat()) {
         m_spaceHeld = true;
         return;
+    }
+    // Arrow keys nudge the layer with the move tool, like Mischief: one
+    // pixel on screen (ten with Shift), each its own undo step.
+    if (m_mode == 5 && m_drag == Drag::None) {
+        const double step = e->modifiers() & Qt::ShiftModifier ? 10 : 1;
+        const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+        double dx = 0, dy = 0;
+        switch (e->key()) {
+        case Qt::Key_Left: dx = -step; break;
+        case Qt::Key_Right: dx = step; break;
+        case Qt::Key_Up: dy = step; break; // output y is up
+        case Qt::Key_Down: dy = -step; break;
+        default: break;
+        }
+        if (dx != 0 || dy != 0) {
+            transformLayer(Affine2::translate(dx * dpr, dy * dpr), 1);
+            return;
+        }
     }
     QQuickRhiItem::keyPressEvent(e);
 }

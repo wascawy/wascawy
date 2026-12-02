@@ -743,7 +743,8 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         const Affine2 texToOut = move * Affine2{double(size.width()), 0, 0, double(size.height()), 0, 0};
         for (size_t l = 0; l < layerCount; ++l) {
             Uniforms un{};
-            std::memcpy(un.mvp, (projection * texToOut.toMatrix()).constData(), sizeof(un.mvp));
+            const Affine2 xf = int(l) == m_previewLayer ? m_previewXf * texToOut : texToOut;
+            std::memcpy(un.mvp, (projection * xf.toMatrix()).constData(), sizeof(un.mvp));
             un.misc[2] = rhi->isYUpInFramebuffer() ? 1.0f : 0.0f;
             un.flags[2] = l < m_layers.size() ? m_layers[l].opacity : 1.0f;
             std::memcpy(ubo.data() + (list.size() + l) * m_uboStride, &un, sizeof un);
@@ -946,15 +947,16 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         cb->setVertexInput(0, 1, &vin);
         cb->draw(6);
     }
-    cb->setGraphicsPipeline(moved ? m_movedPipeline.get() : m_compositePipeline.get());
     const QRhiCommandBuffer::VertexInput unitVin(m_unitQuad.get(), 0);
     for (uint32_t layer : m_order) {
         if (layer >= layerCount || (layer < m_layers.size() && !m_layers[layer].visible))
             continue;
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(list.size() + layer) * m_uboStride);
         LayerTarget &src = liveCopied && layer == liveLayer ? m_scratch : m_targets[layer];
-        cb->setShaderResources(moved ? src.smoothSrb.get() : src.srb.get(), 1, &ofs);
-        cb->setVertexInput(0, 1, moved ? &unitVin : &vin);
+        const bool shift = moved || int(layer) == m_previewLayer;
+        cb->setGraphicsPipeline(shift ? m_movedPipeline.get() : m_compositePipeline.get());
+        cb->setShaderResources(shift ? src.smoothSrb.get() : src.srb.get(), 1, &ofs);
+        cb->setVertexInput(0, 1, shift ? &unitVin : &vin);
         cb->draw(6);
     }
     QRhiResourceUpdateBatch *done = nullptr;

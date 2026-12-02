@@ -541,6 +541,33 @@ impl Editor {
         true
     }
 
+    /// Transforms the active layer by `xf`, given in output pixels for the
+    /// view `canvas_to_output` (so it moves, turns or scales the layer as
+    /// seen on screen), like Mischief's layer tools: the new layer matrix
+    /// is view⁻¹ · xf · view · old, and an action `0x0d` records the old
+    /// matrix and zoom (Mischief's undo history; the header holds the
+    /// result). `zoom_scale` multiplies the layer's zoom (Mischief does so
+    /// for its uniform scale tool only). Refused for hidden layers.
+    pub fn transform_active_layer(&mut self, canvas_to_output: &Affine, xf: &Affine, zoom_scale: f32) -> bool {
+        let layer = self.active_layer;
+        let Some(l) = self.art.document.layers.get(layer as usize) else { return false };
+        if !l.visible {
+            return false;
+        }
+        let old = Affine::from_matrix(&l.matrix);
+        let new = canvas_to_output.inverse().then_after(xf).then_after(canvas_to_output).then_after(&old);
+        let kind = ActionKind::LayerTransform { matrix: l.matrix, zoom: l.zoom };
+        self.checkpoint_with_props();
+        let d = &mut self.art.document;
+        d.actions.push(Action { layer, kind });
+        let l = &mut d.layers[layer as usize];
+        l.matrix = to_matrix(&new);
+        l.zoom *= zoom_scale;
+        self.sync_layers();
+        self.extend_scene(self.art.document.actions.len() - 1);
+        true
+    }
+
     // ---- Pins ---------------------------------------------------------------
 
     pub fn pins(&self) -> &[Pin] {
@@ -1060,6 +1087,38 @@ mod layer_command_tests {
         assert!(e.redo());
         assert_eq!(e.layer_order(), &[0]);
         assert_scene_fresh(&e);
+    }
+
+    #[test]
+    fn transforming_a_layer_moves_its_strokes_and_undoes() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        // Zoomed-in view: a 20 px move on screen is 10 canvas units.
+        let view = Affine { a: 2.0, b: 0.0, c: 0.0, d: 2.0, tx: 0.0, ty: 0.0 };
+        let shift = Affine { tx: 0.0, ty: 200.0, ..Affine::IDENTITY };
+        assert!(e.transform_active_layer(&view, &shift, 1.0));
+        let m = Affine::from_matrix(&e.document().layers[0].matrix);
+        assert!((m.ty - 100.0).abs() < 1e-4 && (m.a - 1.0).abs() < 1e-6, "{m:?}");
+        assert!(ink_at(&mut e, 200, 100) < 0.01);
+        assert!(ink_at(&mut e, 200, 200) > 0.9, "stroke didn't move with the layer");
+        // Mischief's undo record: the old matrix and zoom.
+        let last = e.document().actions.last().unwrap();
+        assert!(matches!(last.kind, ActionKind::LayerTransform { matrix, zoom } if matrix == IDENTITY && zoom == 1.0));
+        assert_scene_fresh(&e);
+        // New strokes land where drawn, on the moved layer.
+        draw(&mut e, 50.0);
+        assert!(ink_at(&mut e, 200, 50) > 0.9);
+        assert!(e.undo() && e.undo());
+        assert_eq!(e.document().layers[0].matrix, IDENTITY);
+        assert!(ink_at(&mut e, 200, 100) > 0.9);
+        assert!(e.redo());
+        assert!(ink_at(&mut e, 200, 200) > 0.9);
+        // Uniform scale about a point multiplies the zoom.
+        let scale = Affine { a: 2.0, d: 2.0, ..Affine::IDENTITY };
+        assert!(e.transform_active_layer(&Affine::IDENTITY, &scale, 2.0));
+        assert_eq!(e.document().layers[0].zoom, 2.0);
+        e.set_layer_visible(0, false);
+        assert!(!e.transform_active_layer(&Affine::IDENTITY, &shift, 1.0));
     }
 
     #[test]

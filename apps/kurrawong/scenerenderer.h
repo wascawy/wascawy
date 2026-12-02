@@ -98,6 +98,9 @@ public:
     // the new view; `redrawing()` is true until it's done (render again).
     void setFrameBudget(size_t cost) { m_frameBudget = cost; }
     bool redrawing() const { return m_redrawing; }
+    // Shows `layer` (-1: none) moved by `xf` (output pixels), drawn from its
+    // cached image: a cheap preview while a layer transform is dragged.
+    void setLayerPreview(int layer, const Affine2 &xf) { m_previewLayer = layer; m_previewXf = xf; }
     // Off: draw ops even when they're outside the output (for checking).
     void setCulling(bool on) { m_culling = on; }
 
@@ -199,6 +202,8 @@ private:
     // m_buildNext drawn (see setFrameBudget).
     size_t m_frameBudget = 0;
     bool m_culling = true;
+    int m_previewLayer = -1;
+    Affine2 m_previewXf;
     bool m_building = false;
     bool m_redrawing = false; // the last frame showed an older view
     Affine2 m_buildView;
