@@ -1,10 +1,11 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
+// Fusion for the menu bar only (see SystemMenuBar).
+import QtQuick.Controls.Fusion as Fusion
 import QtQuick.Dialogs
 import QtQuick.Window
 import QtCore
-import Qt.labs.platform as Platform
 import Kurrawong
 import "theme.js" as T
 import "presets.js" as Presets
@@ -228,49 +229,93 @@ ApplicationWindow {
     Shortcut { sequence: "M"; onActivated: canvas.mode = 9 }
     Shortcut { sequence: "Tab"; onActivated: app.panelsVisible = !app.panelsVisible }
 
-    Platform.MenuBar {
-        Platform.Menu {
+    // Menu commands. Their shortcuts are registered by the Actions
+    // themselves, so they work whether or not a menu bar is shown.
+    Action { id: newAction; text: "New"; shortcut: StandardKey.New; onTriggered: canvas.newDocument() }
+    Action { id: openAction; text: "Open…"; shortcut: StandardKey.Open; onTriggered: openDialog.open() }
+    Action { id: saveAction; text: "Save"; shortcut: StandardKey.Save; onTriggered: app.save() }
+    Action { id: saveAsAction; text: "Save As…"; shortcut: StandardKey.SaveAs; onTriggered: saveDialog.open() }
+    Action { id: undoAction; text: "Undo"; shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
+    Action { id: redoAction; text: "Redo"; shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
+    Action {
+        id: cutAction; text: "Cut"; shortcut: StandardKey.Cut
+        enabled: canvas.selection.length > 0 && !canvas.movingSelection
+        onTriggered: canvas.cutSelection()
+    }
+    Action {
+        id: copyAction; text: "Copy"; shortcut: StandardKey.Copy
+        enabled: canvas.selection.length > 0 && !canvas.movingSelection
+        onTriggered: canvas.copySelection()
+    }
+    Action { id: pasteAction; text: "Paste"; shortcut: StandardKey.Paste; enabled: canvas.canPaste; onTriggered: canvas.pasteSelection() }
+    Action {
+        id: deselectAction; text: "Deselect"; shortcut: "Ctrl+D"
+        enabled: canvas.selection.length > 0
+        onTriggered: canvas.deselect()
+    }
+    Action { id: resetViewAction; text: "Reset View"; shortcut: "Ctrl+0"; onTriggered: canvas.resetView() }
+    Action {
+        id: panelsAction
+        text: app.panelsVisible ? "Hide Panels" : "Show Panels"
+        onTriggered: app.panelsVisible = !app.panelsVisible
+    }
+    ActionGroup { id: panelSizeGroup }
+
+    // Native menu bar on macOS (Qt 6.8+); drawn in the window elsewhere,
+    // since Qt has no native menu bar on Linux or Windows (Qt.labs.platform's
+    // MenuBar showed nothing on GNOME). There it uses the Fusion style with
+    // the desktop's colours (SystemPalette, so it follows light/dark). The
+    // palette is set on the bar and on each menu: the window's palette comes
+    // from the Basic style (pure black in dark mode), and menus are popups
+    // that don't inherit the bar's.
+    SystemPalette { id: systemPalette }
+    component SystemMenuBar: Fusion.MenuBar {
+        palette {
+            window: systemPalette.window; windowText: systemPalette.windowText
+            button: systemPalette.button; buttonText: systemPalette.buttonText
+            highlight: systemPalette.highlight; highlightedText: systemPalette.highlightedText
+            light: systemPalette.light; midlight: systemPalette.midlight; mid: systemPalette.mid
+            dark: systemPalette.dark; shadow: systemPalette.shadow
+        }
+    }
+    component SystemMenu: Fusion.Menu {
+        palette {
+            window: systemPalette.window; windowText: systemPalette.windowText
+            base: systemPalette.base; text: systemPalette.text
+            button: systemPalette.button; buttonText: systemPalette.buttonText
+            highlight: systemPalette.highlight; highlightedText: systemPalette.highlightedText
+            light: systemPalette.light; midlight: systemPalette.midlight; mid: systemPalette.mid
+            dark: systemPalette.dark; shadow: systemPalette.shadow
+        }
+    }
+    menuBar: SystemMenuBar {
+        SystemMenu {
             title: "File"
-            Platform.MenuItem { text: "New"; shortcut: StandardKey.New; onTriggered: canvas.newDocument() }
-            Platform.MenuItem { text: "Open…"; shortcut: StandardKey.Open; onTriggered: openDialog.open() }
-            Platform.MenuSeparator {}
-            Platform.MenuItem { text: "Save"; shortcut: StandardKey.Save; onTriggered: app.save() }
-            Platform.MenuItem { text: "Save As…"; shortcut: StandardKey.SaveAs; onTriggered: saveDialog.open() }
+            Fusion.MenuItem { action: newAction }
+            Fusion.MenuItem { action: openAction }
+            Fusion.MenuSeparator {}
+            Fusion.MenuItem { action: saveAction }
+            Fusion.MenuItem { action: saveAsAction }
         }
-        Platform.Menu {
+        SystemMenu {
             title: "Edit"
-            Platform.MenuItem { text: "Undo"; shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
-            Platform.MenuItem { text: "Redo"; shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
-            Platform.MenuSeparator {}
-            Platform.MenuItem {
-                text: "Cut"; shortcut: StandardKey.Cut
-                enabled: canvas.selection.length > 0 && !canvas.movingSelection
-                onTriggered: canvas.cutSelection()
-            }
-            Platform.MenuItem {
-                text: "Copy"; shortcut: StandardKey.Copy
-                enabled: canvas.selection.length > 0 && !canvas.movingSelection
-                onTriggered: canvas.copySelection()
-            }
-            Platform.MenuItem { text: "Paste"; shortcut: StandardKey.Paste; enabled: canvas.canPaste; onTriggered: canvas.pasteSelection() }
-            Platform.MenuItem {
-                text: "Deselect"; shortcut: "Ctrl+D"
-                enabled: canvas.selection.length > 0
-                onTriggered: canvas.deselect()
-            }
+            Fusion.MenuItem { action: undoAction }
+            Fusion.MenuItem { action: redoAction }
+            Fusion.MenuSeparator {}
+            Fusion.MenuItem { action: cutAction }
+            Fusion.MenuItem { action: copyAction }
+            Fusion.MenuItem { action: pasteAction }
+            Fusion.MenuItem { action: deselectAction }
         }
-        Platform.Menu {
+        SystemMenu {
             title: "View"
-            Platform.MenuItem { text: "Reset View"; shortcut: "Ctrl+0"; onTriggered: canvas.resetView() }
-            Platform.MenuItem {
-                text: app.panelsVisible ? "Hide Panels" : "Show Panels"
-                onTriggered: app.panelsVisible = !app.panelsVisible
-            }
-            Platform.Menu {
+            Fusion.MenuItem { action: resetViewAction }
+            Fusion.MenuItem { action: panelsAction }
+            SystemMenu {
                 title: "Panel Size"
-                Platform.MenuItem { text: "Small (like Mischief)"; checkable: true; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
-                Platform.MenuItem { text: "Medium"; checkable: true; checked: app.uiScale === 1.5; onTriggered: settings.panelSize = 1.5 }
-                Platform.MenuItem { text: "Large"; checkable: true; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
+                Action { text: "Small (like Mischief)"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
+                Action { text: "Medium"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1.5; onTriggered: settings.panelSize = 1.5 }
+                Action { text: "Large"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
             }
         }
     }

@@ -139,3 +139,18 @@ the open drawing stay as they are. Panel positions and expanded/collapsed
 state reset on reload. `Main.qml`, C++ and Rust changes still need a
 rebuild. Without the variable the app uses its built-in QML as usual.
 
+## Later
+
+- Dark panels: follow the desktop's light/dark setting in the panels too,
+  not just the menus. The panels use fixed light colours from `theme.js`
+  (Mischief's panels are always light); a dark set chosen from the system
+  colour scheme (`Qt.styleHints.colorScheme`) would match the menu bar,
+  which already follows it on Linux (Fusion style).
+- Global menus: on desktops with a top menu bar (Plasma's Global Menu
+  widget, Unity), show the menus there instead of in the window. The Qt
+  Quick Controls MenuBar is only native on macOS; `Qt.labs.platform`'s
+  MenuBar exports to a D-Bus global menu when one is running. Check at
+  start-up whether the platform theme can create a native menu bar and use
+  the labs one if so. Its items register their own shortcuts, which would
+  clash with the window-level Actions (ambiguous shortcuts fire neither),
+  so only one of them should own the keys. Needs testing on Plasma.
