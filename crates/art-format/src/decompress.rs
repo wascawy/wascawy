@@ -34,17 +34,9 @@ struct Decoder<'a> {
 
 impl<'a> Decoder<'a> {
     fn new(input: &'a [u8]) -> Result<Self, Error> {
-        let seed: [u8; 4] = input
-            .get(..4)
-            .and_then(|s| s.try_into().ok())
-            .ok_or(Error::Decompress("compressed stream shorter than 4 bytes"))?;
-        Ok(Decoder {
-            scale: u32::MAX,
-            value: u32::from_be_bytes(seed),
-            input,
-            pos: 4,
-            overrun: false,
-        })
+        let seed: [u8; 4] =
+            input.get(..4).and_then(|s| s.try_into().ok()).ok_or(Error::Decompress("compressed stream shorter than 4 bytes"))?;
+        Ok(Decoder { scale: u32::MAX, value: u32::from_be_bytes(seed), input, pos: 4, overrun: false })
     }
 
     #[inline(always)]
@@ -242,9 +234,7 @@ impl Distance {
     fn new() -> Self {
         Distance {
             slot: std::array::from_fn(|_| MsbTree::new(6)),
-            medium: (1..=5)
-                .map(|n| [LsbTree::new(n), LsbTree::new(n)])
-                .collect(),
+            medium: (1..=5).map(|n| [LsbTree::new(n), LsbTree::new(n)]).collect(),
             long_low: LsbTree::new(4),
         }
     }
@@ -278,12 +268,7 @@ struct State {
 
 impl State {
     fn new(after_literal: usize) -> Self {
-        State {
-            is_copy: [CENTER; 4],
-            copy_kind: Unary::new(),
-            kind1_is_long: [CENTER; 4],
-            after_literal,
-        }
+        State { is_copy: [CENTER; 4], copy_kind: Unary::new(), kind1_is_long: [CENTER; 4], after_literal }
     }
 }
 
@@ -322,20 +307,14 @@ fn new_states() -> Vec<State> {
 /// Returns the byte `distance + 1` positions before the end, or 0 if that
 /// is before the start (the reference implementation's behaviour).
 fn earlier_byte(out: &[u8], distance: usize) -> u8 {
-    if distance >= out.len() {
-        0
-    } else {
-        out[out.len() - distance - 1]
-    }
+    if distance >= out.len() { 0 } else { out[out.len() - distance - 1] }
 }
 
 /// Decompresses the body of an `.art` file (the block that follows the
 /// header's compressed-size field).
 pub fn decompress(block: &[u8]) -> Result<Vec<u8>, Error> {
-    let header: [u8; 4] = block
-        .get(..4)
-        .and_then(|s| s.try_into().ok())
-        .ok_or(Error::Decompress("compressed block shorter than its header"))?;
+    let header: [u8; 4] =
+        block.get(..4).and_then(|s| s.try_into().ok()).ok_or(Error::Decompress("compressed block shorter than its header"))?;
     let out_len = u32::from_le_bytes(header) as usize;
     let mut d = Decoder::new(block.get(5..).unwrap_or(&[]))?;
 

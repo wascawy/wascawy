@@ -62,13 +62,7 @@ pub fn stats(ours: &Image, reference: &Image, (x0, y0, x1, y1): (usize, usize, u
         }
     }
     let channels = (n * 3).max(1) as f64;
-    Stats {
-        pixels: n,
-        mean_abs: sum / channels,
-        rmse: (sq / channels).sqrt(),
-        over: over.map(|o| o as f64 / n.max(1) as f64),
-        max,
-    }
+    Stats { pixels: n, mean_abs: sum / channels, rmse: (sq / channels).sqrt(), over: over.map(|o| o as f64 / n.max(1) as f64), max }
 }
 
 /// Difference picture: the reference faded to light grey, with red where

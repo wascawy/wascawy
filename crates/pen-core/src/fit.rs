@@ -197,9 +197,7 @@ mod tests {
     #[test]
     fn smoothing_reduces_jitter_and_keeps_endpoints() {
         // A slow horizontal stroke with ±0.4 pt zig-zag, 1.5 pt steps.
-        let raw: Vec<Sample> = (0..60)
-            .map(|i| s(i as f32 * 1.5, if i % 2 == 0 { 0.4 } else { -0.4 }))
-            .collect();
+        let raw: Vec<Sample> = (0..60).map(|i| s(i as f32 * 1.5, if i % 2 == 0 { 0.4 } else { -0.4 })).collect();
         let out = process(&raw, 3);
         assert!(wobble(&out) < wobble(&raw) / 4.0, "{} vs {}", wobble(&out), wobble(&raw));
         assert_eq!((out[0].x, out[0].y), (raw[0].x, raw[0].y));

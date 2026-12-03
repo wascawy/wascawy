@@ -57,11 +57,8 @@ impl Paper {
 /// `z` is Mischief's `1.25 × paper zoom`.
 pub fn passes(z: f64) -> Vec<(f64, f32)> {
     let mut out = Vec::new();
-    let (z, base, first, step): (f64, f64, f64, fn(f64) -> f64) = if z >= 1.0 {
-        (z, 1.5, 3.0, |f| f * 3.0)
-    } else {
-        (1.0 / z, 1.5, 0.5, |f| 0.4 / f)
-    };
+    let (z, base, first, step): (f64, f64, f64, fn(f64) -> f64) =
+        if z >= 1.0 { (z, 1.5, 3.0, |f| f * 3.0) } else { (1.0 / z, 1.5, 0.5, |f| 0.4 / f) };
     // Octave weights: w[1] for the first extra pass, then one per doubling.
     let mut weights = vec![0.0, (z - 1.0) * 0.5];
     let mut f = 2.0;

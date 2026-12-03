@@ -12,7 +12,12 @@ use art_format::{ActionKind, parse};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(path) = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--images" && args[i - 1] != "--raw")).map(|(_, a)| a) else {
+    let Some(path) = args
+        .iter()
+        .enumerate()
+        .find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--images" && args[i - 1] != "--raw"))
+        .map(|(_, a)| a)
+    else {
         eprintln!("usage: art-dump <file.art> [--actions] [--raw out.bin]");
         std::process::exit(2);
     };
@@ -52,7 +57,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!(
         "unknown fields: 0x13 {}, 0x17 {}, 0x1b {}, 0x1f {}, 0x42 {}, 0x46 {:#x} ({}f)",
-        d.unknown_13, d.unknown_17, d.unknown_1b, d.unknown_1f, d.unknown_42, d.unknown_46,
+        d.unknown_13,
+        d.unknown_17,
+        d.unknown_1b,
+        d.unknown_1f,
+        d.unknown_42,
+        d.unknown_46,
         f32::from_bits(d.unknown_46)
     );
     println!("pen: kind {} color {:?} {:?} eraser {}", d.pen.kind, d.pen.color, d.pen.settings, d.pen.is_eraser);

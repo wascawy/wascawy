@@ -36,20 +36,43 @@ pub enum Op {
     Draw(StrokeOp),
     /// Draw `Document::images[image]` on `layer`. `to_layer` maps image
     /// coordinates (u, v in 0..1, v pointing down) to layer space.
-    Image { action: usize, layer: u32, image: u32, to_layer: Affine },
+    Image {
+        action: usize,
+        layer: u32,
+        image: u32,
+        to_layer: Affine,
+    },
     /// Composite layer `from` onto layer `into`, then empty `from`.
-    Merge { action: usize, into: u32, from: u32, opacity_src: f32, opacity_dst: f32 },
+    Merge {
+        action: usize,
+        into: u32,
+        from: u32,
+        opacity_src: f32,
+        opacity_dst: f32,
+    },
     /// Clear the layer inside `rect` (`[x, y, w, h]`, y up), which
     /// `to_layer` (the pen transform: the view it was made in) maps into
     /// the layer.
-    Cut { action: usize, layer: u32, rect: [f32; 4], to_layer: Affine },
+    Cut {
+        action: usize,
+        layer: u32,
+        rect: [f32; 4],
+        to_layer: Affine,
+    },
     /// Draw sketch layer `from` into `layer`, as Mischief does: the
     /// sketch's content (its ops, through the sketch layer's own matrix)
     /// is mapped by `source` (the view when it was copied) into the window
     /// it was copied from, clipped there to `rect` (`[x, y, w, h]`), then
     /// placed by `place` (the paste's own transform, then the pen
     /// transform) into the layer.
-    Paste { action: usize, layer: u32, from: u32, rect: [f32; 4], source: Affine, place: Affine },
+    Paste {
+        action: usize,
+        layer: u32,
+        from: u32,
+        rect: [f32; 4],
+        source: Affine,
+        place: Affine,
+    },
 }
 
 impl Op {
@@ -150,10 +173,7 @@ impl PenState {
         };
         let m = self.transform.0.map(f64::from);
         // Column-major 4x4 matrix applied to (x, y, 0, 1).
-        let points = raw
-            .into_iter()
-            .map(|(x, y, p)| (m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13], p))
-            .collect();
+        let points = raw.into_iter().map(|(x, y, p)| (m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13], p)).collect();
         let mut pen = self.pen.clone();
         pen.settings.size *= self.transform.1;
         Some(StrokeOp { action, layer, pen, points, freehand })
@@ -211,12 +231,9 @@ impl Replayer {
             // Cuts and pastes are in the coordinates of the view they were
             // made in, like strokes (Mischief records the pen transform
             // first, in `gfxUpdateOperationToLayerXform`).
-            ActionKind::Cut { rect } => out.ops.push(Op::Cut {
-                action: i,
-                layer: action.layer,
-                rect: *rect,
-                to_layer: Affine::from_matrix(&state.transform.0),
-            }),
+            ActionKind::Cut { rect } => {
+                out.ops.push(Op::Cut { action: i, layer: action.layer, rect: *rect, to_layer: Affine::from_matrix(&state.transform.0) })
+            }
             // Placed images: a rectangle by centre and size, positioned like
             // strokes (through the pen transform).
             ActionKind::DrawImage { dst_center, dst_size, image_id, .. } => {

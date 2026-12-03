@@ -6,11 +6,11 @@
 //! Coordinates: canvas units equal output pixels (zoom 1), canvas y points
 //! up, so pixel row `py` covers canvas y `height − py − 1 .. height − py`.
 
-use art_format::Document;
 pub use crate::affine::Affine;
 use crate::geometry::{chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
 use crate::image::{Image, Px};
 use crate::replay::{Op, Pen, Replay, StrokeOp};
+use art_format::Document;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RenderOptions {
@@ -85,10 +85,8 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
     // tinted by it. The paper zoom/transform isn't known for zoomed views
     // yet, so the texture is drawn as at zoom 1, fixed to the output.
     let colour = Px::opaque(bg.r, bg.g, bg.b);
-    let texture = (doc.paper_texture != 0)
-        .then(|| doc.images.first())
-        .flatten()
-        .and_then(|img| crate::image::decode_embedded(&img.data).ok());
+    let texture =
+        (doc.paper_texture != 0).then(|| doc.images.first()).flatten().and_then(|img| crate::image::decode_embedded(&img.data).ok());
     let mut out = match texture {
         Some(tex) => crate::paper::Paper::new(&tex, colour, doc.paper_strength).render(width, height, 1.0),
         None => Image::new(width, height, colour),
@@ -312,9 +310,7 @@ fn draw_marker(img: &mut Image, cov: &mut Coverage, pts: &[(f64, f64, f64)], pen
     }
     let size = pen.settings.size as f64;
     let width = |p: f64| size * response(pen.settings.size_min, p);
-    let density = |p: f64, dist: f64| {
-        response(pen.settings.opacity_min, p) * marker_profile(width(p) * 0.5, dist)
-    };
+    let density = |p: f64, dist: f64| response(pen.settings.opacity_min, p) * marker_profile(width(p) * 0.5, dist);
 
     // Accumulate the stroke's coverage, remembering the touched area.
     let (mut bx0, mut bx1, mut by0, mut by1) = (usize::MAX, 0, usize::MAX, 0);
@@ -464,8 +460,7 @@ fn draw_pencil(img: &mut Image, pts: &[(f64, f64, f64)], pen: &Pen, opts: Render
                     continue;
                 }
                 let d = (((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / rad) as f32;
-                let noise = noise_scale * (hash(x as f32 * d, y as f32 * d) - 0.5)
-                    * (4.0 * (1.0 - d)).clamp(0.0, 1.0);
+                let noise = noise_scale * (hash(x as f32 * d, y as f32 * d) - 0.5) * (4.0 * (1.0 - d)).clamp(0.0, 1.0);
                 let mut o = opacity * (0.95 - d + noise).clamp(0.0, 1.0);
                 // Mischief's correction against visible stamp circles.
                 if strong {

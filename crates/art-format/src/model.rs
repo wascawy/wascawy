@@ -159,37 +159,18 @@ pub enum ActionKind {
     /// radii `w/2`, `h/2`). Where `angle` is applied is not known yet.
     Ellipse { cx: f32, cy: f32, w: f32, h: f32, angle: f32 },
     /// `0x07`: place an image from [`Document::images`].
-    DrawImage {
-        dst_center: [f32; 2],
-        dst_size: [f32; 2],
-        unknown: u32,
-        src_size: [u32; 2],
-        image_id: u32,
-    },
+    DrawImage { dst_center: [f32; 2], dst_size: [f32; 2], unknown: u32, src_size: [u32; 2], image_id: u32 },
     /// `0x08`: a layer was created (the action's layer). The meaning of the
     /// argument isn't known yet.
     AddLayer(u32),
     /// `0x0c`: merge another layer into this one.
-    MergeLayer {
-        from_layer: u32,
-        opacity_src: f32,
-        opacity_dst: f32,
-        matrix: Matrix,
-        zoom: f32,
-    },
+    MergeLayer { from_layer: u32, opacity_src: f32, opacity_dst: f32, matrix: Matrix, zoom: f32 },
     /// `0x0d`: set the layer's transform.
     LayerTransform { matrix: Matrix, zoom: f32 },
     /// `0x0e`: cut a rectangle out of the layer.
     Cut { rect: [f32; 4] },
     /// `0x0f`: paste a region from another layer.
-    Paste {
-        from_layer: u32,
-        rect: [f32; 4],
-        matrix1: Matrix,
-        zoom1: f32,
-        matrix2: Matrix,
-        zoom2: f32,
-    },
+    Paste { from_layer: u32, rect: [f32; 4], matrix1: Matrix, zoom1: f32, matrix2: Matrix, zoom2: f32 },
     /// `0x33`: the view (frame of reference) for the strokes that follow.
     PenTransform { matrix: Matrix, zoom: f32 },
     /// `0x34`: brush type and settings for the strokes that follow.
@@ -243,11 +224,7 @@ impl Stroke {
     /// Whether Mischief itself accumulates in `f32` is not known yet; that
     /// matters for pixel-identical output on very long strokes.
     pub fn points(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
-        let first = (
-            self.start.x as f64,
-            self.start.y as f64,
-            self.start.pressure as f64,
-        );
+        let first = (self.start.x as f64, self.start.y as f64, self.start.pressure as f64);
         let mut x = first.0;
         let mut y = first.1;
         std::iter::once(first).chain(self.steps.iter().map(move |s| {

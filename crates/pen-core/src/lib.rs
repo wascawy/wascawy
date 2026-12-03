@@ -182,11 +182,7 @@ impl Canvas {
         if length == 0.0 {
             return carry;
         }
-        let at = |t: f32| Sample {
-            x: a.x + dx * t,
-            y: a.y + dy * t,
-            pressure: a.pressure + (b.pressure - a.pressure) * t,
-        };
+        let at = |t: f32| Sample { x: a.x + dx * t, y: a.y + dy * t, pressure: a.pressure + (b.pressure - a.pressure) * t };
         let mut pos = 0.0;
         loop {
             let to_next = self.brush.spacing(at(pos / length).pressure) - carry;
@@ -243,13 +239,7 @@ unsafe fn with<R: Default>(c: *mut Canvas, f: impl FnOnce(&mut Canvas) -> R) -> 
 /// # Safety
 /// `c` must be null or a live pointer from `pen_canvas_new`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pen_canvas_set_brush(
-    c: *mut Canvas,
-    size: f32,
-    size_min: f32,
-    opacity: f32,
-    opacity_min: f32,
-) {
+pub unsafe extern "C" fn pen_canvas_set_brush(c: *mut Canvas, size: f32, size_min: f32, opacity: f32, opacity_min: f32) {
     unsafe { with(c, |c| c.set_brush(Brush { size, size_min, opacity, opacity_min })) }
 }
 

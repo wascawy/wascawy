@@ -73,10 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let region = stats(&ours, &reference, rect);
         let result = if region.pixels == 0 { "outside the view".to_string() } else { region.to_string() };
-        println!(
-            "action {:>3} {kind:<6} size {:>4} opacity {:.2}: {result}",
-            s.action, s.pen.settings.size, s.pen.settings.opacity
-        );
+        println!("action {:>3} {kind:<6} size {:>4} opacity {:.2}: {result}", s.action, s.pen.settings.size, s.pen.settings.opacity);
     }
     println!("wrote {} and {}", out_dir.join("render.png").display(), out_dir.join("diff.png").display());
     Ok(())

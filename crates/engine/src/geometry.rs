@@ -15,8 +15,7 @@ pub fn stroke_points(stroke: &StrokeOp, fit: bool) -> Vec<P> {
     if !fit || !stroke.freehand {
         return stroke.points.clone();
     }
-    let raw: Vec<Sample> =
-        stroke.points.iter().map(|&(x, y, p)| Sample { x: x as f32, y: y as f32, pressure: p as f32 }).collect();
+    let raw: Vec<Sample> = stroke.points.iter().map(|&(x, y, p)| Sample { x: x as f32, y: y as f32, pressure: p as f32 }).collect();
     process_scaled(&raw, 0, FitScale::new(1.0)).into_iter().map(|s| (s.x as f64, s.y as f64, s.pressure as f64)).collect()
 }
 
