@@ -399,6 +399,83 @@ coordinates equal file coordinates with y flipped (`png_y = 1320 − y`).
 For example the stroke starting at file (1281, 1071) starts at PNG
 (1281, 249). Usable as a reference image for rendering tests.
 
+## Menus and shortcuts (observed)
+
+Sources: `English.lproj/MainMenu.nib` (paid edition; decoded as a keyed
+archive, `NSMenuItem` titles and key equivalents), the shortcut sheet
+`hotkeys_ImagePaid.png` (shown by Help ▸ Shortcut Keys), and the dialog
+nibs. Almost every item's action is `HandleMenuItem:` with tag 0, so the
+code dispatches on the title. `MainMenuFree.nib` (free edition) lacks Save
+Selection As, the selection items, Restore Defaults (except Restore All),
+the Layers menu and two Window items, and adds Upgrade ▸ Buy Mischief.
+
+Kurrawong status: **done**; **wire** (the feature exists, it needs the
+menu item or key); **small** / **large** (new feature); **skip** (Mischief
+business or website). On Linux, Cmd is Ctrl, and the app menu's items
+move: About to Help, Preferences to Edit, Quit to File.
+
+| Menu | Item | Key | Kurrawong |
+|---|---|---|---|
+| Mischief | About Mischief | | done (Linux: Help ▸ About) |
+| | Preferences… | Cmd+K | large: see below |
+| | Hide / Hide Others / Show All | Cmd+H / Opt+Cmd+H | done by macOS |
+| | Quit Mischief | Cmd+Q | done (Linux: File ▸ Quit, Ctrl+Q); offers to save unsaved changes, as do New and Open |
+| File | New, Open…, Save | Cmd+N/O/S | done |
+| | Open Recent ▸ (5 files) | | small |
+| | Save As… | Shift+Cmd+S | done |
+| | Save Selection As… | | small: the selection as a new document |
+| | Import Image… | Cmd+I | large: placing images (they render, but can't be added) |
+| | Export Image | Cmd+E | small: `--export` exists; needs the size dialog and format choice (below) |
+| Edit | Undo, Redo | Cmd+Z, Shift+Cmd+Z | done |
+| | Clear Canvas | | small (check what Mischief records in the file) |
+| | Reset Canvas View | Cmd+R | done (Cmd+0 also works) |
+| | View All Strokes | Shift+Cmd+R | small: fit the view to the drawing |
+| | Flip Canvas Horizontally / Vertically | Cmd+F / Cmd+U | small: a mirrored view |
+| | Deselect, Cut, Copy, Paste | Cmd+D/X/C/V | done |
+| | Transform Selection (sheet: Free Transform) | Cmd+T | wire: selections already move, scale and rotate |
+| | Restore Defaults ▸ Brushes, Paper, Layout, All | | small |
+| Layers | New Layer | Shift+Cmd+N | done |
+| | Delete Layer | | done |
+| | Flip Layer Horizontally / Vertically | Shift+Cmd+F / Shift+Cmd+U | small: a layer transform with scale −1 |
+| | Move Layer Up / Down | Cmd+] / Cmd+[ | done |
+| | Merge Layer Down (sheet: Merge Layers) | Shift+Cmd+E (sheet only) | done |
+| Window | Activate Window Opacity (toggle) | Cmd+W | small: a see-through window for tracing (may not work on Wayland) |
+| | Increase / Decrease Window Opacity | > / < | small, with the above |
+| | Hide Interface | Tab | done |
+| | Restore Layout | | small |
+| | Color / Brush / Layer Panel, Toolbar | | small: per-panel toggles |
+| | Shape and Selection, Window Opacity, Undo/Redo | | small: toggles for Mischief's small tool panels |
+| Help | Mischief Help…, Support Center…, Rate Us | Cmd+? | skip (Kurrawong: a link to its README instead) |
+| | Sample Files… | | skip for now |
+| | Shortcut Keys | | small: Kurrawong's own shortcut sheet |
+
+Keys on the shortcut sheet but in no menu:
+
+| Group | Keys | Kurrawong |
+|---|---|---|
+| Brush | `[` or X smaller, `]` or C larger | small |
+| Brush | 1–9, 0: opacity 10–100% | small |
+| Tools | Z zoom, R rotate, H pan | done |
+| Tools | + / − zoom in / out | small |
+| Tools | Space pan; B, E, I, U, M | done |
+| Pins | P new pin, L next, J previous, Cmd+L last, Cmd+J first | done (L and J stop at the ends; whether Mischief wraps is unknown) |
+| Pins | A view all pins | small |
+| Continuous transforms | Space+drag pan | done |
+| | Space+Cmd+drag zoom, Space+Shift+drag rotate (only the active layer when a layer tool is chosen) | small |
+
+Dialogs:
+
+- **Preferences** (`SketchPreferences.nib`): Cursor (Brush Size,
+  Crosshair, None, System); Freehand curve smoothing (Default, Smooth,
+  Smoother, Smoothest); Scale brush width with canvas zoom (On/Off);
+  Collect usage and performance data (skip); Show splash screen on launch;
+  buttons Defaults, Cancel, OK.
+- **Export Document Size** (`SketchImageWidth.nib`): size in pixels (width,
+  height) or in inches with a resolution in pixels/inch, then Next; the
+  save panel's accessory offers JPEG, PNG or Photoshop (.psd).
+- **Global Pen Scale** (`SketchGlobalPenScale.nib`): a slider and value,
+  Default, Cancel, OK. Not in any menu; how it's opened is unknown.
+
 ## Not yet examined
 
 - `ReadOpFromByteStream` (`0x10002dfa0`, ~30k chars decompiled): confirm
