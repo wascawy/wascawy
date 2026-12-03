@@ -859,16 +859,9 @@ void DocCanvas::selectPointer(Phase phase, QPointF pos)
             setSelectionRect({});
             return;
         }
-        if (!m_moving) {
-            if (!m_editor->begin_selection_transform(toXf(view()), rectOf(m_selection))) {
-                flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
-                m_drag = Drag::None;
-                return;
-            }
-            m_moving = true;
-            m_box0 = m_box = Box{m_selection.center(), m_selection.size(), 0};
-            emit selectionChanged();
-            emit documentChanged();
+        if (!m_moving && !beginSelectionTransform()) {
+            m_drag = Drag::None;
+            return;
         }
         m_drag = Drag::Selection;
         m_handle = h;
@@ -929,6 +922,28 @@ void DocCanvas::selectPointer(Phase phase, QPointF pos)
     if (phase == Phase::Release)
         edited();
     update();
+}
+
+// Lifts what's in the selection so it can be moved, scaled and rotated.
+bool DocCanvas::beginSelectionTransform()
+{
+    if (!m_editor->begin_selection_transform(toXf(view()), rectOf(m_selection))) {
+        flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
+        return false;
+    }
+    m_moving = true;
+    m_box0 = m_box = Box{m_selection.center(), m_selection.size(), 0};
+    emit selectionChanged();
+    emit documentChanged();
+    return true;
+}
+
+void DocCanvas::transformSelection()
+{
+    if (m_moving || m_selection.isEmpty())
+        return;
+    if (beginSelectionTransform())
+        update();
 }
 
 void DocCanvas::finishSelection()

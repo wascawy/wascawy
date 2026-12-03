@@ -307,6 +307,11 @@ ApplicationWindow {
     }
     Action { id: pasteAction; text: "Paste"; shortcut: StandardKey.Paste; enabled: canvas.canPaste; onTriggered: canvas.pasteSelection() }
     Action {
+        id: transformSelectionAction; text: "Transform Selection"; shortcut: "Ctrl+T"
+        enabled: canvas.selection.length > 0 && !canvas.movingSelection
+        onTriggered: canvas.transformSelection()
+    }
+    Action {
         id: deselectAction; text: "Deselect"; shortcut: "Ctrl+D"
         enabled: canvas.selection.length > 0
         onTriggered: canvas.deselect()
@@ -434,6 +439,7 @@ ApplicationWindow {
             SystemMenuItem { action: cutAction }
             SystemMenuItem { action: copyAction }
             SystemMenuItem { action: pasteAction }
+            SystemMenuItem { action: transformSelectionAction }
         }
         SystemMenu {
             title: "Layers"

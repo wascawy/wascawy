@@ -117,6 +117,10 @@ public:
     Q_INVOKABLE void copySelection();
     Q_INVOKABLE void pasteSelection();
     Q_INVOKABLE void deselect();
+    // Edit > Transform Selection (Cmd+T): starts moving the selection, as
+    // a press inside it does, so its handles show (Mischief:
+    // appProcessInitXformSelection). Does nothing without a selection.
+    Q_INVOKABLE void transformSelection();
     Q_INVOKABLE void goToPin(int index);
     Q_INVOKABLE void addPin();
     Q_INVOKABLE void removePin(int index);
@@ -167,6 +171,7 @@ private:
     std::array<QPointF, 4> boxCorners(const Box &b) const;
     // Ends a selection move (keeping it) and drops the selection.
     void finishSelection();
+    bool beginSelectionTransform();
     void setSelectionRect(const QRectF &r);
     bool activeLayerVisible() const;
     // Shapes: the shape being drawn, as the bridge takes it (kind, values).

@@ -731,6 +731,33 @@ private slots:
         QVERIFY(!m_canvas->canUndo()); // only the stroke was there to undo
     }
 
+    // Edit > Transform Selection starts the move without a press; then a
+    // drag anywhere inside moves it as usual. Nothing happens without a
+    // selection, and a hidden layer is refused.
+    void transformSelectionCommand()
+    {
+        drag(QPoint(80, 150), QPoint(320, 150));
+        m_canvas->setMode(9);
+        m_canvas->transformSelection(); // no selection yet
+        QVERIFY(!m_canvas->movingSelection());
+        drag(QPoint(150, 100), QPoint(250, 200));
+        m_canvas->transformSelection();
+        QVERIFY(m_canvas->movingSelection());
+        QCOMPARE(m_canvas->selection().size(), 4);
+        m_canvas->transformSelection(); // already moving: unchanged
+        QVERIFY(m_canvas->movingSelection());
+        drag(QPoint(200, 150), QPoint(200, 60));
+        QTest::keyClick(m_win, Qt::Key_Return);
+        QVERIFY(!m_canvas->movingSelection());
+        QVERIFY(ed().snapshot()->ops().size() > 1);
+
+        m_canvas->setLayerVisible(0, false);
+        drag(QPoint(150, 100), QPoint(250, 200));
+        m_canvas->transformSelection();
+        QVERIFY(!m_canvas->movingSelection());
+        QVERIFY(m_canvas->status().contains(QStringLiteral("hidden"), Qt::CaseInsensitive));
+    }
+
     void changingToolFinishesAMove()
     {
         drag(QPoint(80, 150), QPoint(320, 150));
