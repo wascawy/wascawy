@@ -184,6 +184,7 @@ mod ffi {
         /// A snapshot for rendering these layers' thumbnails, on any thread.
         fn thumbnails(self: &Editor, layers: &[u32]) -> Box<Thumbnails>;
         fn clear_active_layer(self: &mut Editor) -> bool;
+        fn clear_canvas(self: &mut Editor) -> bool;
         fn merge_active_layer_down(self: &mut Editor) -> bool;
         /// Selections: `rect` is x, y, w, h in output pixels (y up) for
         /// the view. Copy and cut are false for a hidden layer or an empty
@@ -462,6 +463,9 @@ impl Editor {
     }
     fn clear_active_layer(&mut self) -> bool {
         self.0.clear_active_layer()
+    }
+    fn clear_canvas(&mut self) -> bool {
+        self.0.clear_canvas()
     }
     fn merge_active_layer_down(&mut self) -> bool {
         self.0.merge_active_layer_down()

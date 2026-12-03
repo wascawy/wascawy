@@ -576,14 +576,37 @@ impl Editor {
             return false;
         }
         self.checkpoint_with_props();
+        let from = self.art.document.actions.len();
+        self.push_clear(layer);
+        self.sync_layers();
+        self.extend_scene(from);
+        true
+    }
+
+    /// Clears every layer in the display order, hidden ones too, as one
+    /// undo step, like Mischief's Edit ▸ Clear Canvas (`gfxClearAllLayers`
+    /// records a clear for each layer). False if there are no layers.
+    pub fn clear_canvas(&mut self) -> bool {
+        if self.art.document.layer_order.is_empty() {
+            return false;
+        }
+        self.checkpoint_with_props();
+        let from = self.art.document.actions.len();
+        for layer in self.art.document.layer_order.clone() {
+            self.push_clear(layer);
+        }
+        self.sync_layers();
+        self.extend_scene(from);
+        true
+    }
+
+    /// Resets a layer's transform and appends a cut covering all of it.
+    fn push_clear(&mut self, layer: u32) {
         let d = &mut self.art.document;
         let l = &mut d.layers[layer as usize];
         (l.matrix, l.zoom) = (IDENTITY, 1.0);
         const FAR: f32 = CLEAR_SIZE / 2.0;
         d.actions.push(Action { layer, kind: ActionKind::Cut { rect: [-FAR, -FAR, 2.0 * FAR, 2.0 * FAR] } });
-        self.sync_layers();
-        self.extend_scene(self.art.document.actions.len() - 1);
-        true
     }
 
     /// Merges the active layer into the one below it, like Mischief: a
@@ -1556,6 +1579,23 @@ mod layer_command_tests {
         assert_scene_fresh(&e);
         assert!(e.redo());
         assert!(ink_at(&mut e, 200, 100) < 0.01);
+        assert_scene_fresh(&e);
+    }
+
+    #[test]
+    fn clear_canvas_clears_every_layer_in_one_step() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        let top = e.add_layer();
+        draw(&mut e, 200.0);
+        e.set_layer_visible(top, false); // hidden layers are cleared too
+        assert!(e.clear_canvas());
+        assert!(ink_at(&mut e, 200, 100) < 0.01, "bottom layer still has ink");
+        e.set_layer_visible(top, true);
+        assert!(ink_at(&mut e, 200, 200) < 0.01, "hidden layer still has ink");
+        assert_scene_fresh(&e);
+        assert!(e.undo());
+        assert!(ink_at(&mut e, 200, 100) > 0.9 && ink_at(&mut e, 200, 200) > 0.9, "one undo brings both back");
         assert_scene_fresh(&e);
     }
 

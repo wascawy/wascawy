@@ -447,6 +447,19 @@ void DocCanvas::clearActiveLayer()
         flashStatus(kHiddenLayer);
 }
 
+void DocCanvas::clearCanvas()
+{
+    finishSelection();
+    if (m_editor->clear_canvas())
+        edited();
+}
+
+void DocCanvas::flipLayer(bool horizontally)
+{
+    finishSelection();
+    transformLayer(aboutCentre(horizontally ? Affine2{-1, 0, 0, 1, 0, 0} : Affine2{1, 0, 0, -1, 0, 0}), 1.0);
+}
+
 void DocCanvas::mergeActiveLayerDown()
 {
     if (m_editor->merge_active_layer_down())
@@ -552,6 +565,28 @@ void DocCanvas::resetView()
     m_user = {};
     emit viewChanged();
     update();
+}
+
+Affine2 DocCanvas::aboutCentre(const Affine2 &xf) const
+{
+    const QPointF c = outputCentre();
+    return Affine2::translate(c.x(), c.y()) * xf * Affine2::translate(-c.x(), -c.y());
+}
+
+// Like Mischief, these first finish a selection being moved (its box is in
+// window pixels).
+void DocCanvas::flipCanvas(bool horizontally)
+{
+    if (m_moving)
+        finishSelection();
+    setView(aboutCentre(horizontally ? Affine2{-1, 0, 0, 1, 0, 0} : Affine2{1, 0, 0, -1, 0, 0}) * view());
+}
+
+void DocCanvas::zoomStep(bool in)
+{
+    if (m_moving)
+        finishSelection();
+    setView(aboutCentre(Affine2::scale(in ? 1.5 : 2.0 / 3.0)) * view());
 }
 
 void DocCanvas::zoomAt(QPointF itemPos, double factor)

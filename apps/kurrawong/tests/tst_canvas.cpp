@@ -758,6 +758,71 @@ private slots:
         QVERIFY(m_canvas->status().contains(QStringLiteral("hidden"), Qt::CaseInsensitive));
     }
 
+    // ---- Flip, zoom keys, Clear Canvas -----------------------------------------
+
+    // Flip Canvas mirrors the view about the window centre; twice undoes it.
+    // + and − zoom ×1.5 and ×⅔ about the centre.
+    void flipCanvasAndZoomSteps()
+    {
+        tiltView();
+        const Affine2 v0 = view();
+        const QPointF c = m_canvas->outputCentre();
+        const Affine2 toC = Affine2::translate(c.x(), c.y()), fromC = Affine2::translate(-c.x(), -c.y());
+        m_canvas->flipCanvas(true);
+        QVERIFY2(near(view(), toC * Affine2{-1, 0, 0, 1, 0, 0} * fromC * v0), qPrintable(describe(view())));
+        m_canvas->flipCanvas(true);
+        QVERIFY(near(view(), v0));
+        m_canvas->flipCanvas(false);
+        QVERIFY(near(view(), toC * Affine2{1, 0, 0, -1, 0, 0} * fromC * v0));
+        m_canvas->flipCanvas(false);
+        m_canvas->zoomStep(true);
+        QVERIFY(near(view(), toC * Affine2::scale(1.5) * fromC * v0));
+        QVERIFY(std::abs(m_canvas->zoom() - 1.5 * v0.uniformScale()) < 1e-6);
+        m_canvas->zoomStep(false);
+        QVERIFY(near(view(), v0));
+        QVERIFY(!m_canvas->canUndo()); // view changes aren't edits
+    }
+
+    // Flip Layer mirrors the active layer as seen on screen, about the
+    // window centre, as one undoable layer transform; hidden layers refuse.
+    void flipLayerMirrorsAboutTheCentre()
+    {
+        tiltView();
+        drag(QPoint(80, 150), QPoint(200, 120));
+        const Affine2 before = layerMatrix(0);
+        m_canvas->flipLayer(true);
+        const QPointF c = m_canvas->outputCentre();
+        const Affine2 xf = Affine2::translate(c.x(), c.y()) * Affine2{-1, 0, 0, 1, 0, 0} * Affine2::translate(-c.x(), -c.y());
+        const Affine2 want = view().inverse() * xf * view() * before;
+        QVERIFY2(near(layerMatrix(0), want), qPrintable(describe(layerMatrix(0))));
+        m_canvas->flipLayer(true);
+        QVERIFY(near(layerMatrix(0), before));
+        m_canvas->undo();
+        m_canvas->undo();
+        QVERIFY(near(layerMatrix(0), before));
+        m_canvas->undo(); // the stroke
+        QVERIFY(!m_canvas->canUndo());
+
+        m_canvas->setLayerVisible(0, false);
+        m_canvas->flipLayer(false);
+        QVERIFY(!m_canvas->canUndo());
+        QVERIFY(m_canvas->status().contains(QStringLiteral("hidden"), Qt::CaseInsensitive));
+    }
+
+    // Clear Canvas clears every layer, hidden ones too, in one undo step.
+    void clearCanvasIsOneStep()
+    {
+        drag(QPoint(80, 150), QPoint(320, 150));
+        m_canvas->addLayer();
+        drag(QPoint(80, 100), QPoint(320, 100));
+        m_canvas->setLayerVisible(m_canvas->activeLayer(), false);
+        const size_t ops = ed().snapshot()->ops().size();
+        m_canvas->clearCanvas();
+        QVERIFY(ed().snapshot()->ops().size() > ops);
+        m_canvas->undo();
+        QCOMPARE(ed().snapshot()->ops().size(), ops);
+    }
+
     void changingToolFinishesAMove()
     {
         drag(QPoint(80, 150), QPoint(320, 150));
