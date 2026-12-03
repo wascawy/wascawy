@@ -338,15 +338,22 @@ ApplicationWindow {
     // the desktop's colours (SystemPalette, so it follows light/dark). The
     // palette is set on the bar and on each menu: the window's palette comes
     // from the Basic style (pure black in dark mode), and menus are popups
-    // that don't inherit the bar's.
+    // that don't inherit the bar's. Text colours are set per state so
+    // disabled items are greyed out.
     SystemPalette { id: systemPalette }
+    SystemPalette { id: disabledPalette; colorGroup: SystemPalette.Disabled }
     component SystemMenuBar: Fusion.MenuBar {
         palette {
-            window: systemPalette.window; windowText: systemPalette.windowText
-            button: systemPalette.button; buttonText: systemPalette.buttonText
+            window: systemPalette.window
+            button: systemPalette.button
             highlight: systemPalette.highlight; highlightedText: systemPalette.highlightedText
             light: systemPalette.light; midlight: systemPalette.midlight; mid: systemPalette.mid
             dark: systemPalette.dark; shadow: systemPalette.shadow
+            // Text colours per state; set for all states at once, the
+            // disabled colour could be overwritten.
+            active { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            inactive { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            disabled { windowText: disabledPalette.windowText; text: disabledPalette.text; buttonText: disabledPalette.buttonText }
         }
     }
     // Fusion's menu background (outline and faint shadow in its colours),
@@ -373,12 +380,17 @@ ApplicationWindow {
             }
         }
         palette {
-            window: systemPalette.window; windowText: systemPalette.windowText
-            base: systemPalette.base; text: systemPalette.text
-            button: systemPalette.button; buttonText: systemPalette.buttonText
+            window: systemPalette.window
+            base: systemPalette.base
+            button: systemPalette.button
             highlight: systemPalette.highlight; highlightedText: systemPalette.highlightedText
             light: systemPalette.light; midlight: systemPalette.midlight; mid: systemPalette.mid
             dark: systemPalette.dark; shadow: systemPalette.shadow
+            // Text colours per state; set for all states at once, the
+            // disabled colour could be overwritten.
+            active { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            inactive { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            disabled { windowText: disabledPalette.windowText; text: disabledPalette.text; buttonText: disabledPalette.buttonText }
         }
     }
     // Fusion's menu item with a rounded highlight.
