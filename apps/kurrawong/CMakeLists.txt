@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(kurrawong LANGUAGES CXX)
+# The app version, shown in About and the macOS bundle.
+project(kurrawong VERSION 0.1.0 LANGUAGES CXX)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -59,6 +60,11 @@ qt_add_resources(kurrawong "fonts" PREFIX "/" FILES fonts/Roboto-Regular.ttf)
 kurrawong_add_shaders(kurrawong)
 
 target_link_libraries(kurrawong PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate kw_bridge)
+target_compile_definitions(kurrawong PRIVATE KURRAWONG_VERSION="${PROJECT_VERSION}")
+set_target_properties(kurrawong PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME Kurrawong
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
 
 # macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
 if(APPLE)

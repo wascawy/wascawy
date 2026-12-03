@@ -102,10 +102,52 @@ ApplicationWindow {
         setPalettes(palettes, i)
     }
     function save() {
-        if (canvas.savePath.toString() === "")
+        saveThen(null)
+    }
+    // Saves, then runs `then` (if given) once the drawing is safely saved.
+    // A drawing never saved by Kurrawong asks for a file name first.
+    property var afterSave: null
+    function saveThen(then) {
+        if (canvas.savePath.toString() === "") {
+            afterSave = then
             saveDialog.open()
-        else
-            canvas.saveAs(canvas.savePath)
+        } else if (canvas.saveAs(canvas.savePath) && then) {
+            then()
+        }
+    }
+    // Runs `action` (new, open, quit), first offering to save unsaved
+    // changes: Save, Don't Save or Cancel.
+    property var afterUnsaved: null
+    function confirmUnsaved(action) {
+        if (!canvas.modified) {
+            action()
+            return
+        }
+        afterUnsaved = action
+        unsavedDialog.open()
+    }
+    property bool quitting: false
+    function quit() {
+        confirmUnsaved(() => { app.quitting = true; app.close() })
+    }
+    onClosing: close => {
+        if (!quitting && canvas.modified) {
+            close.accepted = false
+            quit()
+        }
+    }
+
+    // Pins: the selected one is shared by the Layers panel and the keys.
+    property int selectedPin: 0
+    function goToPin(i) {
+        if (canvas.pins.length === 0)
+            return
+        selectedPin = Math.max(0, Math.min(canvas.pins.length - 1, i))
+        canvas.goToPin(selectedPin)
+    }
+    function newPin() {
+        canvas.addPin()
+        selectedPin = Math.max(0, canvas.pins.length - 1)
     }
 
     Settings {
@@ -222,21 +264,37 @@ ApplicationWindow {
     }
 
     // ---- Keys and menus ----
+    // Laid out like Mischief's menus and shortcut sheet (docs/re-notes.md,
+    // "Menus and shortcuts"). "Ctrl" is Cmd on macOS.
     Shortcut { sequence: "B"; onActivated: { canvas.mode = 0; app.erasing = false } }
     Shortcut { sequence: "E"; onActivated: { canvas.mode = 0; app.erasing = true } }
     Shortcut { sequence: "I"; onActivated: canvas.mode = 7 }
     Shortcut { sequence: "U"; onActivated: canvas.mode = 8 }
     Shortcut { sequence: "M"; onActivated: canvas.mode = 9 }
-    Shortcut { sequence: "Tab"; onActivated: app.panelsVisible = !app.panelsVisible }
+    Shortcut { sequence: "Z"; onActivated: canvas.mode = 1 }
+    Shortcut { sequence: "H"; onActivated: canvas.mode = 2 }
+    Shortcut { sequence: "R"; onActivated: canvas.mode = 3 }
+    // Pins: P new, L next, J previous, Ctrl+L last, Ctrl+J first.
+    Shortcut { sequence: "P"; onActivated: app.newPin() }
+    Shortcut { sequence: "L"; onActivated: app.goToPin(app.selectedPin + 1) }
+    Shortcut { sequence: "J"; onActivated: app.goToPin(app.selectedPin - 1) }
+    Shortcut { sequence: "Ctrl+L"; onActivated: app.goToPin(canvas.pins.length - 1) }
+    Shortcut { sequence: "Ctrl+J"; onActivated: app.goToPin(0) }
+    // Kurrawong's earlier key for Reset Canvas View.
+    Shortcut { sequence: "Ctrl+0"; onActivated: canvas.resetView() }
 
     // Menu commands. Their shortcuts are registered by the Actions
     // themselves, so they work whether or not a menu bar is shown.
-    Action { id: newAction; text: "New"; shortcut: StandardKey.New; onTriggered: canvas.newDocument() }
-    Action { id: openAction; text: "Open…"; shortcut: StandardKey.Open; onTriggered: openDialog.open() }
+    readonly property bool macOS: Qt.platform.os === "osx"
+    Action { id: aboutAction; text: "About Kurrawong"; onTriggered: aboutDialog.open() }
+    Action { id: quitAction; text: "Quit"; shortcut: StandardKey.Quit; onTriggered: app.quit() }
+    Action { id: newAction; text: "New"; shortcut: StandardKey.New; onTriggered: app.confirmUnsaved(() => canvas.newDocument()) }
+    Action { id: openAction; text: "Open…"; shortcut: StandardKey.Open; onTriggered: app.confirmUnsaved(() => openDialog.open()) }
     Action { id: saveAction; text: "Save"; shortcut: StandardKey.Save; onTriggered: app.save() }
     Action { id: saveAsAction; text: "Save As…"; shortcut: StandardKey.SaveAs; onTriggered: saveDialog.open() }
     Action { id: undoAction; text: "Undo"; shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
     Action { id: redoAction; text: "Redo"; shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
+    Action { id: resetViewAction; text: "Reset Canvas View"; shortcut: "Ctrl+R"; onTriggered: canvas.resetView() }
     Action {
         id: cutAction; text: "Cut"; shortcut: StandardKey.Cut
         enabled: canvas.selection.length > 0 && !canvas.movingSelection
@@ -253,10 +311,23 @@ ApplicationWindow {
         enabled: canvas.selection.length > 0
         onTriggered: canvas.deselect()
     }
-    Action { id: resetViewAction; text: "Reset View"; shortcut: "Ctrl+0"; onTriggered: canvas.resetView() }
+    // Layers. canvas.layers runs top to bottom.
+    readonly property bool activeIsTop: canvas.layers.length > 0 && canvas.layers[0].index === canvas.activeLayer
+    readonly property bool activeIsBottom: canvas.layers.length > 0
+        && canvas.layers[canvas.layers.length - 1].index === canvas.activeLayer
+    Action { id: newLayerAction; text: "New Layer"; shortcut: "Ctrl+Shift+N"; onTriggered: canvas.addLayer() }
+    Action { id: deleteLayerAction; text: "Delete Layer"; enabled: canvas.layers.length > 1; onTriggered: canvas.deleteActiveLayer() }
+    Action { id: layerUpAction; text: "Move Layer Up"; shortcut: "Ctrl+]"; enabled: !app.activeIsTop; onTriggered: canvas.moveActiveLayer(true) }
+    Action { id: layerDownAction; text: "Move Layer Down"; shortcut: "Ctrl+["; enabled: !app.activeIsBottom; onTriggered: canvas.moveActiveLayer(false) }
     Action {
-        id: panelsAction
-        text: app.panelsVisible ? "Hide Panels" : "Show Panels"
+        id: mergeDownAction; text: "Merge Layer Down"; shortcut: "Ctrl+Shift+E"
+        enabled: canvas.layers.length > 1 && !app.activeIsBottom
+        onTriggered: canvas.mergeActiveLayerDown()
+    }
+    Action {
+        id: interfaceAction
+        text: app.panelsVisible ? "Hide Interface" : "Show Interface"
+        shortcut: "Tab"
         onTriggered: app.panelsVisible = !app.panelsVisible
     }
     ActionGroup { id: panelSizeGroup }
@@ -267,50 +338,116 @@ ApplicationWindow {
     // the desktop's colours (SystemPalette, so it follows light/dark). The
     // palette is set on the bar and on each menu: the window's palette comes
     // from the Basic style (pure black in dark mode), and menus are popups
-    // that don't inherit the bar's.
+    // that don't inherit the bar's. Text colours are set per state so
+    // disabled items are greyed out.
     SystemPalette { id: systemPalette }
+    SystemPalette { id: disabledPalette; colorGroup: SystemPalette.Disabled }
     component SystemMenuBar: Fusion.MenuBar {
         palette {
-            window: systemPalette.window; windowText: systemPalette.windowText
-            button: systemPalette.button; buttonText: systemPalette.buttonText
+            window: systemPalette.window
+            button: systemPalette.button
             highlight: systemPalette.highlight; highlightedText: systemPalette.highlightedText
             light: systemPalette.light; midlight: systemPalette.midlight; mid: systemPalette.mid
             dark: systemPalette.dark; shadow: systemPalette.shadow
+            // Text colours per state; set for all states at once, the
+            // disabled colour could be overwritten.
+            active { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            inactive { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            disabled { windowText: disabledPalette.windowText; text: disabledPalette.text; buttonText: disabledPalette.buttonText }
         }
     }
+    // Fusion's menu background (outline and faint shadow in its colours),
+    // with rounded corners. The padding keeps the square highlight of the
+    // first and last items inside them.
     component SystemMenu: Fusion.Menu {
+        id: systemMenu
+        padding: 4
+        delegate: SystemMenuItem {} // for items made from Actions
+        background: Rectangle {
+            implicitWidth: 200
+            implicitHeight: 20
+            radius: 6
+            color: systemMenu.palette.base
+            border.color: Qt.darker(systemMenu.palette.window, 1.4)
+            Rectangle {
+                z: -1
+                x: 1; y: 1
+                width: parent.width
+                height: parent.height
+                radius: parent.radius
+                color: systemMenu.palette.shadow
+                opacity: 0.2
+            }
+        }
         palette {
-            window: systemPalette.window; windowText: systemPalette.windowText
-            base: systemPalette.base; text: systemPalette.text
-            button: systemPalette.button; buttonText: systemPalette.buttonText
+            window: systemPalette.window
+            base: systemPalette.base
+            button: systemPalette.button
             highlight: systemPalette.highlight; highlightedText: systemPalette.highlightedText
             light: systemPalette.light; midlight: systemPalette.midlight; mid: systemPalette.mid
             dark: systemPalette.dark; shadow: systemPalette.shadow
+            // Text colours per state; set for all states at once, the
+            // disabled colour could be overwritten.
+            active { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            inactive { windowText: systemPalette.windowText; text: systemPalette.text; buttonText: systemPalette.buttonText }
+            disabled { windowText: disabledPalette.windowText; text: disabledPalette.text; buttonText: disabledPalette.buttonText }
+        }
+    }
+    // Fusion's menu item with a rounded highlight.
+    component SystemMenuItem: Fusion.MenuItem {
+        id: systemMenuItem
+        background: Rectangle {
+            implicitWidth: 200
+            implicitHeight: 20
+            radius: 4
+            color: systemMenuItem.palette.highlight
+            visible: systemMenuItem.down || systemMenuItem.highlighted
         }
     }
     menuBar: SystemMenuBar {
         SystemMenu {
+            id: fileMenu
             title: "File"
-            Fusion.MenuItem { action: newAction }
-            Fusion.MenuItem { action: openAction }
+            SystemMenuItem { action: newAction }
+            SystemMenuItem { action: openAction }
             Fusion.MenuSeparator {}
-            Fusion.MenuItem { action: saveAction }
-            Fusion.MenuItem { action: saveAsAction }
+            SystemMenuItem { action: saveAction }
+            SystemMenuItem { action: saveAsAction }
+            // Quit ends the File menu, except on macOS, which has it in the
+            // application menu. Added here because macOS's native menus
+            // ignore `visible: false` on separators.
+            Component.onCompleted: {
+                if (!app.macOS) {
+                    fileMenu.addItem(menuSeparator.createObject(fileMenu))
+                    fileMenu.addAction(quitAction)
+                }
+            }
         }
         SystemMenu {
             title: "Edit"
-            Fusion.MenuItem { action: undoAction }
-            Fusion.MenuItem { action: redoAction }
+            SystemMenuItem { action: undoAction }
+            SystemMenuItem { action: redoAction }
             Fusion.MenuSeparator {}
-            Fusion.MenuItem { action: cutAction }
-            Fusion.MenuItem { action: copyAction }
-            Fusion.MenuItem { action: pasteAction }
-            Fusion.MenuItem { action: deselectAction }
+            SystemMenuItem { action: resetViewAction }
+            Fusion.MenuSeparator {}
+            SystemMenuItem { action: deselectAction }
+            SystemMenuItem { action: cutAction }
+            SystemMenuItem { action: copyAction }
+            SystemMenuItem { action: pasteAction }
         }
         SystemMenu {
-            title: "View"
-            Fusion.MenuItem { action: resetViewAction }
-            Fusion.MenuItem { action: panelsAction }
+            title: "Layers"
+            SystemMenuItem { action: newLayerAction }
+            SystemMenuItem { action: deleteLayerAction }
+            Fusion.MenuSeparator {}
+            SystemMenuItem { action: layerUpAction }
+            SystemMenuItem { action: layerDownAction }
+            SystemMenuItem { action: mergeDownAction }
+        }
+        SystemMenu {
+            title: "Window"
+            SystemMenuItem { action: interfaceAction }
+            Fusion.MenuSeparator {}
             SystemMenu {
                 title: "Panel Size"
                 Action { text: "Small (like Mischief)"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
@@ -318,6 +455,39 @@ ApplicationWindow {
                 Action { text: "Large"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
             }
         }
+        SystemMenu {
+            title: "Help"
+            // On macOS this moves to the application menu.
+            SystemMenuItem { action: aboutAction }
+        }
+    }
+
+    Component { id: menuSeparator; Fusion.MenuSeparator {} }
+
+    MessageDialog {
+        id: unsavedDialog
+        text: "Do you want to save the changes to “" + canvas.documentName + "”?"
+        informativeText: "Your changes will be lost if you don't save them."
+        buttons: MessageDialog.Save | MessageDialog.Discard | MessageDialog.Cancel
+        onButtonClicked: (button, role) => {
+            const action = app.afterUnsaved
+            app.afterUnsaved = null
+            if (button === MessageDialog.Save)
+                app.saveThen(action)
+            else if (button === MessageDialog.Discard)
+                action()
+        }
+    }
+    MessageDialog {
+        id: aboutDialog
+        title: "About Kurrawong"
+        text: "Kurrawong " + Qt.application.version
+        informativeText: "A drawing app that opens and saves Mischief (.art) files.\n\n"
+            + "The .art decompressor and layout come from m1el's mischief-re (MIT). "
+            + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3).\n\n"
+            + "Mischief is a product of Made With Mischief, Inc. Kurrawong is not "
+            + "affiliated with it and uses none of its code or assets."
+        buttons: MessageDialog.Ok
     }
 
     FileDialog {
@@ -330,6 +500,12 @@ ApplicationWindow {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "art"
         nameFilters: ["Mischief drawings (*.art)"]
-        onAccepted: canvas.saveAs(selectedFile)
+        onAccepted: {
+            const then = app.afterSave
+            app.afterSave = null
+            if (canvas.saveAs(selectedFile) && then)
+                then()
+        }
+        onRejected: app.afterSave = null
     }
 }

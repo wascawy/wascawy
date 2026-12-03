@@ -13,7 +13,7 @@ Item {
     ColorPanel { id: colorPanel; app: layer.app; fit: 0.5; visible: app.panelsVisible; squeeze: layer.squeeze(0) }
     BrushPanel { id: brushPanel; app: layer.app; fit: 0.5; dockBottom: true; visible: app.panelsVisible; squeeze: layer.squeeze(1) }
     ToolStrip { id: toolStrip; app: layer.app; canvas: layer.canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible; squeeze: layer.squeeze(2) }
-    LayersPanel { id: layersPanel; canvas: layer.canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible; squeeze: layer.squeeze(3) }
+    LayersPanel { id: layersPanel; app: layer.app; canvas: layer.canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible; squeeze: layer.squeeze(3) }
 
     // Panels that would run into each other shrink to fit (panels.js).
     readonly property var panelInfo: [colorPanel, brushPanel, toolStrip, layersPanel].map(p => ({

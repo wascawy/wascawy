@@ -344,6 +344,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Kurrawong"));
     QCoreApplication::setApplicationName(QStringLiteral("Kurrawong"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(KURRAWONG_VERSION));
     const QStringList args = app.arguments();
 
     if (args.size() >= 5 && args[1] == QLatin1String("--export")) {

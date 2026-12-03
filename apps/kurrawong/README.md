@@ -34,8 +34,16 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Input: pen (window tablet events, plus the macOS native fallback when Qt
   delivers the pen as a mouse) or left mouse button. Middle button or
   Space + drag pans; two-finger scroll pans; pinch or Cmd/Ctrl + scroll
-  zooms. Keys: B brush, E eraser, I colour picker, U shapes, M selection, Tab hides the
-  panels, Cmd+0 (Ctrl+0 on Linux) resets the view, plus the usual New/Open/Save/Undo/Redo.
+  zooms. Keys follow Mischief's shortcut sheet: B brush, E eraser, I colour
+  picker, U shapes, M selection, Z zoom, H pan, R rotate, Tab hides the
+  interface; pins: P new, L next, J previous, Cmd+L last, Cmd+J first.
+- Menus follow Mischief's (see `docs/re-notes.md`, "Menus and
+  shortcuts"; Cmd is Ctrl on Linux): File (New, Open, Save, Save As; Quit
+  on Linux), Edit (Undo, Redo, Reset Canvas View Cmd+R (Cmd+0 also works),
+  Deselect, Cut, Copy, Paste), Layers (New Layer Shift+Cmd+N, Delete
+  Layer, Move Layer Up/Down Cmd+]/[, Merge Layer Down Shift+Cmd+E), Window
+  (Hide Interface, Panel Size) and Help (About; in the application menu on
+  macOS). New, Open and Quit offer to save unsaved changes first.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never
   overwritten until you choose Save As.
