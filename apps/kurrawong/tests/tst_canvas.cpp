@@ -791,6 +791,46 @@ private slots:
         QCOMPARE(run(QStringLiteral("load(JSON.stringify([{name: 'X', colors: ['#010203']}]), '')[0].colors.length")).toInt(), 18);
     }
 
+    // ---- Panel fitting (panels.js) -------------------------------------------
+
+    void panelsShrinkRatherThanOverlap()
+    {
+        QFile f(QStringLiteral(KURRAWONG_SOURCE_DIR "/panels.js"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QString code = QString::fromUtf8(f.readAll());
+        code.remove(QStringLiteral(".pragma library"));
+        QJSEngine js;
+        QVERIFY(!js.evaluate(code).isError());
+        // Colour (top left), brushes (bottom left), tools (top right), layers
+        // (bottom right), sizes as on screen.
+        js.evaluate(QStringLiteral(
+            "var ps = ["
+            " {visible: true, right: false, bottom: false, mx: 12, my: 12, w: 186, h: 400},"
+            " {visible: true, right: false, bottom: true, mx: 12, my: 12, w: 120, h: 300},"
+            " {visible: true, right: true, bottom: false, mx: 12, my: 12, w: 50, h: 420},"
+            " {visible: true, right: true, bottom: true, mx: 12, my: 12, w: 300, h: 340}]"));
+        auto k = [&](int i, int w, int h) {
+            return js.evaluate(QStringLiteral("squeeze(ps, %1, %2, %3)").arg(i).arg(w).arg(h)).toNumber();
+        };
+        // Room for everything: full size.
+        for (int i = 0; i < 4; ++i)
+            QCOMPARE(k(i, 1400, 1000), 1.0);
+        // A short window: each column shares its height, with the gap.
+        const double left = (600.0 - 12 - 12 - 8) / (400 + 300), right = (600.0 - 12 - 12 - 8) / (420 + 340);
+        QCOMPARE(k(0, 1400, 600), left);
+        QCOMPARE(k(1, 1400, 600), left);
+        QCOMPARE(k(2, 1400, 600), right);
+        QVERIFY(qAbs(400 * left + 300 * left + 12 + 12 + 8 - 600) < 1e-9); // just fits
+        // Never below half size.
+        QCOMPARE(k(0, 1400, 300), 0.5);
+        // A hidden panel takes no room.
+        js.evaluate(QStringLiteral("ps[1].visible = false"));
+        QCOMPARE(k(0, 1400, 600), 1.0);
+        // A narrow window: the bottom row shares its width.
+        js.evaluate(QStringLiteral("ps[1].visible = true; ps[1].w = 400"));
+        QCOMPARE(k(3, 700, 1000), (700.0 - 12 - 12 - 8) / (400 + 300));
+    }
+
     // ---- Renderer ------------------------------------------------------------
 
     // The renderer's cached, incremental drawing (appends, undo, merges,

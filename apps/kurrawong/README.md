@@ -41,6 +41,9 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   overwritten until you choose Save As.
 - Each panel is scaled to Mischief's size (measured from its screenshots);
   View ▸ Panel Size enlarges them all: Small (Mischief, default), Medium, Large.
+  Panels stay inside the window, and two panels that would run into each
+  other (one above the other, or side by side) shrink together just
+  enough to fit, down to half size, when the window is small.
 - Brush slots, swatches, the colour and panel size are kept in the app's preferences
   (Qt `Settings`).
 

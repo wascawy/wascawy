@@ -1,5 +1,6 @@
 import QtQuick
 import "theme.js" as T
+import "panels.js" as Fit
 
 // The panels over the canvas. Kept in their own file so that, in dev mode
 // (KURRAWONG_QML_DIR), they can be reloaded from the source tree on save
@@ -9,10 +10,19 @@ Item {
     required property var app
     required property var canvas
 
-    ColorPanel { app: layer.app; fit: 0.5; visible: app.panelsVisible }
-    BrushPanel { id: brushPanel; app: layer.app; fit: 0.5; dockBottom: true; visible: app.panelsVisible }
-    ToolStrip { app: layer.app; canvas: layer.canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible }
-    LayersPanel { canvas: layer.canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible }
+    ColorPanel { id: colorPanel; app: layer.app; fit: 0.5; visible: app.panelsVisible; squeeze: layer.squeeze(0) }
+    BrushPanel { id: brushPanel; app: layer.app; fit: 0.5; dockBottom: true; visible: app.panelsVisible; squeeze: layer.squeeze(1) }
+    ToolStrip { id: toolStrip; app: layer.app; canvas: layer.canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible; squeeze: layer.squeeze(2) }
+    LayersPanel { id: layersPanel; canvas: layer.canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible; squeeze: layer.squeeze(3) }
+
+    // Panels that would run into each other shrink to fit (panels.js).
+    readonly property var panelInfo: [colorPanel, brushPanel, toolStrip, layersPanel].map(p => ({
+        visible: p.visible, right: p.dockRight, bottom: p.dockBottom, mx: p.mx, my: p.my,
+        w: p.width * p.baseScale, h: p.height * p.baseScale
+    }))
+    function squeeze(i) {
+        return Fit.squeeze(panelInfo, i, layer.width, layer.height)
+    }
 
     Rectangle {
         id: flyout

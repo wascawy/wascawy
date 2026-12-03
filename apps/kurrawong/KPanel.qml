@@ -21,14 +21,20 @@ Rectangle {
     // `fit` scales this panel's layout to Mischief's size; the window's
     // uiScale (Panel Size menu) enlarges all panels together.
     property real fit: 1
+    // Shrinks the panel when the window is too small for it and the panel
+    // across from it (set by Panels.qml; see panels.js).
+    property real squeeze: 1
     // Text size in this panel's units: about 10 px on screen, like Mischief.
     readonly property real fontSize: 10.5 / fit
-    scale: fit * (Window.window && Window.window.uiScale ? Window.window.uiScale : 1)
+    // Size on screen before squeezing.
+    readonly property real baseScale: fit * (Window.window && Window.window.uiScale ? Window.window.uiScale : 1)
+    scale: baseScale * squeeze
     transformOrigin: Item.TopLeft
     readonly property real shownWidth: width * scale
     readonly property real shownHeight: height * scale
-    x: dockRight ? parent.width - shownWidth - mx : mx
-    y: dockBottom ? parent.height - shownHeight - my : my
+    // Docked to a corner, and kept inside the window (as Mischief does).
+    x: Math.max(0, Math.min(parent.width - shownWidth, dockRight ? parent.width - shownWidth - mx : mx))
+    y: Math.max(0, Math.min(parent.height - shownHeight, dockBottom ? parent.height - shownHeight - my : my))
     // Sized by the visible content only (compact and full forms swap).
     readonly property size contentSize: {
         let w = 0, h = 0
