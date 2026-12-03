@@ -102,9 +102,14 @@ distrobox, native Wayland backend (2026-12-02):**
 4. Once, the first stroke after launch came in at 139 samples/s (5-10 ms
    apart) with tilt 0,0 throughout, and started with five samples handled
    in the same millisecond. The next stroke was normal (256/s, real tilt).
-   In the other run the first stroke was normal from the start. Trigger
-   unknown; possibly whether the pen was in range at launch.
-5. The panel's "window tablet events" total includes hover moves; the log
+   In another run the first stroke was normal from the start; a third run
+   (2026-12-03) had a slow first stroke again (130 samples/s, tilt
+   reported). Trigger unknown; possibly whether the pen was in range at
+   launch.
+5. Slow strokes wobble, mostly on diagonals (about 1 px, every 35 px):
+   a property of the AES pen hardware, also seen in Krita and Mischief.
+   See [docs/pen-wobble.md](../../docs/pen-wobble.md).
+6. The panel's "window tablet events" total includes hover moves; the log
    records only samples while the pen is down, so the counts differ.
 
 Build note for immutable Fedora (Bluefin/Silverblue): install the Qt

@@ -25,6 +25,7 @@ Australian bird; the K nods to the Qt/KDE family of apps.
   (`cargo run -p art-format --example art-dump -- file.art`)
 - `docs/art-format.md`: what is known about the file format
 - `docs/re-notes.md`: reverse-engineering notes on the original app
+- `docs/pen-wobble.md`: why slow pen strokes wobble on AES pens, and a possible fix
 
 ## Credits
 
