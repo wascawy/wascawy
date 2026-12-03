@@ -471,6 +471,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn simplify_merges_close_points_keeping_ends_and_peak_pressure() {
+        assert!(simplify(&[], 0.5).is_empty());
+        assert_eq!(simplify(&[(1.0, 2.0, 0.3)], 0.5), vec![(1.0, 2.0, 0.3)]);
+        // Points 0.1 apart: the middle ones merge; the end stays, carrying
+        // the highest pressure of the points merged into it.
+        let pts: Vec<_> = (0..=4).map(|i| (i as f64 * 0.1, 0.0, [0.2, 0.9, 0.4, 0.1, 0.3][i])).collect();
+        assert_eq!(simplify(&pts, 0.5), vec![(0.0, 0.0, 0.2), (0.4, 0.0, 0.9)]);
+        // Points further apart than the threshold are all kept.
+        let far: Vec<_> = (0..5).map(|i| (i as f64, 0.0, 0.5)).collect();
+        assert_eq!(simplify(&far, 0.5), far);
+        // A merged run's peak goes to the next kept point, not further.
+        let mix = [(0.0, 0.0, 0.1), (0.1, 0.0, 1.0), (1.0, 0.0, 0.2), (2.0, 0.0, 0.3)];
+        assert_eq!(simplify(&mix, 0.5), vec![(0.0, 0.0, 0.1), (1.0, 0.0, 1.0), (2.0, 0.0, 0.3)]);
+    }
+
+    #[test]
+    fn simplified_render_stays_close_to_full() {
+        let mut e = crate::editor::Editor::new();
+        e.begin_stroke(&crate::affine::Affine::IDENTITY, pen_core::Sample { x: 0.0, y: 0.0, pressure: 0.8 });
+        for i in 1..400 {
+            let t = i as f32 * 0.05;
+            e.add_sample(pen_core::Sample { x: t * 20.0, y: (t * 0.7).sin() * 60.0, pressure: 0.8 });
+        }
+        e.end_stroke();
+        let doc = e.document();
+        let sc = crate::replay::replay(doc);
+        let mut d = doc.clone();
+        // Zoomed out: many points per output pixel.
+        d.view_matrix = crate::editor::to_matrix(&crate::affine::Affine { a: 0.2, b: 0.0, c: 0.0, d: 0.2, tx: 10.0, ty: 40.0 });
+        let full = render(&d, &sc, 100, 80, RenderOptions::default());
+        let fast = render(&d, &sc, 100, 80, RenderOptions { simplify_px: 0.5, ..RenderOptions::default() });
+        let worst = full.pixels.iter().zip(&fast.pixels).map(|(a, b)| (a.r - b.r).abs().max((a.a - b.a).abs())).fold(0.0, f32::max);
+        assert!(full.pixels.iter().any(|p| p.r < 0.5), "stroke drawn");
+        assert!(worst < 0.1, "simplified render differs by {worst}");
+    }
+
+    #[test]
     fn marker_profile_has_a_soft_edge() {
         assert_eq!(marker_profile(10.0, 0.0), 1.0);
         assert!((marker_profile(10.0, 10.0) - 0.5).abs() < 1e-9); // half at the edge

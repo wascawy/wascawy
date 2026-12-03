@@ -72,8 +72,9 @@ public:
         m_scene.render(rhi(), cb, renderTarget(), m_view);
         if (m_pick && colorTexture())
             readPixel(cb, *m_pick);
-        if (m_resync || m_scene.redrawing())
-            update(); // the scene graph wasn't ready, or a redraw continues
+        // Readbacks complete when the next frame starts, so a pick needs one.
+        if (m_resync || m_scene.redrawing() || *m_readbacksPending > 0)
+            update(); // the scene graph wasn't ready, a redraw continues, or a pick waits
     }
 
 private:
@@ -89,7 +90,10 @@ private:
         d.setRect(QRect(at.x(), size.height() - 1 - at.y(), 1, 1)); // rows top first
         auto result = std::make_shared<QRhiReadbackResult>();
         QPointer<DocCanvas> canvas = m_canvas;
-        result->completed = [result, canvas] {
+        std::shared_ptr<int> pending = m_readbacksPending;
+        ++*pending;
+        result->completed = [result, canvas, pending] {
+            --*pending; // on the render thread, like render()
             const QByteArray &px = result->data;
             if (px.size() < 4 || !canvas)
                 return;
@@ -113,6 +117,7 @@ private:
     std::optional<QPoint> m_pick;
     QPointer<DocCanvas> m_canvas;
     std::vector<std::shared_ptr<QRhiReadbackResult>> m_readbacks;
+    std::shared_ptr<int> m_readbacksPending = std::make_shared<int>(0);
     Affine2 m_view;
     quint64 m_generation = ~0ull;
     bool m_resync = false;
@@ -672,7 +677,7 @@ std::pair<uint8_t, std::vector<float>> DocCanvas::shapeNow(QPointF to, float pre
 {
     const QPointF o = toOutput(to), a = m_shapeAnchor;
     double dx = a.x() - o.x(), dy = a.y() - o.y();
-    if (QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier) {
+    if (m_modifiers & Qt::ShiftModifier) {
         const double m = std::max(std::abs(dx), std::abs(dy));
         dx = std::copysign(m, dx);
         dy = std::copysign(m, dy);
@@ -824,6 +829,7 @@ bool DocCanvas::eventFilter(QObject *watched, QEvent *e)
 bool DocCanvas::handleWindowTablet(QTabletEvent *e)
 {
     const QPointF local = mapFromScene(e->position());
+    m_modifiers = e->modifiers();
     if (e->type() == QEvent::TabletPress) {
         // Leave presses on panels (items marked `blocksPen`) to them.
         if (!contains(local))
@@ -882,6 +888,7 @@ qreal mousePressure(const QMouseEvent *e)
 
 void DocCanvas::mousePressEvent(QMouseEvent *e)
 {
+    m_modifiers = e->modifiers();
     forceActiveFocus();
     pointer(Phase::Press, e->position(), mousePressure(e), e->button() == Qt::MiddleButton);
     e->accept();
@@ -889,11 +896,13 @@ void DocCanvas::mousePressEvent(QMouseEvent *e)
 
 void DocCanvas::mouseMoveEvent(QMouseEvent *e)
 {
+    m_modifiers = e->modifiers();
     pointer(Phase::Move, e->position(), mousePressure(e));
 }
 
 void DocCanvas::mouseReleaseEvent(QMouseEvent *e)
 {
+    m_modifiers = e->modifiers();
     pointer(Phase::Release, e->position(), mousePressure(e));
 }
 

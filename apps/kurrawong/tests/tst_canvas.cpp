@@ -1,0 +1,691 @@
+// Tests of the canvas (input → editor commands, opening, thumbnails, the
+// colour picker) and of the GPU renderer's caching. The canvas tests drive
+// a real window with synthetic mouse and key events.
+//
+//   ctest --test-dir target/kurrawong-build --output-on-failure
+
+#include <QOffscreenSurface>
+#include <QQuickWindow>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <rhi/qrhi.h>
+
+#include <cmath>
+#include <memory>
+
+#include "doccanvas.h"
+#include "scenerenderer.h"
+#include "thumbnails.h"
+
+namespace {
+
+kw::Xf toXf(const Affine2 &a)
+{
+    return {float(a.a), float(a.b), float(a.c), float(a.d), float(a.tx), float(a.ty)};
+}
+
+bool near(const Affine2 &x, const Affine2 &y, double tol = 1e-3)
+{
+    return std::abs(x.a - y.a) < tol && std::abs(x.b - y.b) < tol && std::abs(x.c - y.c) < tol
+           && std::abs(x.d - y.d) < tol && std::abs(x.tx - y.tx) < tol * 100 && std::abs(x.ty - y.ty) < tol * 100;
+}
+
+QString describe(const Affine2 &m)
+{
+    return QStringLiteral("[%1 %2 %3 %4 | %5 %6]").arg(m.a).arg(m.b).arg(m.c).arg(m.d).arg(m.tx).arg(m.ty);
+}
+
+// Largest difference between two editors' stroke geometry (∞ if their
+// layouts differ).
+double geometryDiff(const kw::Editor &x, const kw::Editor &y)
+{
+    double worst = 0;
+    auto cmp = [&](rust::Slice<const float> a, rust::Slice<const float> b) {
+        if (a.size() != b.size()) {
+            worst = INFINITY;
+            return;
+        }
+        for (size_t i = 0; i < a.size(); ++i)
+            worst = std::max(worst, double(std::abs(a[i] - b[i])));
+    };
+    cmp(x.scene_marker(), y.scene_marker());
+    cmp(x.scene_chisel(), y.scene_chisel());
+    cmp(x.scene_pencil(), y.scene_pencil());
+    cmp(x.scene_fill(), y.scene_fill());
+    if (x.snapshot()->ops().size() != y.snapshot()->ops().size())
+        worst = INFINITY;
+    return worst;
+}
+
+// An offscreen GPU target for the renderer tests.
+struct Offscreen
+{
+    std::unique_ptr<QOffscreenSurface> surface;
+    std::unique_ptr<QRhi> rhi;
+    std::unique_ptr<QRhiTexture> tex;
+    std::unique_ptr<QRhiRenderBuffer> ds;
+    std::unique_ptr<QRhiTextureRenderTarget> rt;
+    std::unique_ptr<QRhiRenderPassDescriptor> rp;
+    QSize size;
+
+    bool create(QSize s)
+    {
+        size = s;
+#if defined(Q_OS_MACOS)
+        QRhiMetalInitParams params;
+        rhi.reset(QRhi::create(QRhi::Metal, &params));
+#else
+        QRhiGles2InitParams params;
+        surface.reset(QRhiGles2InitParams::newFallbackSurface());
+        params.fallbackSurface = surface.get();
+        rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
+#endif
+        if (!rhi)
+            return false;
+        tex.reset(rhi->newTexture(QRhiTexture::RGBA8, s, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+        tex->create();
+        ds.reset(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, s));
+        ds->create();
+        QRhiTextureRenderTargetDescription desc{QRhiColorAttachment(tex.get())};
+        desc.setDepthStencilBuffer(ds.get());
+        rt.reset(rhi->newTextureRenderTarget(desc));
+        rp.reset(rt->newCompatibleRenderPassDescriptor());
+        rt->setRenderPassDescriptor(rp.get());
+        rt->create();
+        return true;
+    }
+
+    QByteArray frame(SceneRenderer &r, const Affine2 &view, bool read = true)
+    {
+        QRhiReadbackResult rb;
+        QRhiCommandBuffer *cb = nullptr;
+        rhi->beginOffscreenFrame(&cb);
+        r.render(rhi.get(), cb, rt.get(), view, read ? &rb : nullptr, read ? tex.get() : nullptr);
+        rhi->endOffscreenFrame();
+        return rb.data;
+    }
+
+    // What drawing everything from scratch gives.
+    QByteArray fresh(kw::Editor &editor, const Affine2 &view)
+    {
+        SceneRenderer check;
+        check.setCulling(false);
+        check.attach(rhi.get());
+        check.syncEditor(editor, true);
+        QByteArray img = frame(check, view);
+        check.releaseResources();
+        return img;
+    }
+
+    static int maxDiff(const QByteArray &a, const QByteArray &b)
+    {
+        if (a.size() != b.size() || a.isEmpty())
+            return 256;
+        int worst = 0;
+        for (qsizetype i = 0; i < a.size(); ++i)
+            worst = std::max(worst, std::abs(int(uchar(a[i])) - int(uchar(b[i]))));
+        return worst;
+    }
+
+    static int inkPixels(const QByteArray &img)
+    {
+        int n = 0;
+        for (qsizetype i = 0; i + 3 < img.size(); i += 4)
+            n += uchar(img[i]) < 128 || uchar(img[i + 1]) < 128 || uchar(img[i + 2]) < 128;
+        return n;
+    }
+};
+
+void stroke(kw::Editor &e, const Affine2 &view, QPointF from, QPointF to, int n = 60, float pressure = 0.8f)
+{
+    const kw::Xf xf = toXf(view);
+    e.begin_stroke(xf, float(from.x()), float(from.y()), pressure);
+    for (int i = 1; i <= n; ++i) {
+        const double t = double(i) / n;
+        const QPointF p = from + (to - from) * t + QPointF(0, 25 * std::sin(t * 6));
+        e.add_sample(float(p.x()), float(p.y()), pressure * float(0.5 + 0.5 * t));
+    }
+    e.end_stroke();
+}
+
+kw::ToolSettings pen(uint32_t kind, uint8_t r, uint8_t g, uint8_t b, float size, bool eraser = false)
+{
+    return {kind, r, g, b, size, 0.5f, 0.9f, 0.3f, kind == 1 ? 0.5f : 0.0f, eraser};
+}
+
+} // namespace
+
+class TestCanvas : public QObject
+{
+    Q_OBJECT
+
+    QQuickWindow *m_win = nullptr;
+    DocCanvas *m_canvas = nullptr;
+    QTemporaryDir m_dir;
+
+    kw::Editor &ed() { return *m_canvas->m_editor; }
+    Affine2 view() const { return m_canvas->view(); }
+    QPointF out(QPoint p) const { return m_canvas->toOutput(QPointF(p)); }
+    qreal dpr() const { return m_win->effectiveDevicePixelRatio(); }
+    Affine2 layerMatrix(uint32_t layer) { return Affine2::from(ed().scene_layers()[layer].matrix); }
+
+    void press(QPoint p, Qt::KeyboardModifiers m = {}) { QTest::mousePress(m_win, Qt::LeftButton, m, p); }
+    void move(QPoint p, Qt::KeyboardModifiers m = {}) { QTest::mouseEvent(QTest::MouseMove, m_win, Qt::NoButton, m, p); }
+    void release(QPoint p, Qt::KeyboardModifiers m = {}) { QTest::mouseRelease(m_win, Qt::LeftButton, m, p); }
+    void drag(QPoint a, QPoint b, Qt::KeyboardModifiers m = {})
+    {
+        press(a, m);
+        for (int i = 1; i <= 4; ++i)
+            move(a + (b - a) * i / 4, m);
+        release(b, m);
+    }
+    void click(QPoint p)
+    {
+        press(p);
+        release(p);
+    }
+    // A view that isn't the identity, so mapping mistakes show.
+    void tiltView()
+    {
+        m_canvas->zoomAt(QPointF(150, 100), 1.7);
+        const QPointF c = m_canvas->outputCentre();
+        m_canvas->m_user = Affine2::translate(c.x(), c.y()) * Affine2::rotate(0.3) * Affine2::translate(-c.x(), -c.y())
+                           * m_canvas->m_user;
+    }
+    // A reference editor given `kind` and `values` (output pixels) directly.
+    rust::Box<kw::Editor> reference(uint8_t kind, std::vector<float> values)
+    {
+        auto r = kw::new_editor();
+        r->set_tool(ed().tool());
+        r->add_shape(toXf(view()), kind, rust::Slice<const float>(values.data(), values.size()));
+        return r;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_dir.isValid());
+        m_win = new QQuickWindow;
+        m_win->resize(400, 300);
+        m_canvas = new DocCanvas;
+        m_canvas->setParentItem(m_win->contentItem());
+        m_canvas->setSize(QSizeF(400, 300));
+        m_win->show();
+        m_win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowExposed(m_win));
+    }
+
+    void cleanupTestCase() { delete m_win; }
+
+    void init()
+    {
+        m_canvas->setMode(0);
+        m_canvas->newDocument();
+        m_canvas->setShapeKind(1);
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    // ---- Drawing and shapes ----------------------------------------------
+
+    void strokeLandsUnderThePointer()
+    {
+        tiltView();
+        drag(QPoint(100, 100), QPoint(250, 160));
+        QVERIFY(m_canvas->canUndo());
+        QVERIFY(m_canvas->modified());
+        // The same samples, in output pixels, given to the editor directly.
+        const QPoint a(100, 100), b(250, 160);
+        auto ref = kw::new_editor();
+        ref->set_tool(ed().tool());
+        ref->begin_stroke(toXf(view()), float(out(a).x()), float(out(a).y()), 1);
+        for (int i = 1; i <= 4; ++i)
+            ref->add_sample(float(out(a + (b - a) * i / 4).x()), float(out(a + (b - a) * i / 4).y()), 1);
+        ref->add_sample(float(out(b).x()), float(out(b).y()), 1); // the release
+        ref->end_stroke();
+        QCOMPARE(geometryDiff(ed(), *ref), 0.0);
+        m_canvas->undo();
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    void dragShapes_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<bool>("shift");
+        QTest::newRow("line") << 0 << false;
+        QTest::newRow("rectangle") << 1 << false;
+        QTest::newRow("square") << 1 << true;
+        QTest::newRow("ellipse") << 2 << false;
+        QTest::newRow("circle") << 2 << true;
+    }
+
+    // Rectangles go corner to corner, ellipses out from the centre, Shift
+    // makes both square (Mischief's rules); each is one undo step.
+    void dragShapes()
+    {
+        QFETCH(int, kind);
+        QFETCH(bool, shift);
+        tiltView();
+        m_canvas->setMode(8);
+        m_canvas->setShapeKind(kind);
+        const QPoint a(120, 90), b(260, 140);
+        const Qt::KeyboardModifiers mods = shift ? Qt::ShiftModifier : Qt::NoModifier;
+        drag(a, b, mods);
+
+        const QPointF oa = out(a), ob = out(b);
+        double w = ob.x() - oa.x(), h = ob.y() - oa.y(); // signed
+        if (shift) {
+            const double m = std::max(std::abs(w), std::abs(h));
+            w = std::copysign(m, w);
+            h = std::copysign(m, h);
+        }
+        rust::Box<kw::Editor> ref = [&] {
+            switch (kind) {
+            case 0:
+                return reference(0, {float(oa.x()), float(oa.y()), 1, float(ob.x()), float(ob.y()), 1});
+            case 1: // the corner opposite the press is where the pointer went
+                return reference(3, {float(oa.x() + w / 2), float(oa.y() + h / 2), float(std::abs(w)), float(std::abs(h))});
+            default: // centred on the press
+                return reference(4, {float(oa.x()), float(oa.y()), float(2 * std::abs(w)), float(2 * std::abs(h))});
+            }
+        }();
+        const double diff = geometryDiff(ed(), *ref);
+        QVERIFY2(diff < 1e-3, qPrintable(QStringLiteral("geometry differs by %1").arg(diff)));
+        QVERIFY(m_canvas->canUndo());
+        m_canvas->undo();
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    void clickWithoutDragAddsNoShape()
+    {
+        m_canvas->setMode(8);
+        click(QPoint(100, 100));
+        QVERIFY(!m_canvas->canUndo());
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(0));
+    }
+
+    void polylineTakesAPointPerClickAndReturnFinishes()
+    {
+        tiltView();
+        m_canvas->setMode(8);
+        m_canvas->setShapeKind(3);
+        const QPoint pts[] = {{60, 60}, {200, 80}, {150, 220}};
+        for (QPoint p : pts)
+            click(p);
+        QVERIFY(!m_canvas->canUndo()); // still being drawn
+        QTest::keyClick(m_win, Qt::Key_Return);
+        std::vector<float> v;
+        for (QPoint p : pts)
+            v.insert(v.end(), {float(out(p).x()), float(out(p).y()), 1});
+        QCOMPARE(geometryDiff(ed(), *reference(1, v)), 0.0);
+        m_canvas->undo();
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    void polygonFinishesWithADoubleClick()
+    {
+        m_canvas->setMode(8);
+        m_canvas->setShapeKind(4);
+        const QPoint pts[] = {{60, 60}, {200, 80}, {150, 220}};
+        for (QPoint p : pts)
+            click(p);
+        click(pts[2]); // the second click of a double-click adds no point
+        QVERIFY(m_canvas->canUndo());
+        std::vector<float> v;
+        for (QPoint p : pts)
+            v.insert(v.end(), {float(out(p).x()), float(out(p).y()), 1});
+        QCOMPARE(geometryDiff(ed(), *reference(2, v)), 0.0);
+    }
+
+    void draggingMovesTheNewPolylinePoint()
+    {
+        m_canvas->setMode(8);
+        m_canvas->setShapeKind(3);
+        click(QPoint(60, 60));
+        drag(QPoint(200, 80), QPoint(220, 150));
+        QTest::keyClick(m_win, Qt::Key_Enter);
+        const std::vector<float> v{float(out({60, 60}).x()), float(out({60, 60}).y()), 1,
+                                   float(out({220, 150}).x()), float(out({220, 150}).y()), 1};
+        QCOMPARE(geometryDiff(ed(), *reference(1, v)), 0.0);
+    }
+
+    void escapeCancelsAPolyline()
+    {
+        m_canvas->setMode(8);
+        m_canvas->setShapeKind(3);
+        click(QPoint(60, 60));
+        click(QPoint(200, 80));
+        QTest::keyClick(m_win, Qt::Key_Escape);
+        QVERIFY(!m_canvas->canUndo());
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(0));
+        QCOMPARE(ed().live_snapshot()->ops().size(), size_t(0)); // the preview is gone
+    }
+
+    void changingToolOrShapeFinishesAPolyline()
+    {
+        m_canvas->setMode(8);
+        m_canvas->setShapeKind(3);
+        click(QPoint(60, 60));
+        click(QPoint(200, 80));
+        m_canvas->setShapeKind(4);
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(1));
+        click(QPoint(60, 160));
+        click(QPoint(200, 180));
+        m_canvas->setMode(0);
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(2));
+        // A single point isn't a shape.
+        m_canvas->setMode(8);
+        click(QPoint(90, 90));
+        m_canvas->setMode(0);
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(2));
+    }
+
+    // ---- Layer tools -----------------------------------------------------
+
+    void layerTools_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::newRow("scale") << 4;
+        QTest::newRow("move") << 5;
+        QTest::newRow("rotate") << 6;
+    }
+
+    // Each drag transforms the active layer about the window centre, as
+    // seen on screen: canvas matrix V⁻¹·X·V·old.
+    void layerTools()
+    {
+        QFETCH(int, mode);
+        drag(QPoint(100, 100), QPoint(250, 160)); // something to move
+        tiltView();
+        const Affine2 v = view();
+        const Affine2 before = layerMatrix(0);
+        m_canvas->setMode(mode);
+        const QPoint a(300, 200), b(240, 120);
+        press(a);
+        move((a + b) / 2);
+        move(b);
+        // While dragging: a preview only, the document unchanged.
+        QVERIFY(m_canvas->m_drag == DocCanvas::Drag::Layer);
+        QVERIFY(!(m_canvas->m_layerPreview == Affine2{}));
+        QVERIFY(near(layerMatrix(0), before));
+        release(b);
+
+        const QPointF c = m_canvas->outputCentre(), oa = out(a), ob = out(b);
+        Affine2 x;
+        if (mode == 4) {
+            const double k = std::pow(1.01, a.y() - b.y());
+            x = Affine2::translate(c.x(), c.y()) * Affine2::scale(k) * Affine2::translate(-c.x(), -c.y());
+        } else if (mode == 5) {
+            x = Affine2::translate(ob.x() - oa.x(), ob.y() - oa.y());
+        } else {
+            const double angle = std::atan2(ob.y() - c.y(), ob.x() - c.x()) - std::atan2(oa.y() - c.y(), oa.x() - c.x());
+            x = Affine2::translate(c.x(), c.y()) * Affine2::rotate(angle) * Affine2::translate(-c.x(), -c.y());
+        }
+        const Affine2 expected = v.inverse() * x * v * before;
+        QVERIFY2(near(layerMatrix(0), expected),
+                 qPrintable(describe(layerMatrix(0)) + QStringLiteral(" != ") + describe(expected)));
+        QVERIFY(m_canvas->m_layerPreview == Affine2{});
+        m_canvas->undo();
+        QVERIFY(near(layerMatrix(0), before));
+    }
+
+    void arrowKeysNudgeTheLayer()
+    {
+        drag(QPoint(100, 100), QPoint(250, 160));
+        m_canvas->setMode(5);
+        QTest::keyClick(m_win, Qt::Key_Right);
+        QTest::keyClick(m_win, Qt::Key_Up, Qt::ShiftModifier);
+        const Affine2 m = layerMatrix(0);
+        QVERIFY2(near(m, Affine2::translate(dpr(), 10 * dpr())), qPrintable(describe(m)));
+        m_canvas->undo(); // each nudge is its own step
+        QVERIFY(near(layerMatrix(0), Affine2::translate(dpr(), 0)));
+    }
+
+    void layerToolsRefuseHiddenLayers()
+    {
+        drag(QPoint(100, 100), QPoint(250, 160));
+        m_canvas->setLayerVisible(0, false);
+        m_canvas->setMode(5);
+        drag(QPoint(200, 150), QPoint(260, 180));
+        QVERIFY(near(layerMatrix(0), Affine2{}));
+        QVERIFY(m_canvas->status().contains(QStringLiteral("hidden"), Qt::CaseInsensitive));
+        QTest::keyClick(m_win, Qt::Key_Left);
+        QVERIFY(near(layerMatrix(0), Affine2{}));
+    }
+
+    void clickWithoutDragDoesntTransform()
+    {
+        drag(QPoint(100, 100), QPoint(250, 160));
+        m_canvas->setMode(5);
+        m_canvas->undo();
+        click(QPoint(200, 150));
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    // ---- Colour picker ---------------------------------------------------
+
+    void pickerReadsTheCanvas()
+    {
+        m_canvas->setTool({{QStringLiteral("kind"), 0},
+                           {QStringLiteral("color"), QColor(200, 30, 40)},
+                           {QStringLiteral("size"), 60.0},
+                           {QStringLiteral("sizeMin"), 0.0},
+                           {QStringLiteral("opacity"), 1.0},
+                           {QStringLiteral("opacityMin"), 0.0},
+                           {QStringLiteral("noise"), 0.0},
+                           {QStringLiteral("eraser"), false}});
+        press(QPoint(80, 150));
+        for (int x = 90; x <= 320; x += 10)
+            move(QPoint(x, 150));
+        release(QPoint(320, 150));
+        m_canvas->setMode(7);
+        QSignalSpy spy(m_canvas, &DocCanvas::colorPicked);
+
+        click(QPoint(200, 150));
+        QVERIFY(spy.wait(3000));
+        const QColor ink = spy.takeLast().at(0).value<QColor>();
+        QVERIFY2(std::abs(ink.red() - 200) <= 2 && std::abs(ink.green() - 30) <= 2 && std::abs(ink.blue() - 40) <= 2,
+                 qPrintable(ink.name()));
+
+        click(QPoint(20, 20)); // paper
+        QVERIFY(spy.wait(3000));
+        const QColor paper = spy.takeLast().at(0).value<QColor>();
+        const kw::Rgba p = ed().snapshot()->paper();
+        QVERIFY2(std::abs(paper.redF() - p.r) < 0.01 && std::abs(paper.greenF() - p.g) < 0.01
+                     && std::abs(paper.blueF() - p.b) < 0.01,
+                 qPrintable(paper.name()));
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(1)); // picking changes nothing
+    }
+
+    // ---- Opening -----------------------------------------------------------
+
+    void opensOnAWorkerThread()
+    {
+        drag(QPoint(100, 100), QPoint(250, 160));
+        m_canvas->addLayer();
+        drag(QPoint(100, 200), QPoint(250, 220));
+        const QString path = m_dir.filePath(QStringLiteral("two-layers.art"));
+        QVERIFY(m_canvas->saveAs(QUrl::fromLocalFile(path)));
+
+        m_canvas->newDocument();
+        QCOMPARE(m_canvas->layers().size(), 1);
+        m_canvas->open(QUrl::fromLocalFile(path));
+        QVERIFY(m_canvas->status().startsWith(QStringLiteral("Opening"))); // returns before it's loaded
+        QTRY_COMPARE(m_canvas->layers().size(), 2);
+        QCOMPARE(m_canvas->documentName(), QStringLiteral("two-layers.art"));
+        QVERIFY(m_canvas->savePath().isEmpty()); // only Save As overwrites it
+        QVERIFY(!m_canvas->modified());
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(2));
+    }
+
+    void openErrorsAreReported()
+    {
+        m_canvas->open(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("missing.art"))));
+        QTRY_VERIFY(m_canvas->status().startsWith(QStringLiteral("Couldn't open")));
+        QCOMPARE(m_canvas->documentName(), QStringLiteral("Untitled"));
+    }
+
+    // Only the latest request counts: an older open finishing later, or one
+    // overtaken by New, doesn't replace the document.
+    void onlyTheLatestOpenCounts()
+    {
+        const QString path = m_dir.filePath(QStringLiteral("one.art"));
+        drag(QPoint(100, 100), QPoint(250, 160));
+        QVERIFY(m_canvas->saveAs(QUrl::fromLocalFile(path)));
+        m_canvas->newDocument();
+
+        m_canvas->open(QUrl::fromLocalFile(path));
+        m_canvas->open(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("missing.art"))));
+        QTRY_VERIFY(m_canvas->status().startsWith(QStringLiteral("Couldn't open")));
+        QTest::qWait(300);
+        QCOMPARE(m_canvas->documentName(), QStringLiteral("Untitled"));
+
+        m_canvas->open(QUrl::fromLocalFile(path));
+        m_canvas->newDocument();
+        QTest::qWait(500);
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(0));
+    }
+
+    // ---- Thumbnails --------------------------------------------------------
+
+    void thumbnailsFollowEdits()
+    {
+        QSignalSpy spy(m_canvas, &DocCanvas::thumbnailsChanged);
+        drag(QPoint(100, 100), QPoint(250, 160));
+        QVERIFY(spy.wait(5000));
+        // The worker may still be on the empty document's; wait for ink.
+        auto ink = [&] {
+            const QImage img = ThumbnailStore::instance().get(m_canvas->m_editorGeneration, 0);
+            int n = 0;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x)
+                    n += qGray(img.pixel(x, y)) < 128;
+            return n;
+        };
+        QTRY_VERIFY(ink() > 100);
+        const QImage img = ThumbnailStore::instance().get(m_canvas->m_editorGeneration, 0);
+        QCOMPARE(img.size(), QSize(140, 100));
+        const QString url = m_canvas->thumbnailUrl(0);
+
+        // Clearing updates it; the URL changes so QML reloads.
+        m_canvas->clearActiveLayer();
+        QTRY_COMPARE(ink(), 0);
+        QTRY_VERIFY(m_canvas->thumbnailUrl(0) != url);
+    }
+
+    // ---- Renderer ------------------------------------------------------------
+
+    // The renderer's cached, incremental drawing (appends, undo, merges,
+    // clears, transforms, panning spread over frames) must match drawing
+    // everything from scratch.
+    void cachedRenderingMatchesAFullRedraw()
+    {
+        Offscreen gpu;
+        if (!gpu.create(QSize(320, 240)))
+            QSKIP("no GPU");
+        auto e = kw::new_editor();
+        const Affine2 v = Affine2::translate(20, 10) * Affine2::scale(0.8);
+        SceneRenderer r;
+        r.attach(gpu.rhi.get());
+        r.syncEditor(*e, true);
+        gpu.frame(r, v, false);
+        auto check = [&](const char *what, const Affine2 &view) {
+            r.syncEditor(*e, false);
+            while (true) {
+                gpu.frame(r, view, false);
+                if (!r.redrawing())
+                    break;
+            }
+            const int d = Offscreen::maxDiff(gpu.frame(r, view), gpu.fresh(*e, view));
+            QVERIFY2(d <= 1, qPrintable(QStringLiteral("%1: differs by %2").arg(QLatin1String(what)).arg(d)));
+        };
+
+        e->set_tool(pen(0, 200, 40, 40, 30));
+        stroke(*e, v, {20, 40}, {300, 60});
+        check("marker", v);
+        e->set_tool(pen(1, 30, 30, 160, 12));
+        stroke(*e, v, {20, 120}, {300, 100});
+        check("pencil", v);
+        e->set_tool(pen(2, 20, 120, 40, 25));
+        stroke(*e, v, {40, 200}, {280, 160});
+        check("chisel", v);
+        e->set_tool(pen(0, 0, 0, 0, 20, true));
+        stroke(*e, v, {150, 10}, {170, 230});
+        check("eraser", v);
+
+        e->add_layer();
+        e->set_tool(pen(0, 250, 200, 0, 40));
+        stroke(*e, v, {10, 230}, {310, 20});
+        e->set_layer_opacity(1, 0.6f);
+        check("second layer at 60%", v);
+        const std::vector<float> rect{160, 120, 120, 80};
+        e->add_shape(toXf(v), 3, rust::Slice<const float>(rect.data(), rect.size()));
+        check("shape", v);
+        QVERIFY(e->transform_active_layer(toXf(v), toXf(Affine2::translate(30, -20) * Affine2::rotate(0.2)), 1));
+        check("layer transform", v);
+        e->undo();
+        check("undo", v);
+
+        e->set_tool(pen(1, 10, 10, 10, 8));
+        const kw::Xf xf = toXf(v);
+        e->begin_stroke(xf, 30, 30, 0.7f);
+        for (int i = 1; i < 40; ++i)
+            e->add_sample(30 + i * 6, 30 + i * 4, 0.7f);
+        check("live stroke", v);
+        e->end_stroke();
+        check("ended stroke", v);
+
+        QVERIFY(e->merge_active_layer_down());
+        check("merge down", v);
+        e->add_layer();
+        stroke(*e, v, {60, 60}, {200, 200});
+        QVERIFY(e->clear_active_layer());
+        check("clear", v);
+        QVERIFY(e->delete_active_layer());
+        check("delete", v);
+
+        // Zoomed in (most ops culled) and panned with redraws spread over
+        // frames.
+        r.setFrameBudget(2000);
+        const Affine2 zoomed = Affine2::translate(-200, -150) * Affine2::scale(3) * v;
+        check("zoomed in", zoomed);
+        for (int i = 1; i <= 5; ++i)
+            gpu.frame(r, Affine2::translate(7 * i, 3 * i) * zoomed, false);
+        check("after panning", Affine2::translate(35, 15) * zoomed);
+        r.releaseResources();
+    }
+
+    // The preview shown while a layer tool is dragged matches the result.
+    void layerPreviewMatchesTheTransform()
+    {
+        Offscreen gpu;
+        if (!gpu.create(QSize(320, 240)))
+            QSKIP("no GPU");
+        auto e = kw::new_editor();
+        const Affine2 v{};
+        e->set_tool(pen(0, 200, 40, 40, 30));
+        stroke(*e, v, {40, 60}, {200, 90});
+        e->add_layer();
+        e->set_tool(pen(0, 30, 30, 200, 30));
+        stroke(*e, v, {60, 160}, {220, 120});
+
+        SceneRenderer r;
+        r.attach(gpu.rhi.get());
+        r.syncEditor(*e, true);
+        gpu.frame(r, v, false);
+        const Affine2 move = Affine2::translate(40, -30); // whole pixels: no resampling
+        r.setLayerPreview(1, move);
+        const QByteArray preview = gpu.frame(r, v);
+        r.setLayerPreview(-1, {});
+        QVERIFY(e->transform_active_layer(toXf(v), toXf(move), 1));
+        r.syncEditor(*e, false);
+        const QByteArray done = gpu.frame(r, v);
+        QVERIFY(Offscreen::inkPixels(done) > 1000);
+        const int d = Offscreen::maxDiff(preview, done);
+        QVERIFY2(d <= 1, qPrintable(QStringLiteral("preview differs by %1").arg(d)));
+        r.releaseResources();
+    }
+};
+
+QTEST_MAIN(TestCanvas)
+#include "tst_canvas.moc"

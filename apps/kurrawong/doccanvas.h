@@ -128,6 +128,7 @@ protected:
 
 private:
     friend class DocCanvasRenderer;
+    friend class TestCanvas;
     enum class Phase { Press, Move, Release };
     enum class Drag { None, Draw, Zoom, Pan, Rotate, Layer, Pick, Shape };
     // Shapes: the shape being drawn, as the bridge takes it (kind, values).
@@ -187,5 +188,6 @@ private:
     Affine2 m_dragStartUser;
     bool m_tabletStroke = false;
     bool m_spaceHeld = false;
+    Qt::KeyboardModifiers m_modifiers; // of the latest pointer event
     QPointer<QObject> m_filteredWindow;
 };

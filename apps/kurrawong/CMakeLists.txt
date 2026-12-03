@@ -21,6 +21,29 @@ corrosion_import_crate(MANIFEST_PATH ${REPO_ROOT}/Cargo.toml CRATES kurrawong-ff
 corrosion_add_cxxbridge(kw_bridge CRATE kurrawong_ffi FILES lib.rs)
 
 # ---- App --------------------------------------------------------------------
+# The canvas and renderer, shared by the app and its tests.
+set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp)
+if(APPLE)
+    list(APPEND CANVAS_SOURCES macpen.h macpen.mm)
+endif()
+
+function(kurrawong_add_shaders target)
+    qt_add_shaders(${target} "shaders"
+        PREFIX "/shaders"
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/shaders
+        GLSL "330,300es"
+        HLSL 50
+        MSL 12
+        FILES
+            shaders/marker.vert shaders/marker.frag
+            shaders/chisel.vert shaders/chisel.frag
+            shaders/pencil.vert shaders/pencil.frag
+            shaders/fill.vert shaders/fill.frag
+            shaders/quad.vert shaders/copy.frag
+            shaders/image.vert shaders/image.frag shaders/paper.frag
+            shaders/layer.vert shaders/layer.frag)
+endfunction()
+
 qt_add_executable(kurrawong MACOSX_BUNDLE main.cpp)
 
 qt_add_qml_module(kurrawong
@@ -28,31 +51,40 @@ qt_add_qml_module(kurrawong
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
         ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml
         theme.js icons.js presets.js
-    SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp brushpreview.h brushpreview.cpp thumbnails.h thumbnails.cpp
-        devreload.h devreload.cpp)
+    SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp)
 
 # Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).
 qt_add_resources(kurrawong "fonts" PREFIX "/" FILES fonts/Roboto-Regular.ttf)
 
-qt_add_shaders(kurrawong "shaders"
-    PREFIX "/shaders"
-    BASE shaders
-    GLSL "330,300es"
-    HLSL 50
-    MSL 12
-    FILES
-        shaders/marker.vert shaders/marker.frag
-        shaders/chisel.vert shaders/chisel.frag
-        shaders/pencil.vert shaders/pencil.frag
-        shaders/fill.vert shaders/fill.frag
-        shaders/quad.vert shaders/copy.frag
-        shaders/image.vert shaders/image.frag shaders/paper.frag
-        shaders/layer.vert shaders/layer.frag)
+kurrawong_add_shaders(kurrawong)
 
 target_link_libraries(kurrawong PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate kw_bridge)
 
 # macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
 if(APPLE)
-    target_sources(kurrawong PRIVATE macpen.h macpen.mm)
     target_link_libraries(kurrawong PRIVATE "-framework AppKit")
+endif()
+
+# ---- Tests ------------------------------------------------------------------
+# ctest --test-dir target/kurrawong-build
+option(KURRAWONG_TESTS "Build the canvas and renderer tests" ON)
+if(KURRAWONG_TESTS)
+    enable_testing()
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(tst_canvas tests/tst_canvas.cpp ${CANVAS_SOURCES})
+    target_include_directories(tst_canvas PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    kurrawong_add_shaders(tst_canvas)
+    target_link_libraries(tst_canvas PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test kw_bridge)
+    if(APPLE)
+        target_link_libraries(tst_canvas PRIVATE "-framework AppKit")
+    endif()
+    add_test(NAME canvas COMMAND tst_canvas)
+
+    # The GPU renderer's cached drawing against a full redraw, on every
+    # local sample (samples/ is not in the repo; see --benchmark).
+    file(GLOB LOCAL_SAMPLES ${REPO_ROOT}/samples/*.art)
+    foreach(sample ${LOCAL_SAMPLES})
+        get_filename_component(name ${sample} NAME_WE)
+        add_test(NAME benchmark_${name} COMMAND kurrawong --benchmark ${sample} 800x600 3)
+    endforeach()
 endif()

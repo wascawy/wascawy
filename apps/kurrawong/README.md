@@ -86,6 +86,21 @@ Checked 2026-12-03 on Linux (Fedora 45 distrobox, Qt 6.11.2, Wayland): builds
 and starts (`--screenshot`). Pen drawing, open/save and `--export` have not
 been checked on Linux yet.
 
+## Tests
+
+```sh
+ctest --test-dir target/kurrawong-build --output-on-failure
+```
+
+`tests/tst_canvas.cpp` drives the canvas in a real window with synthetic
+mouse and key events: strokes and shapes against the same input given to
+the editor directly, polyline clicks and keys, the layer tools' matrices,
+nudges and hidden-layer refusals, the colour picker, opening on a worker
+thread, and thumbnails. It also checks the GPU renderer's cached drawing
+and the layer-transform preview against drawing from scratch. Each local
+sample in `samples/` adds a `--benchmark` run, which fails if the cached
+image differs from a full redraw by more than one level.
+
 ## Checking against Mischief
 
 ```sh
