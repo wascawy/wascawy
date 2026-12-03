@@ -159,7 +159,7 @@ Pen kind 2 (`MakeCellVertices`) sweeps a flat nib along the stroke:
   marker shader: coverage is the marker edge profile at radius `r` around
   that swept shape, with the per-stroke self-overlap rule.
 
-Rendering it this way brings the chisel stroke in `samples/brushes.art` to
+Rendering it this way brings the chisel stroke in `testdata/brushes.art` to
 43 dB; the remaining differences are isolated pixels along cell seams.
 
 ### Pencil shader (observed, paraphrased)
@@ -218,7 +218,7 @@ Shapes are built as point lists with pressure 1.0 and drawn by the pen:
 
 ## Rendering check against Mischief's export (observed)
 
-`crates/engine` replays `samples/brushes.art` with a CPU renderer built
+`crates/engine` replays `testdata/brushes.art` with a CPU renderer built
 from the formulas in these notes and compares it with Mischief's PNG export
 (`examples/art-compare.rs`). Overall PSNR 51.5 dB, no pixels off by more
 than 64 levels. Per brush: markers and plain erasers 46–57 dB, pencils
@@ -234,13 +234,13 @@ confirms:
 - Stroke pressure bits were misread by earlier parsers (see
   `art-format.md`); with that fixed, everything above lines up.
 
-**Shapes** (`samples/shapes.art`): 81.4 dB, max difference 1 level, so
+**Shapes** (`testdata/shapes.art`): 81.4 dB, max difference 1 level, so
 effectively pixel-identical. Confirms: shapes are point lists at pressure
 1.0 drawn with the current pen, without curve fitting; rectangles are
 centre + size; ellipses are 120 points with radii width/2, height/2;
 polyline `0x03` is open and `0x04` closed; joins are round.
 
-**Views** (`samples/brushes_zoom_pan.art`, 50.1 dB): an export renders the
+**Views** (`testdata/brushes_zoom_pan.art`, 50.1 dB): an export renders the
 current view. Output pixel (y up) = view matrix × layer matrix × layer
 point, with brush widths scaled by the same factor. Both matrices are in
 the document header. Layer-transform actions (`0x0d`) are undo history:
@@ -394,7 +394,7 @@ right.
 
 ## Image export (observed from a sample)
 
-`samples/brushes.png` (exported by Mischief at zoom 1, 1920×1320): pixel
+`testdata/brushes.png` (exported by Mischief at zoom 1, 1920×1320): pixel
 coordinates equal file coordinates with y flipped (`png_y = 1320 − y`).
 For example the stroke starting at file (1281, 1071) starts at PNG
 (1281, 249). Usable as a reference image for rendering tests.

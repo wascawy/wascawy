@@ -82,9 +82,9 @@ if(KURRAWONG_TESTS)
     add_test(NAME canvas COMMAND tst_canvas)
 
     # The GPU renderer's cached drawing against a full redraw, on every
-    # local sample (samples/ is not in the repo; see --benchmark).
-    file(GLOB LOCAL_SAMPLES ${REPO_ROOT}/samples/*.art)
-    foreach(sample ${LOCAL_SAMPLES})
+    # sample in testdata/ and the uncommitted samples/ (see --benchmark).
+    file(GLOB TEST_SAMPLES ${REPO_ROOT}/testdata/*.art ${REPO_ROOT}/samples/*.art)
+    foreach(sample ${TEST_SAMPLES})
         get_filename_component(name ${sample} NAME_WE)
         add_test(NAME benchmark_${name} COMMAND kurrawong --benchmark ${sample} 800x600 3)
     endforeach()

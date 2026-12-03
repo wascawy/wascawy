@@ -108,15 +108,23 @@ the editor directly, polyline clicks and keys, selections (marquee, cut,
 copy, paste, and moving, scaling and rotating), the layer tools' matrices,
 nudges and hidden-layer refusals, the colour picker, opening on a worker
 thread, and thumbnails. It also checks the GPU renderer's cached drawing
-and the layer-transform preview against drawing from scratch. Each local
-sample in `samples/` adds a `--benchmark` run, which fails if the cached
-image differs from a full redraw by more than one level.
+and the layer-transform preview against drawing from scratch. Each sample
+in `testdata/` (and in the uncommitted `samples/`, if present) adds a
+`--benchmark` run, which fails if the cached image differs from a full
+redraw by more than one level.
+
+CI (`.github/workflows/ci.yml`) runs rustfmt and clippy, then builds and
+tests on Fedora under Xvfb with software OpenGL: `cargo test`, qmllint
+(errors only), CTest, a generated stress file and
+`compare-samples.sh --check`. macOS runs only when started by hand
+(`gh workflow run ci.yml --ref <branch>`), as its minutes cost 10x.
 
 ## Checking against Mischief
 
 ```sh
 target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong --export in.art out.png 1920x1320
-apps/kurrawong/compare-samples.sh   # every sample in samples/
+apps/kurrawong/compare-samples.sh           # testdata/ and samples/
+apps/kurrawong/compare-samples.sh --check   # fail if a PSNR drops 0.5 dB (PSNR_TOLERANCE) below the table
 ```
 
 `--export` renders the document's saved view headlessly. On macOS (Metal),

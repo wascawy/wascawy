@@ -20,17 +20,17 @@
 use std::collections::HashMap;
 
 use art_format::{
-    Action, ActionKind, ArtFile, Document, Layer, Magic, Matrix, Pen as FilePen, PenSettings, Pin, Rgb, ShapePoint,
-    SketchLayer, Stroke, StrokeStep,
+    Action, ActionKind, ArtFile, Document, Layer, Magic, Matrix, Pen as FilePen, PenSettings, Pin, Rgb, ShapePoint, SketchLayer, Stroke,
+    StrokeStep,
 };
 use pen_core::Sample;
 use pen_core::fit::{FitScale, process_scaled};
 
 use crate::affine::Affine;
+use crate::gpu::SceneLens;
 use crate::gpu::{self, GpuScene};
 use crate::image::Image;
 use crate::render::{RenderOptions, render};
-use crate::gpu::SceneLens;
 use crate::replay::{Op, Pen, Replay, Replayer, Sketch, StrokeOp, replay, replay_sketch};
 
 /// A shape in input pixels (y up), as Mischief's shape tools record them.
@@ -38,11 +38,24 @@ use crate::replay::{Op, Pen, Replay, Replayer, Sketch, StrokeOp, replay, replay_
 pub enum Shape {
     Line([Sample; 2]),
     /// Open (a polyline) or closed (a polygon).
-    Polyline { points: Vec<Sample>, closed: bool },
+    Polyline {
+        points: Vec<Sample>,
+        closed: bool,
+    },
     /// Centre and size.
-    Rect { cx: f32, cy: f32, w: f32, h: f32 },
+    Rect {
+        cx: f32,
+        cy: f32,
+        w: f32,
+        h: f32,
+    },
     /// Centre and full width and height.
-    Ellipse { cx: f32, cy: f32, w: f32, h: f32 },
+    Ellipse {
+        cx: f32,
+        cy: f32,
+        w: f32,
+        h: f32,
+    },
 }
 
 impl Shape {
@@ -200,8 +213,8 @@ const LAYER_UNKNOWN_COUNT: u32 = 50948;
 /// Header bytes of a Mischief 2.1.5 file (container version 0x82). Their
 /// meaning isn't known; these come from an empty document.
 const HEADER_0X82: [u8; 0x21] = [
-    0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
-    0x3f, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x4d, 0x00, 0x00, 0x00,
+    0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00,
+    0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x4d, 0x00, 0x00, 0x00,
 ];
 
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
@@ -257,10 +270,7 @@ pub fn empty_document() -> ArtFile {
 
 /// The file's 4x4 matrix for a 2D affine map.
 pub fn to_matrix(a: &Affine) -> Matrix {
-    [
-        a.a as f32, a.b as f32, 0.0, 0.0, a.c as f32, a.d as f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, a.tx as f32, a.ty as f32,
-        0.0, 1.0,
-    ]
+    [a.a as f32, a.b as f32, 0.0, 0.0, a.c as f32, a.d as f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, a.tx as f32, a.ty as f32, 0.0, 1.0]
 }
 
 /// Encodes points (stroke coordinates, pressure 0..1) as Mischief stores
@@ -758,13 +768,10 @@ impl Editor {
         // The selection's bounds in layer coordinates.
         let to_layer = self.input_to_layer(canvas_to_output);
         let [x, y, w, h] = rect.map(f64::from);
-        let sel = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].iter().fold(
-            [f64::MAX, f64::MAX, f64::MIN, f64::MIN],
-            |b, &(px, py)| {
-                let (qx, qy, _) = to_layer.apply((px, py, 0.0));
-                [b[0].min(qx), b[1].min(qy), b[2].max(qx), b[3].max(qy)]
-            },
-        );
+        let sel = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &(px, py)| {
+            let (qx, qy, _) = to_layer.apply((px, py, 0.0));
+            [b[0].min(qx), b[1].min(qy), b[2].max(qx), b[3].max(qy)]
+        });
         let touches = |b: [f64; 4]| b[0] <= sel[2] && b[2] >= sel[0] && b[1] <= sel[3] && b[3] >= sel[1];
 
         let mut replayer = Replayer::new(d);
@@ -801,14 +808,7 @@ impl Editor {
             }
             actions.push(a.kind.clone());
         }
-        drawn.then_some(Clipboard {
-            actions,
-            matrix: l.matrix,
-            zoom: l.zoom,
-            rect,
-            view: *canvas_to_output,
-            sketch_layer: None,
-        })
+        drawn.then_some(Clipboard { actions, matrix: l.matrix, zoom: l.zoom, rect, view: *canvas_to_output, sketch_layer: None })
     }
 
     /// Appends the pen transform (if it changed) and a cut of `rect` on the
@@ -960,11 +960,8 @@ impl Editor {
 
     fn update_live(&mut self) {
         let Some(live) = &self.live else { return };
-        let points = self
-            .smoothed(&live.raw)
-            .iter()
-            .map(|s| live.input_to_layer.apply((s.x as f64, s.y as f64, s.pressure as f64)))
-            .collect();
+        let points =
+            self.smoothed(&live.raw).iter().map(|s| live.input_to_layer.apply((s.x as f64, s.y as f64, s.pressure as f64))).collect();
         let stroke = StrokeOp {
             action: self.art.document.actions.len(),
             layer: self.active_layer,
@@ -1380,7 +1377,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod layer_command_tests {
     use super::*;
@@ -1478,7 +1474,8 @@ mod layer_command_tests {
     fn selections_follow_the_view() {
         let view = Affine { a: 1.2, b: 0.5, c: -0.5, d: 1.2, tx: 120.0, ty: -60.0 };
         let mut e = Editor::new();
-        let pts: Vec<Sample> = (0..=60).map(|i| Sample { x: 60.0 + i as f32 * 4.0, y: 120.0 + (i as f32 * 0.2).sin() * 30.0, pressure: 0.9 }).collect();
+        let pts: Vec<Sample> =
+            (0..=60).map(|i| Sample { x: 60.0 + i as f32 * 4.0, y: 120.0 + (i as f32 * 0.2).sin() * 30.0, pressure: 0.9 }).collect();
         e.begin_stroke(&view, pts[0]);
         for &p in &pts[1..] {
             e.add_sample(p);

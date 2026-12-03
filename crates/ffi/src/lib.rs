@@ -249,11 +249,7 @@ fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<ff
         .into_iter()
         .map(|(layer, img)| ffi::Thumb {
             layer,
-            rgba: img
-                .pixels
-                .iter()
-                .flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8))
-                .collect(),
+            rgba: img.pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect(),
         })
         .collect()
 }
@@ -498,11 +494,7 @@ impl Editor {
         self.0.moving_selection()
     }
     fn pins(&self) -> Vec<ffi::PinInfo> {
-        self.0
-            .pins()
-            .iter()
-            .map(|p| ffi::PinInfo { name: p.name.clone(), matrix: xf(&Affine::from_matrix(&p.matrix)) })
-            .collect()
+        self.0.pins().iter().map(|p| ffi::PinInfo { name: p.name.clone(), matrix: xf(&Affine::from_matrix(&p.matrix)) }).collect()
     }
     fn add_pin(&mut self, name: &str, matrix: ffi::Xf) -> bool {
         self.0.add_pin(name, editor::to_matrix(&affine(&matrix)))
@@ -517,62 +509,61 @@ impl Editor {
 
 /// Converts GPU ops for C++.
 fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
-        let blank = ffi::Op {
-            kind: 0,
-            layer: 0,
-            brush: 0,
-            eraser: false,
-            color: ffi::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
-            size: 0.0,
-            size_ratio: 1.0,
-            opacity_ratio: 1.0,
-            noise: 0.0,
-            strong: true,
-            first: 0,
-            count: 0,
-            nib_scale: 1.0,
-            geom_to_layer: xf(&Affine::IDENTITY),
-            has_clip: false,
-            clip: ffi::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
-            from: 0,
-            opacity_src: 1.0,
-            opacity_dst: 1.0,
-            bounds: ffi::Rgba { r: f32::MIN, g: f32::MIN, b: f32::MAX, a: f32::MAX },
-        };
-        ops
-            .iter()
-            .map(|op| match op {
-                GpuOp::Stroke(s) => {
-                    let [r, g, b, a] = s.color;
-                    let clip = s.clip.unwrap_or_default();
-                    ffi::Op {
-                        kind: 0,
-                        layer: s.layer,
-                        brush: match s.brush {
-                            Brush::Marker => 0,
-                            Brush::Pencil => 1,
-                            Brush::Chisel => 2,
-                        },
-                        eraser: s.eraser,
-                        color: ffi::Rgba { r, g, b, a },
-                        size: s.size,
-                        size_ratio: s.size_ratio,
-                        opacity_ratio: s.opacity_ratio,
-                        noise: s.noise,
-                        strong: s.strong,
-                        first: s.first,
-                        count: s.count,
-                        nib_scale: s.nib_scale,
-                        geom_to_layer: xf(&s.geom_to_layer),
-                        has_clip: s.clip.is_some(),
-                        clip: ffi::Rgba { r: clip[0], g: clip[1], b: clip[2], a: clip[3] },
-                        bounds: ffi::Rgba { r: s.bounds[0], g: s.bounds[1], b: s.bounds[2], a: s.bounds[3] },
-                        ..blank
-                    }
+    let blank = ffi::Op {
+        kind: 0,
+        layer: 0,
+        brush: 0,
+        eraser: false,
+        color: ffi::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+        size: 0.0,
+        size_ratio: 1.0,
+        opacity_ratio: 1.0,
+        noise: 0.0,
+        strong: true,
+        first: 0,
+        count: 0,
+        nib_scale: 1.0,
+        geom_to_layer: xf(&Affine::IDENTITY),
+        has_clip: false,
+        clip: ffi::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+        from: 0,
+        opacity_src: 1.0,
+        opacity_dst: 1.0,
+        bounds: ffi::Rgba { r: f32::MIN, g: f32::MIN, b: f32::MAX, a: f32::MAX },
+    };
+    ops.iter()
+        .map(|op| match op {
+            GpuOp::Stroke(s) => {
+                let [r, g, b, a] = s.color;
+                let clip = s.clip.unwrap_or_default();
+                ffi::Op {
+                    kind: 0,
+                    layer: s.layer,
+                    brush: match s.brush {
+                        Brush::Marker => 0,
+                        Brush::Pencil => 1,
+                        Brush::Chisel => 2,
+                    },
+                    eraser: s.eraser,
+                    color: ffi::Rgba { r, g, b, a },
+                    size: s.size,
+                    size_ratio: s.size_ratio,
+                    opacity_ratio: s.opacity_ratio,
+                    noise: s.noise,
+                    strong: s.strong,
+                    first: s.first,
+                    count: s.count,
+                    nib_scale: s.nib_scale,
+                    geom_to_layer: xf(&s.geom_to_layer),
+                    has_clip: s.clip.is_some(),
+                    clip: ffi::Rgba { r: clip[0], g: clip[1], b: clip[2], a: clip[3] },
+                    bounds: ffi::Rgba { r: s.bounds[0], g: s.bounds[1], b: s.bounds[2], a: s.bounds[3] },
+                    ..blank
                 }
-                GpuOp::Clear { layer, first } => ffi::Op { kind: 1, layer: *layer, first: *first, count: 6, ..blank },
-                GpuOp::Image { layer, image, to_layer } => {
-                    ffi::Op {
+            }
+            GpuOp::Clear { layer, first } => ffi::Op { kind: 1, layer: *layer, first: *first, count: 6, ..blank },
+            GpuOp::Image { layer, image, to_layer } => {
+                ffi::Op {
                     kind: 3,
                     layer: *layer,
                     from: *image,
@@ -582,19 +573,14 @@ fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
                     bounds: ffi::Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
                     ..blank
                 }
-                }
-                GpuOp::PasteBegin { layer } => ffi::Op { kind: 4, layer: *layer, ..blank },
-                GpuOp::PasteEnd { layer, first } => ffi::Op { kind: 5, layer: *layer, first: *first, count: 6, ..blank },
-                GpuOp::Merge { into, from, opacity_src, opacity_dst } => ffi::Op {
-                    kind: 2,
-                    layer: *into,
-                    from: *from,
-                    opacity_src: *opacity_src,
-                    opacity_dst: *opacity_dst,
-                    ..blank
-                },
-            })
-            .collect()
+            }
+            GpuOp::PasteBegin { layer } => ffi::Op { kind: 4, layer: *layer, ..blank },
+            GpuOp::PasteEnd { layer, first } => ffi::Op { kind: 5, layer: *layer, first: *first, count: 6, ..blank },
+            GpuOp::Merge { into, from, opacity_src, opacity_dst } => {
+                ffi::Op { kind: 2, layer: *into, from: *from, opacity_src: *opacity_src, opacity_dst: *opacity_dst, ..blank }
+            }
+        })
+        .collect()
 }
 
 fn layers_of(scene: &GpuScene) -> Vec<ffi::Layer> {

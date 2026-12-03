@@ -138,12 +138,7 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
     let unknown_17 = r.u32()?;
     let unknown_1b = r.u32()?;
     let unknown_1f = r.u32()?;
-    let pen = Pen {
-        kind: r.u32()?,
-        color: r.rgb()?,
-        settings: pen_settings(&mut r)?,
-        is_eraser: r.u32()? != 0,
-    };
+    let pen = Pen { kind: r.u32()?, color: r.rgb()?, settings: pen_settings(&mut r)?, is_eraser: r.u32()? != 0 };
     let unknown_42 = r.u32()?;
     let unknown_46 = r.u32()?;
     let view_matrix = r.matrix()?;
@@ -219,13 +214,7 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
 }
 
 fn pen_settings(r: &mut Reader) -> Result<PenSettings, Error> {
-    Ok(PenSettings {
-        noise: r.f32()?,
-        size: r.f32()?,
-        size_min: r.f32()?,
-        opacity: r.f32()?,
-        opacity_min: r.f32()?,
-    })
+    Ok(PenSettings { noise: r.f32()?, size: r.f32()?, size_min: r.f32()?, opacity: r.f32()?, opacity_min: r.f32()? })
 }
 
 fn action(r: &mut Reader, index: usize) -> Result<Action, Error> {
@@ -247,20 +236,8 @@ fn action_kind(r: &mut Reader, index: usize, offset: usize) -> Result<ActionKind
             let points = (0..n).map(|_| r.shape_point()).collect::<Result<_, _>>()?;
             ActionKind::Polyline { code, points }
         }
-        0x05 => ActionKind::Rect {
-            x: r.f32()?,
-            y: r.f32()?,
-            w: r.f32()?,
-            h: r.f32()?,
-            angle: r.f32()?,
-        },
-        0x06 => ActionKind::Ellipse {
-            cx: r.f32()?,
-            cy: r.f32()?,
-            w: r.f32()?,
-            h: r.f32()?,
-            angle: r.f32()?,
-        },
+        0x05 => ActionKind::Rect { x: r.f32()?, y: r.f32()?, w: r.f32()?, h: r.f32()?, angle: r.f32()? },
+        0x06 => ActionKind::Ellipse { cx: r.f32()?, cy: r.f32()?, w: r.f32()?, h: r.f32()?, angle: r.f32()? },
         0x07 => ActionKind::DrawImage {
             dst_center: [r.f32()?, r.f32()?],
             dst_size: [r.f32()?, r.f32()?],

@@ -75,20 +75,37 @@ pub enum GpuOp {
     Stroke(DrawStroke),
     /// Clear the layer inside a quad: vertices `first..first + 6` of the
     /// fill buffer (two triangles, layer units).
-    Clear { layer: u32, first: u32 },
+    Clear {
+        layer: u32,
+        first: u32,
+    },
     /// Composite layer `from` onto `into` (scaled by `opacity_src`), then
     /// empty `from`.
-    Merge { into: u32, from: u32, opacity_src: f32, opacity_dst: f32 },
+    Merge {
+        into: u32,
+        from: u32,
+        opacity_src: f32,
+        opacity_dst: f32,
+    },
     /// Draw `GpuScene::images[image]` on the layer; `to_layer` maps image
     /// coordinates (u, v in 0..1, v down) to the layer.
-    Image { layer: u32, image: u32, to_layer: Affine },
+    Image {
+        layer: u32,
+        image: u32,
+        to_layer: Affine,
+    },
     /// A paste: the ops up to the matching `PasteEnd` draw into an empty
     /// scratch layer instead of `layer` (pastes nest).
-    PasteBegin { layer: u32 },
+    PasteBegin {
+        layer: u32,
+    },
     /// Composite the scratch layer onto `layer` (or the enclosing paste's
     /// scratch) inside a quad, vertices `first..first + 6` of the fill
     /// buffer (layer units), as Mischief draws a pasted sketch layer.
-    PasteEnd { layer: u32, first: u32 },
+    PasteEnd {
+        layer: u32,
+        first: u32,
+    },
 }
 
 /// Pastes nested deeper than this (a sketch pasting itself, or a very long
@@ -220,8 +237,7 @@ fn stroke_geometries(ops: &[Op], px_per_unit: f64) -> Vec<Option<StrokeGeometry>
     }
     let chunk = strokes.len().div_ceil(threads);
     std::thread::scope(|scope| {
-        let handles: Vec<_> =
-            strokes.chunks(chunk).map(|part| scope.spawn(move || part.iter().map(build).collect::<Vec<_>>())).collect();
+        let handles: Vec<_> = strokes.chunks(chunk).map(|part| scope.spawn(move || part.iter().map(build).collect::<Vec<_>>())).collect();
         handles.into_iter().flat_map(|h| h.join().expect("geometry thread")).collect()
     })
 }
@@ -255,12 +271,9 @@ fn add_op_in(
         Op::Image { layer: l, image, to_layer, .. } => {
             scene.ops.push(GpuOp::Image { layer: on(*l), image: *image, to_layer: outer.then_after(to_layer) })
         }
-        Op::Merge { into, from, opacity_src, opacity_dst, .. } => scene.ops.push(GpuOp::Merge {
-            into: *into,
-            from: *from,
-            opacity_src: *opacity_src,
-            opacity_dst: *opacity_dst,
-        }),
+        Op::Merge { into, from, opacity_src, opacity_dst, .. } => {
+            scene.ops.push(GpuOp::Merge { into: *into, from: *from, opacity_src: *opacity_src, opacity_dst: *opacity_dst })
+        }
         Op::Cut { layer: l, rect, to_layer, .. } => {
             let first = push_quad(scene, Op::cut_corners(rect, &outer.then_after(to_layer)));
             scene.ops.push(GpuOp::Clear { layer: on(*l), first });
