@@ -349,7 +349,29 @@ ApplicationWindow {
             dark: systemPalette.dark; shadow: systemPalette.shadow
         }
     }
+    // Fusion's menu background (outline and faint shadow in its colours),
+    // with rounded corners. The padding keeps the square highlight of the
+    // first and last items inside them.
     component SystemMenu: Fusion.Menu {
+        id: systemMenu
+        padding: 4
+        delegate: SystemMenuItem {} // for items made from Actions
+        background: Rectangle {
+            implicitWidth: 200
+            implicitHeight: 20
+            radius: 6
+            color: systemMenu.palette.base
+            border.color: Qt.darker(systemMenu.palette.window, 1.4)
+            Rectangle {
+                z: -1
+                x: 1; y: 1
+                width: parent.width
+                height: parent.height
+                radius: parent.radius
+                color: systemMenu.palette.shadow
+                opacity: 0.2
+            }
+        }
         palette {
             window: systemPalette.window; windowText: systemPalette.windowText
             base: systemPalette.base; text: systemPalette.text
@@ -359,15 +381,26 @@ ApplicationWindow {
             dark: systemPalette.dark; shadow: systemPalette.shadow
         }
     }
+    // Fusion's menu item with a rounded highlight.
+    component SystemMenuItem: Fusion.MenuItem {
+        id: systemMenuItem
+        background: Rectangle {
+            implicitWidth: 200
+            implicitHeight: 20
+            radius: 4
+            color: systemMenuItem.palette.highlight
+            visible: systemMenuItem.down || systemMenuItem.highlighted
+        }
+    }
     menuBar: SystemMenuBar {
         SystemMenu {
             id: fileMenu
             title: "File"
-            Fusion.MenuItem { action: newAction }
-            Fusion.MenuItem { action: openAction }
+            SystemMenuItem { action: newAction }
+            SystemMenuItem { action: openAction }
             Fusion.MenuSeparator {}
-            Fusion.MenuItem { action: saveAction }
-            Fusion.MenuItem { action: saveAsAction }
+            SystemMenuItem { action: saveAction }
+            SystemMenuItem { action: saveAsAction }
             // Quit ends the File menu, except on macOS, which has it in the
             // application menu. Added here because macOS's native menus
             // ignore `visible: false` on separators.
@@ -380,28 +413,28 @@ ApplicationWindow {
         }
         SystemMenu {
             title: "Edit"
-            Fusion.MenuItem { action: undoAction }
-            Fusion.MenuItem { action: redoAction }
+            SystemMenuItem { action: undoAction }
+            SystemMenuItem { action: redoAction }
             Fusion.MenuSeparator {}
-            Fusion.MenuItem { action: resetViewAction }
+            SystemMenuItem { action: resetViewAction }
             Fusion.MenuSeparator {}
-            Fusion.MenuItem { action: deselectAction }
-            Fusion.MenuItem { action: cutAction }
-            Fusion.MenuItem { action: copyAction }
-            Fusion.MenuItem { action: pasteAction }
+            SystemMenuItem { action: deselectAction }
+            SystemMenuItem { action: cutAction }
+            SystemMenuItem { action: copyAction }
+            SystemMenuItem { action: pasteAction }
         }
         SystemMenu {
             title: "Layers"
-            Fusion.MenuItem { action: newLayerAction }
-            Fusion.MenuItem { action: deleteLayerAction }
+            SystemMenuItem { action: newLayerAction }
+            SystemMenuItem { action: deleteLayerAction }
             Fusion.MenuSeparator {}
-            Fusion.MenuItem { action: layerUpAction }
-            Fusion.MenuItem { action: layerDownAction }
-            Fusion.MenuItem { action: mergeDownAction }
+            SystemMenuItem { action: layerUpAction }
+            SystemMenuItem { action: layerDownAction }
+            SystemMenuItem { action: mergeDownAction }
         }
         SystemMenu {
             title: "Window"
-            Fusion.MenuItem { action: interfaceAction }
+            SystemMenuItem { action: interfaceAction }
             Fusion.MenuSeparator {}
             SystemMenu {
                 title: "Panel Size"
@@ -413,7 +446,7 @@ ApplicationWindow {
         SystemMenu {
             title: "Help"
             // On macOS this moves to the application menu.
-            Fusion.MenuItem { action: aboutAction }
+            SystemMenuItem { action: aboutAction }
         }
     }
 
