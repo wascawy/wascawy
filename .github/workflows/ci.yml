@@ -58,9 +58,8 @@ jobs:
           # file is 1 level off a full redraw on a Mac and 2 on llvmpipe.
           xvfb-run -a -s "-screen 0 1920x1200x24" build/kurrawong --benchmark build/stress_1000.art 1280x800 3 2
       - name: Compare with Mischief's exports
-        # Software OpenGL (llvmpipe) differs slightly from a Mac's GPU.
-        env:
-          PSNR_TOLERANCE: "3"
+        # llvmpipe matches the Mac's results to within 0.1 dB, so the
+        # default 0.5 dB tolerance applies.
         run: xvfb-run -a -s "-screen 0 1920x1200x24" sh apps/kurrawong/compare-samples.sh --check build/kurrawong
       - name: Upload GPU exports and diffs
         if: failure()

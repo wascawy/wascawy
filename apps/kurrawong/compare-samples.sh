@@ -6,8 +6,8 @@
 #   apps/kurrawong/compare-samples.sh [--check] [path/to/kurrawong]
 #
 # --check fails if any PSNR falls more than PSNR_TOLERANCE dB (default 0.5)
-# below the expected value in the table. CI sets a larger tolerance, since
-# software OpenGL on Linux renders slightly differently from a Mac.
+# below the expected value in the table (macOS values; Linux CI's software
+# OpenGL matches them to within 0.1 dB).
 set -eu
 cd "$(dirname "$0")/../.."
 CHECK=0
