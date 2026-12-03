@@ -3,7 +3,7 @@
 //   kurrawong [file.art]
 //   kurrawong --export file.art out.png WIDTHxHEIGHT
 //   kurrawong --screenshot out.png [file.art]
-//   kurrawong --benchmark file.art [WIDTHxHEIGHT] [FRAMES]
+//   kurrawong --benchmark file.art [WIDTHxHEIGHT] [FRAMES] [MAX_DIFF]
 //   KURRAWONG_QML_DIR=apps/kurrawong kurrawong   (dev: live-reload panels)
 //
 // --export renders the document's saved view headlessly, for comparing the
@@ -107,7 +107,7 @@ int exportImage(const QString &artPath, const QString &pngPath, QSize size)
 // canvas uses: opening, redraws with nothing changed, drawing a stroke
 // (live frames and the frame after it ends), and panning (full redraws).
 // Also checks that the incrementally updated image matches a full redraw.
-int benchmark(const QString &artPath, QSize size, int frames)
+int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
 {
     using Clock = std::chrono::steady_clock;
     auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
@@ -334,7 +334,7 @@ int benchmark(const QString &artPath, QSize size, int frames)
         std::printf("    preview vs finished, inside:    max channel difference %d (pencil grain differs)\n", previewDiff);
     std::printf("  vs drawing everything: max channel difference %d (zoomed in %d, after panning %d)\n", maxDiff,
                 zoomedDiff, settledDiff);
-    return std::max({maxDiff, zoomedDiff, settledDiff}) <= 1 ? 0 : 3;
+    return std::max({maxDiff, zoomedDiff, settledDiff}) <= maxAllowed ? 0 : 3;
 }
 
 } // namespace
@@ -369,7 +369,9 @@ int main(int argc, char *argv[])
 
     if (args.size() >= 3 && args[1] == QLatin1String("--benchmark")) {
         const QStringList wh = args.value(3, QStringLiteral("2880x1800")).split(QLatin1Char('x'));
-        return benchmark(args[2], QSize(wh.value(0).toInt(), wh.value(1).toInt()), args.value(4, QStringLiteral("30")).toInt());
+        // MAX_DIFF: allowed channel difference from a full redraw (default 1).
+        return benchmark(args[2], QSize(wh.value(0).toInt(), wh.value(1).toInt()), args.value(4, QStringLiteral("30")).toInt(),
+                         args.value(5, QStringLiteral("1")).toInt());
     }
 
     // Deliver every tablet sample, and read native pen pressure on macOS.

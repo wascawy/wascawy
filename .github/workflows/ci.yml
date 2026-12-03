@@ -54,7 +54,9 @@ jobs:
       - name: Stress file benchmark
         run: |
           cargo run -q --release -p kurrawong-engine --example art-stress -- gen build/stress_1000.art 1000
-          xvfb-run -a -s "-screen 0 1920x1200x24" build/kurrawong --benchmark build/stress_1000.art 1280x800 3
+          # Allow 2 levels: after a stroke and undo, the cached image of this
+          # file is 1 level off a full redraw on a Mac and 2 on llvmpipe.
+          xvfb-run -a -s "-screen 0 1920x1200x24" build/kurrawong --benchmark build/stress_1000.art 1280x800 3 2
       - name: Compare with Mischief's exports
         # Software OpenGL (llvmpipe) differs slightly from a Mac's GPU.
         env:
