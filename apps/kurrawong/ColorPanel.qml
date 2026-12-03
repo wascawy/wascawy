@@ -4,7 +4,8 @@ import "theme.js" as T
 import "icons.js" as Icons
 
 // Colour: compact saturation/value square and hue bar, or a hue ring with
-// RGB and hex fields; plus a palette of saved swatches.
+// RGB and hex fields; plus palettes of saved swatches (the compact panel
+// shows the active one).
 KPanel {
     id: panel
     required property var app
@@ -84,10 +85,11 @@ KPanel {
     component Swatches: Grid {
         id: grid
         property real cell: 34
-        columns: 8
+        property var colors: panel.app.swatches
+        columns: 9
         spacing: 0
         Repeater {
-            model: panel.app.swatches
+            model: grid.colors
             delegate: Rectangle {
                 required property string modelData
                 required property int index
@@ -158,7 +160,7 @@ KPanel {
                 border.color: "#8b8984"
             }
         }
-        Swatches { visible: panel.showSwatches; cell: 142 / 8 }
+        Swatches { visible: panel.showSwatches; cell: 142 / 9 }
         Rectangle { width: 142; height: 1; color: T.divider }
         Item {
             width: 142
@@ -275,29 +277,87 @@ KPanel {
             }
         }
         Rectangle { width: 372; height: 1; color: T.divider }
-        Rectangle {
-            width: 372
-            height: 46
-            color: T.selectedFill
-            Row {
-                anchors.verticalCenter: parent.verticalCenter
-                x: 14
-                spacing: 12
-                Rectangle { width: 20; height: 20; radius: 10; color: T.accent; border.color: "#0d6b66"; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: "Swatches"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
-            }
-            KButton {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                icon: Icons.trash
-                tip: "Clear all swatches"
-                onClicked: panel.app.clearSwatches()
+        // One header per palette; the active one shows its swatches.
+        Repeater {
+            model: panel.app.palettes
+            delegate: Column {
+                id: pal
+                required property var modelData
+                required property int index
+                readonly property bool active: index === panel.app.activePalette
+                Rectangle {
+                    width: 372
+                    height: 46
+                    color: pal.active ? T.selectedFill : "transparent"
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: panel.app.setActivePalette(pal.index)
+                        onDoubleClicked: { name.visible = false; edit.text = pal.modelData.name; edit.visible = true; edit.forceActiveFocus(); edit.selectAll() }
+                    }
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 14
+                        spacing: 12
+                        Rectangle {
+                            width: 20; height: 20; radius: 10
+                            color: pal.active ? T.accent : "transparent"
+                            border.color: pal.active ? "#0d6b66" : "#8b8984"
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text { id: name; text: pal.modelData.name; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                        TextInput {
+                            id: edit
+                            visible: false
+                            width: 200
+                            font.pixelSize: panel.fontSize
+                            color: T.text
+                            anchors.verticalCenter: parent.verticalCenter
+                            function finish(keep) {
+                                if (!visible)
+                                    return
+                                visible = false
+                                name.visible = true
+                                if (keep)
+                                    panel.app.renamePalette(pal.index, text)
+                            }
+                            onAccepted: finish(true)
+                            onActiveFocusChanged: if (!activeFocus) finish(true)
+                            Keys.onEscapePressed: finish(false)
+                        }
+                    }
+                    KButton {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: Icons.trash
+                        tip: "Delete palette"
+                        onClicked: panel.app.deletePalette(pal.index)
+                    }
+                }
+                Item {
+                    visible: pal.active
+                    width: 372
+                    height: visible ? grid.height + 24 : 0
+                    Swatches { id: grid; anchors.centerIn: parent; cell: 38; colors: pal.modelData.colors }
+                }
+                Rectangle { width: 372; height: 1; color: T.divider }
             }
         }
         Item {
             width: 372
-            height: swatchGrid.height + 24
-            Swatches { id: swatchGrid; anchors.centerIn: parent; cell: 38 }
+            height: 40
+            readonly property bool full: panel.app.palettes.length >= panel.app.maxPalettes
+            Row {
+                anchors.centerIn: parent
+                spacing: 8
+                KIcon { visible: !parent.parent.full; path: Icons.plus; width: 18; height: 18; lineWidth: 1.6; anchors.verticalCenter: parent.verticalCenter }
+                Text {
+                    text: parent.parent.full ? "Maximum " + panel.app.maxPalettes + " palettes" : "Add New Palette"
+                    font.pixelSize: panel.fontSize
+                    color: parent.parent.full ? "#8b8984" : T.text
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+            MouseArea { anchors.fill: parent; enabled: !parent.full; onClicked: panel.app.addPalette() }
         }
     }
 }

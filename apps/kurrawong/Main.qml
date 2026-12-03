@@ -8,6 +8,7 @@ import Qt.labs.platform as Platform
 import Kurrawong
 import "theme.js" as T
 import "presets.js" as Presets
+import "palettes.js" as Palettes
 
 // Kurrawong's window: the canvas fills it and the panels float on top,
 // laid out like Mischief's (colour top left, brushes bottom left, tools on
@@ -27,7 +28,12 @@ ApplicationWindow {
     property int eraserIndex: 0
     property bool erasing: false
     property color penColor: "black"
-    property var swatches: Array(16).fill("")
+    // Colour palettes (see palettes.js); one is active, which the compact
+    // panel shows.
+    readonly property int maxPalettes: Palettes.max
+    property var palettes: Palettes.load("", "")
+    property int activePalette: 0
+    readonly property var swatches: palettes[Math.min(activePalette, palettes.length - 1)].colors
     property bool panelsVisible: true
     // Panel size: 1 matches Mischief; 1.5 and 2 are larger.
     property real uiScale: settings.panelSize
@@ -70,15 +76,29 @@ ApplicationWindow {
         return "image://brush/" + [s.kind, ink, (s.size * Screen.devicePixelRatio).toFixed(2), s.sizeMin.toFixed(3), s.opacity.toFixed(3),
                                    s.opacityMin.toFixed(3), (s.noise || 0).toFixed(2), rgb(c.r), rgb(c.g), rgb(c.b)].join(",")
     }
-    function setSwatch(i, c) {
-        const list = swatches.slice()
-        list[i] = c
-        swatches = list
-        settings.swatches = JSON.stringify(list)
+    function setPalettes(list, active) {
+        palettes = list
+        activePalette = Math.max(0, Math.min(active, list.length - 1))
+        settings.palettes = JSON.stringify(list)
+        settings.activePalette = activePalette
     }
-    function clearSwatches() {
-        swatches = Array(16).fill("")
-        settings.swatches = ""
+    function setSwatch(i, c) {
+        setPalettes(Palettes.setColor(palettes, activePalette, i, c), activePalette)
+    }
+    function addPalette() {
+        const list = Palettes.add(palettes)
+        if (list.length > palettes.length)
+            setPalettes(list, list.length - 1) // the new one is active
+    }
+    function deletePalette(i) {
+        const active = Palettes.activeAfterRemove(activePalette, i, Math.max(1, palettes.length - 1))
+        setPalettes(Palettes.remove(palettes, i), active)
+    }
+    function renamePalette(i, name) {
+        setPalettes(Palettes.rename(palettes, i, name), activePalette)
+    }
+    function setActivePalette(i) {
+        setPalettes(palettes, i)
     }
     function save() {
         if (canvas.savePath.toString() === "")
@@ -92,7 +112,9 @@ ApplicationWindow {
         category: "pens"
         property string brushes: ""
         property string erasers: ""
-        property string swatches: ""
+        property string swatches: "" // before palettes: one list of 16
+        property string palettes: ""
+        property int activePalette: 0
         property string color: "#000000"
         property real panelSize: 1
     }
@@ -100,7 +122,8 @@ ApplicationWindow {
         try {
             if (settings.brushes) brushSlots = JSON.parse(settings.brushes)
             if (settings.erasers) eraserSlots = JSON.parse(settings.erasers)
-            if (settings.swatches) swatches = JSON.parse(settings.swatches)
+            if (settings.palettes || settings.swatches)
+                setPalettes(Palettes.load(settings.palettes, settings.swatches), settings.activePalette)
         } catch (e) {
             console.warn("ignoring saved pen settings:", e)
         }

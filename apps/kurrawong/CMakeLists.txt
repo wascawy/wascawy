@@ -50,7 +50,7 @@ qt_add_qml_module(kurrawong
     URI Kurrawong
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
         ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml
-        theme.js icons.js presets.js
+        theme.js icons.js presets.js palettes.js
     SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp)
 
 # Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).
@@ -73,8 +73,9 @@ if(KURRAWONG_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(tst_canvas tests/tst_canvas.cpp ${CANVAS_SOURCES})
     target_include_directories(tst_canvas PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(tst_canvas PRIVATE KURRAWONG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     kurrawong_add_shaders(tst_canvas)
-    target_link_libraries(tst_canvas PRIVATE Qt6::Quick Qt6::GuiPrivate Qt6::Test kw_bridge)
+    target_link_libraries(tst_canvas PRIVATE Qt6::Quick Qt6::Qml Qt6::GuiPrivate Qt6::Test kw_bridge)
     if(APPLE)
         target_link_libraries(tst_canvas PRIVATE "-framework AppKit")
     endif()

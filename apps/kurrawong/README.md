@@ -10,8 +10,10 @@ The icons and styling are Kurrawong's own; the panel font is Roboto, as in
 Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 
 - Colour (top left): saturation/value square and hue bar, or a hue ring
-  with RGB and hex fields; 16 saved swatches (click an empty one to save
-  the colour, right-click to clear).
+  with RGB and hex fields; palettes of 18 swatches, as in Mischief (click
+  an empty swatch to save the colour, right-click to clear it). The full
+  panel lists up to 8 palettes: click one to make it active (the compact
+  panel shows it), double-click to rename, the bin deletes it.
 - Brushes (bottom left): six brush and six eraser slots (marker, pencil,
   chisel), size and opacity, min/max size for pressure, 15 presets. The
   previews are drawn by the engine's reference renderer.

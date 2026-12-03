@@ -4,6 +4,8 @@
 //
 //   ctest --test-dir target/kurrawong-build --output-on-failure
 
+#include <QFile>
+#include <QJSEngine>
 #include <QOffscreenSurface>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -740,6 +742,53 @@ private slots:
         QVERIFY(!m_canvas->movingSelection());
         QVERIFY(m_canvas->selection().isEmpty());
         QVERIFY(ed().snapshot()->ops().size() > 1);
+    }
+
+    // ---- Palettes (palettes.js) ----------------------------------------------
+
+    void palettesFollowMischiefsRules()
+    {
+        QFile f(QStringLiteral(KURRAWONG_SOURCE_DIR "/palettes.js"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QString code = QString::fromUtf8(f.readAll());
+        code.remove(QStringLiteral(".pragma library")); // a QML directive
+        QJSEngine js;
+        js.installExtensions(QJSEngine::ConsoleExtension);
+        const QJSValue r = js.evaluate(code);
+        QVERIFY2(!r.isError(), qPrintable(r.toString()));
+        auto run = [&](const QString &expr) {
+            const QJSValue v = js.evaluate(expr);
+            if (v.isError())
+                qWarning() << expr << v.toString();
+            return v;
+        };
+        auto names = [&](const QString &expr) {
+            return run(QStringLiteral("JSON.stringify((%1).map(p => p.name))").arg(expr)).toString();
+        };
+
+        // Default names count up from the palette count, skipping used ones.
+        QCOMPARE(names(QStringLiteral("add(load('', ''))")), QStringLiteral("[\"Swatch_1\",\"Swatch_2\"]"));
+        QCOMPARE(names(QStringLiteral("add([empty('Swatch_2')])")), QStringLiteral("[\"Swatch_2\",\"Swatch_3\"]"));
+        // At most 8.
+        run(QStringLiteral("var l = load('', ''); for (let i = 0; i < 12; ++i) l = add(l)"));
+        QCOMPARE(run(QStringLiteral("l.length")).toInt(), 8);
+        QCOMPARE(run(QStringLiteral("l[3].colors.length")).toInt(), 18);
+        // Removing the only palette leaves a new empty one.
+        QCOMPARE(names(QStringLiteral("remove([empty('Mine')], 0)")), QStringLiteral("[\"Swatch_1\"]"));
+        QCOMPARE(run(QStringLiteral("activeAfterRemove(3, 1, 4)")).toInt(), 2);
+        QCOMPARE(run(QStringLiteral("activeAfterRemove(3, 3, 3)")).toInt(), 2);
+        // Renaming ignores blank names; colours change only in their palette.
+        QCOMPARE(names(QStringLiteral("rename(rename(l, 0, '  Skin  '), 1, ' ')")).left(24),
+                 QStringLiteral("[\"Skin\",\"Swatch_2\",\"Swat"));
+        QCOMPARE(run(QStringLiteral("JSON.stringify(setColor(l, 1, 4, '#ff0000').map(p => p.colors[4]).slice(0, 3))")).toString(),
+                 QStringLiteral("[\"\",\"#ff0000\",\"\"]"));
+        QCOMPARE(run(QStringLiteral("l[1].colors[4]")).toString(), QString()); // unchanged
+        // The old single list of 16 becomes the first palette.
+        QCOMPARE(run(QStringLiteral("JSON.stringify(load('', JSON.stringify(['#111111', '', '#222222'])))")).toString(),
+                 QStringLiteral("[{\"name\":\"Swatch_1\",\"colors\":[\"#111111\",\"\",\"#222222\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]}]"));
+        // Damaged settings fall back to one empty palette.
+        QCOMPARE(names(QStringLiteral("load('not json', '')")), QStringLiteral("[\"Swatch_1\"]"));
+        QCOMPARE(run(QStringLiteral("load(JSON.stringify([{name: 'X', colors: ['#010203']}]), '')[0].colors.length")).toInt(), 18);
     }
 
     // ---- Renderer ------------------------------------------------------------
