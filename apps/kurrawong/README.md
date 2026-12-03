@@ -40,7 +40,7 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Menus follow Mischief's (see `docs/re-notes.md`, "Menus and
   shortcuts"; Cmd is Ctrl on Linux): File (New, Open, Save, Save As; Quit
   on Linux), Edit (Undo, Redo, Reset Canvas View Cmd+R (Cmd+0 also works),
-  Deselect, Cut, Copy, Paste), Layers (New Layer Shift+Cmd+N, Delete
+  Deselect, Cut, Copy, Paste, Transform Selection Cmd+T), Layers (New Layer Shift+Cmd+N, Delete
   Layer, Move Layer Up/Down Cmd+]/[, Merge Layer Down Shift+Cmd+E), Window
   (Hide Interface, Panel Size) and Help (About; in the application menu on
   macOS). New, Open and Quit offer to save unsaved changes first.

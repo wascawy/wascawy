@@ -432,7 +432,7 @@ move: About to Help, Preferences to Edit, Quit to File.
 | | View All Strokes | Shift+Cmd+R | small: fit the view to the drawing |
 | | Flip Canvas Horizontally / Vertically | Cmd+F / Cmd+U | small: a mirrored view |
 | | Deselect, Cut, Copy, Paste | Cmd+D/X/C/V | done |
-| | Transform Selection (sheet: Free Transform) | Cmd+T | wire: selections already move, scale and rotate |
+| | Transform Selection (sheet: Free Transform) | Cmd+T | done |
 | | Restore Defaults ▸ Brushes, Paper, Layout, All | | small |
 | Layers | New Layer | Shift+Cmd+N | done |
 | | Delete Layer | | done |
@@ -462,6 +462,37 @@ Keys on the shortcut sheet but in no menu:
 | Pins | A view all pins | small |
 | Continuous transforms | Space+drag pan | done |
 | | Space+Cmd+drag zoom, Space+Shift+drag rotate (only the active layer when a layer tool is chosen) | small |
+
+Each item has its own handler, `_menu<Name>` (63 in the symbol table):
+`_menuAboutSketch _menuCenterAndScale _menuClearCanvas _menuCopySelection
+_menuCutSelection _menuDecreaseOpacity _menuDeleteLayer
+_menuDeselectSelection _menuDisplayCanvasInfo _menuExit _menuExport
+_menuFlipCanvasHorizontally _menuFlipCanvasVertically
+_menuFlipLayerHorizontally _menuFlipLayerVertically _menuGUIBrushes
+_menuGUIColour _menuGUIColourSwatches _menuGUIFrameGuides _menuGUILayers
+_menuGUINavigation _menuGUIOpacity _menuGUIReset _menuGUIShape
+_menuGUIUndoRedo _menuGlobalPenScale _menuHelpHelp _menuHelpRate
+_menuHelpSupport _menuHelpSystemInfo _menuHelpTips _menuHelpWhatsNew
+_menuHotkeys _menuImportImage _menuIncreaseOpacity _menuMergeLayerDown
+_menuMoveLayerDown _menuMoveLayerUp _menuNewDocument _menuNewLayer
+_menuOpenDocument _menuOpenRecent1..5 _menuPasteSelection _menuPreferences
+_menuRedo _menuResetCanvasTransform _menuRestoreAll _menuRestoreLayout
+_menuRestorePaper _menuRestorePens _menuSaveDocument _menuSaveDocumentAs
+_menuSaveSelectionAs _menuToggleOpacity _menuToggleToolPanel
+_menuToolbarLeft _menuToolbarRight _menuTransformSelection _menuUndo`.
+Some aren't in the nib's menus (Canvas Info, Frame Guides, Colour
+Swatches, Navigation, Tips, What's New, System Info, toolbar left/right),
+so they're added at run time or unused.
+
+- **Transform Selection** (`_menuTransformSelection` →
+  `appProcessInitXformSelection`): with a selection, checks the active
+  layer is visible ("…cannot be performed in the selected layer because
+  it is not visible"), calls `gfxInitSelectionXform` ("…the selection
+  region is empty" if nothing is in it), sets up the transform box from
+  the selection rectangle, remembers the current tool and switches to the
+  selection-transform tool (15). Without a selection it does nothing.
+- **Restore Defaults** items call `_appRestorePreference` with 0 (pens),
+  2 (paper), 3 (layout; first turning the interface back on if hidden).
 
 Dialogs:
 
