@@ -6,9 +6,9 @@ import "icons.js" as Icons
 // Layers and pins (saved views). Compact form: two buttons that open it.
 KPanel {
     id: panel
+    required property var app
     required property var canvas
     property int tab: 0
-    property int selectedPin: 0
     cornerSide: expanded ? "left" : "none"
 
     readonly property var activeInfo: {
@@ -207,25 +207,25 @@ KPanel {
             readonly property int count: canvas.pins.length
             Row {
                 leftPadding: 6
-                Bar { icon: Icons.plus; tip: "Pin this view"; onClicked: { canvas.addPin(); panel.selectedPin = canvas.pins.length - 1 } }
+                Bar { icon: Icons.plus; tip: "Pin this view"; onClicked: app.newPin() }
                 Bar {
                     icon: Icons.trash; tip: "Delete pin"
                     enabled: canvas.pins.length > 0
-                    onClicked: { canvas.removePin(panel.selectedPin); panel.selectedPin = Math.max(0, panel.selectedPin - 1) }
+                    onClicked: { canvas.removePin(app.selectedPin); app.selectedPin = Math.max(0, app.selectedPin - 1) }
                 }
-                Bar { icon: Icons.goToPin; tip: "Go to pin"; enabled: canvas.pins.length > 0; onClicked: canvas.goToPin(panel.selectedPin) }
-                Bar { icon: Icons.first; tip: "First pin"; enabled: canvas.pins.length > 0; onClicked: { panel.selectedPin = 0; canvas.goToPin(0) } }
+                Bar { icon: Icons.goToPin; tip: "Go to pin"; enabled: canvas.pins.length > 0; onClicked: app.goToPin(app.selectedPin) }
+                Bar { icon: Icons.first; tip: "First pin"; enabled: canvas.pins.length > 0; onClicked: app.goToPin(0) }
                 Bar {
                     icon: Icons.prev; tip: "Previous pin"; enabled: canvas.pins.length > 0
-                    onClicked: { panel.selectedPin = Math.max(0, panel.selectedPin - 1); canvas.goToPin(panel.selectedPin) }
+                    onClicked: app.goToPin(app.selectedPin - 1)
                 }
                 Bar {
                     icon: Icons.next; tip: "Next pin"; enabled: canvas.pins.length > 0
-                    onClicked: { panel.selectedPin = Math.min(canvas.pins.length - 1, panel.selectedPin + 1); canvas.goToPin(panel.selectedPin) }
+                    onClicked: app.goToPin(app.selectedPin + 1)
                 }
                 Bar {
                     icon: Icons.last; tip: "Last pin"; enabled: canvas.pins.length > 0
-                    onClicked: { panel.selectedPin = canvas.pins.length - 1; canvas.goToPin(panel.selectedPin) }
+                    onClicked: app.goToPin(canvas.pins.length - 1)
                 }
             }
             Divider {}
@@ -242,7 +242,7 @@ KPanel {
                     required property int index
                     width: 330
                     height: 52
-                    color: index === panel.selectedPin ? T.selectedFill : T.panel
+                    color: index === app.selectedPin ? T.selectedFill : T.panel
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: T.divider }
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
@@ -255,7 +255,7 @@ KPanel {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: panel.selectedPin = pinRow.index
+                        onClicked: app.selectedPin = pinRow.index
                         onDoubleClicked: canvas.goToPin(pinRow.index)
                     }
                 }
