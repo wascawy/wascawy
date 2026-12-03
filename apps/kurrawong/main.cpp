@@ -51,13 +51,16 @@ int exportImage(const QString &artPath, const QString &pngPath, QSize size)
     for (const auto &w : scene->warnings())
         std::fprintf(stderr, "note: %s\n", std::string(w).c_str());
 
+    // The surface must outlive the QRhi: the OpenGL backend makes it
+    // current while tearing down, so it's declared first.
+    std::unique_ptr<QOffscreenSurface> surface;
     std::unique_ptr<QRhi> rhi;
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     QRhiMetalInitParams params;
     rhi.reset(QRhi::create(QRhi::Metal, &params));
 #else
     QRhiGles2InitParams params;
-    std::unique_ptr<QOffscreenSurface> surface(QRhiGles2InitParams::newFallbackSurface());
+    surface.reset(QRhiGles2InitParams::newFallbackSurface());
     params.fallbackSurface = surface.get();
     rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
 #endif
@@ -119,13 +122,16 @@ int benchmark(const QString &artPath, QSize size, int frames)
     }();
     const double open = ms(Clock::now() - t0);
 
+    // The surface must outlive the QRhi: the OpenGL backend makes it
+    // current while tearing down, so it's declared first.
+    std::unique_ptr<QOffscreenSurface> surface;
     std::unique_ptr<QRhi> rhi;
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     QRhiMetalInitParams params;
     rhi.reset(QRhi::create(QRhi::Metal, &params));
 #else
     QRhiGles2InitParams params;
-    std::unique_ptr<QOffscreenSurface> surface(QRhiGles2InitParams::newFallbackSurface());
+    surface.reset(QRhiGles2InitParams::newFallbackSurface());
     params.fallbackSurface = surface.get();
     rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
 #endif
