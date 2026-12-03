@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Manual runs (Actions tab or `gh workflow run ci.yml --ref <branch>`)
+  # also build and test on macOS, which costs 10x the minutes.
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-lint:
+    name: Rust format and clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  linux:
+    name: Linux build and test (Fedora)
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install build dependencies
+        run: >
+          dnf install -y --setopt=install_weak_deps=False
+          git gcc-c++ cmake ninja-build rust cargo
+          qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel
+          xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Configure
+        run: cmake -S apps/kurrawong -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: QML lint (fails on errors, not warnings)
+        run: cmake --build build --target all_qmllint
+      - name: Canvas tests and sample benchmarks
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" ctest --test-dir build --output-on-failure
+      - name: Stress file benchmark
+        run: |
+          cargo run -q --release -p kurrawong-engine --example art-stress -- gen build/stress_1000.art 1000
+          xvfb-run -a -s "-screen 0 1920x1200x24" build/kurrawong --benchmark build/stress_1000.art 1280x800 3
+      - name: Compare with Mischief's exports
+        # Software OpenGL (llvmpipe) differs slightly from a Mac's GPU.
+        env:
+          PSNR_TOLERANCE: "3"
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" sh apps/kurrawong/compare-samples.sh --check build/kurrawong
+      - name: Upload GPU exports and diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-gpu-export
+          path: target/gpu-export
+          if-no-files-found: ignore
+
+  macos:
+    name: macOS build and test
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt and Ninja
+        run: brew install qt ninja
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Configure
+        run: cmake -S apps/kurrawong -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+      - name: Build
+        run: cmake --build build
+      - name: QML lint (fails on errors, not warnings)
+        run: cmake --build build --target all_qmllint
+      - name: Canvas tests and sample benchmarks
+        run: ctest --test-dir build --output-on-failure
+      - name: Compare with Mischief's exports
+        env:
+          PSNR_TOLERANCE: "1"
+        run: sh apps/kurrawong/compare-samples.sh --check build/kurrawong.app/Contents/MacOS/kurrawong
+      - name: Upload GPU exports and diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-gpu-export
+          path: target/gpu-export
+          if-no-files-found: ignore

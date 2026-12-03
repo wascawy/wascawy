@@ -98,13 +98,7 @@ fn stroke_steps_decode_signs_and_pressure() {
     let ActionKind::Stroke(stroke) = &doc.actions[0].kind else {
         panic!("expected a stroke, got {:?}", doc.actions[0].kind);
     };
-    assert_eq!(
-        stroke.steps,
-        vec![
-            StrokeStep::new(64, -32, 0x3ff),
-            StrokeStep::new(-16, 8, 0x280),
-        ]
-    );
+    assert_eq!(stroke.steps, vec![StrokeStep::new(64, -32, 0x3ff), StrokeStep::new(-16, 8, 0x280),]);
     let points: Vec<_> = stroke.points().collect();
     assert_eq!(points[0], (10.0, 20.0, 0.5));
     assert_eq!(points[1], (12.0, 19.0, 1.0));
@@ -115,8 +109,8 @@ fn stroke_steps_decode_signs_and_pressure() {
 /// used by older parsers made it jump by ~0.9 between neighbours.
 #[test]
 fn sample_pressure_is_continuous() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/brushes.art");
-    let Ok(bytes) = std::fs::read(path) else { return };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/brushes.art");
+    let bytes = std::fs::read(path).unwrap();
     let doc = parse(&bytes).unwrap().document;
     for a in &doc.actions {
         if let ActionKind::Stroke(s) = &a.kind {

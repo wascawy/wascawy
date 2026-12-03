@@ -1,4 +1,6 @@
 /target
 .DS_Store
-# Personal drawings used for local testing; never commit them.
+# Local-only test files: samples with other people's pictures (image*),
+# personal drawings and generated stress files. Shareable samples go in
+# testdata/.
 /samples/

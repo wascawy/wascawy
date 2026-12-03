@@ -1,24 +1,27 @@
-//! Parses every `.art` file in the repo's `samples/` folder, if present.
-//! That folder holds personal drawings and is not committed, so this test
-//! passes trivially on machines without it.
+//! Parses every `.art` file in the repo's `testdata/` folder, plus the
+//! uncommitted `samples/` folder when it's present (files with other
+//! people's pictures, or your own drawings).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use art_format::{ActionKind, parse};
 
+/// The `.art` files in testdata/ (which must exist) and samples/ (optional).
+fn sample_files() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("testdata")).expect("testdata/ folder").map(|e| e.unwrap().path()).collect();
+    if let Ok(entries) = std::fs::read_dir(root.join("samples")) {
+        files.extend(entries.map(|e| e.unwrap().path()));
+    }
+    files.retain(|p| p.extension().is_some_and(|e| e == "art"));
+    assert!(!files.is_empty(), "no .art files in testdata/");
+    files
+}
+
 #[test]
 fn all_local_samples_parse() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        eprintln!("no samples/ folder; skipping");
-        return;
-    };
     let mut checked = 0;
-    for entry in entries {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "art") {
-            continue;
-        }
+    for path in sample_files() {
         let bytes = std::fs::read(&path).unwrap();
         let art = parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         assert!(art.document.trailing.is_empty(), "{}: unparsed bytes at the end", path.display());
@@ -40,13 +43,7 @@ fn all_local_samples_parse() {
 /// gives back the same document.
 #[test]
 fn all_local_samples_round_trip() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
-    let Ok(entries) = std::fs::read_dir(&dir) else { return };
-    for entry in entries {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|e| e != "art") {
-            continue;
-        }
+    for path in sample_files() {
         let bytes = std::fs::read(&path).unwrap();
         let art = parse(&bytes).unwrap();
 

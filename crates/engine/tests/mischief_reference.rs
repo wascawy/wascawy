@@ -1,6 +1,7 @@
 //! Renders the sample .art files and compares them with Mischief's own
-//! exports in samples/. The samples folder holds personal files and is not
-//! committed, so missing samples are skipped.
+//! exports. Most live in testdata/ (committed); the placed-image samples
+//! hold other people's pictures, so they live in the uncommitted samples/
+//! folder and are skipped when it's missing.
 
 use std::path::Path;
 
@@ -9,10 +10,12 @@ use kurrawong_engine::image::Image;
 use kurrawong_engine::render::{RenderOptions, render};
 use kurrawong_engine::replay::replay;
 
-/// Compares `samples/{art}.art` with `samples/{png}.png`. `show_hidden`
-/// makes hidden layers visible, for exports taken before hiding one.
+/// Compares `{art}.art` with Mischief's `{png}.png`, both from testdata/ or
+/// samples/. `show_hidden` makes hidden layers visible, for exports taken
+/// before hiding one. `None` if the files aren't there.
 fn compare(art: &str, png: &str, show_hidden: bool) -> Option<Stats> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = ["testdata", "samples"].map(|d| root.join(d)).into_iter().find(|d| d.join(format!("{art}.art")).exists())?;
     let bytes = std::fs::read(dir.join(format!("{art}.art"))).ok()?;
     let reference = Image::load_png(&dir.join(format!("{png}.png"))).ok()?;
     let mut doc = art_format::parse(&bytes).unwrap().document;
@@ -25,9 +28,19 @@ fn compare(art: &str, png: &str, show_hidden: bool) -> Option<Stats> {
     Some(overall)
 }
 
-/// Fails if PSNR drops below `min_db` or too many pixels are far off.
+/// Fails if PSNR drops below `min_db` or too many pixels are far off, or
+/// if the (committed) sample is missing.
 fn check(art: &str, png: &str, show_hidden: bool, min_db: f64) {
-    let Some(s) = compare(art, png, show_hidden) else { return };
+    let s = compare(art, png, show_hidden).unwrap_or_else(|| panic!("{art}.art / {png}.png not found in testdata/"));
+    assert!(s.psnr() > min_db && s.over[2] < 0.002, "{png}: {s}");
+}
+
+/// `check` for samples that only exist locally in samples/.
+fn check_local(art: &str, png: &str, min_db: f64) {
+    let Some(s) = compare(art, png, false) else {
+        eprintln!("{art}.art not in samples/; skipping");
+        return;
+    };
     assert!(s.psnr() > min_db && s.over[2] < 0.002, "{png}: {s}");
 }
 
@@ -96,8 +109,8 @@ fn paper_texture() {
 
 #[test]
 fn placed_images() {
-    check("image_no_move", "image_no_move", false, 44.0); // 46.4 dB, 1:1 placement
-    check("image", "image", false, 35.0); // 37.4 dB, scaled and rotated
+    check_local("image_no_move", "image_no_move", 44.0); // 46.4 dB, 1:1 placement
+    check_local("image", "image", 35.0); // 37.4 dB, scaled and rotated
 }
 
 #[test]
