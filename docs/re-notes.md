@@ -427,16 +427,16 @@ move: About to Help, Preferences to Edit, Quit to File.
 | | Import Image… | Cmd+I | large: placing images (they render, but can't be added) |
 | | Export Image | Cmd+E | small: `--export` exists; needs the size dialog and format choice (below) |
 | Edit | Undo, Redo | Cmd+Z, Shift+Cmd+Z | done |
-| | Clear Canvas | | small (check what Mischief records in the file) |
+| | Clear Canvas | | done |
 | | Reset Canvas View | Cmd+R | done (Cmd+0 also works) |
 | | View All Strokes | Shift+Cmd+R | small: fit the view to the drawing |
-| | Flip Canvas Horizontally / Vertically | Cmd+F / Cmd+U | small: a mirrored view |
+| | Flip Canvas Horizontally / Vertically | Cmd+F / Cmd+U | done |
 | | Deselect, Cut, Copy, Paste | Cmd+D/X/C/V | done |
 | | Transform Selection (sheet: Free Transform) | Cmd+T | done |
 | | Restore Defaults ▸ Brushes, Paper, Layout, All | | small |
 | Layers | New Layer | Shift+Cmd+N | done |
 | | Delete Layer | | done |
-| | Flip Layer Horizontally / Vertically | Shift+Cmd+F / Shift+Cmd+U | small: a layer transform with scale −1 |
+| | Flip Layer Horizontally / Vertically | Shift+Cmd+F / Shift+Cmd+U | done |
 | | Move Layer Up / Down | Cmd+] / Cmd+[ | done |
 | | Merge Layer Down (sheet: Merge Layers) | Shift+Cmd+E (sheet only) | done |
 | Window | Activate Window Opacity (toggle) | Cmd+W | small: a see-through window for tracing (may not work on Wayland) |
@@ -456,7 +456,7 @@ Keys on the shortcut sheet but in no menu:
 | Brush | `[` or X smaller, `]` or C larger | small |
 | Brush | 1–9, 0: opacity 10–100% | small |
 | Tools | Z zoom, R rotate, H pan | done |
-| Tools | + / − zoom in / out | small |
+| Tools | + / − zoom in / out | done |
 | Tools | Space pan; B, E, I, U, M | done |
 | Pins | P new pin, L next, J previous, Cmd+L last, Cmd+J first | done (L and J stop at the ends; whether Mischief wraps is unknown) |
 | Pins | A view all pins | small |
@@ -491,6 +491,27 @@ so they're added at run time or unused.
   region is empty" if nothing is in it), sets up the transform box from
   the selection rectangle, remembers the current tool and switches to the
   selection-transform tool (15). Without a selection it does nothing.
+- **Clear Canvas** (`_menuClearCanvas` → `appProcessClearCanvas` →
+  `gfxClearAllLayers`): no prompt. It records canvas history entry 11,
+  then for every layer in the display order (hidden ones too) does what
+  Clear Layer does: saves the first-op index, matrix and zoom (0x48 bytes)
+  as layer history 11, moves the first-op index to the end and resets the
+  matrix to identity and zoom to 1. One undo step. If "scale pen with
+  zoom" is on, it also resets the pen scale (`ZoomPenWidth`). Kurrawong
+  appends Clear Layer's whole-layer cut to each layer.
+- **Flip Canvas** (`appProcessFlipCanvas`, 4 horizontal, 5 vertical) and
+  **Flip Layer** (`appProcessFlipLayer`): a scale transform (type 3) of
+  (−1, 1) or (1, −1) about the window centre (window size × 0.5), applied
+  through `gfxInitCanvasXform`/`gfxFinalizeCanvasXform` (the view only)
+  or `gfxInitLayerXform`/`gfxFinalizeLayerXform` (the active layer, as
+  the layer tools do; refused for a hidden layer).
+- **+ / −** (`hotkeyDiscreteScaleUp`/`Down` → `appProcessDiscreteXform`
+  0/1): a view scale of 1.5 or 2/3 about the window centre. Its other
+  cases (2–3 rotate ±45°, 4–7 pan ±100 px) aren't used by these keys. It also
+  deselects the current pin (`_appGUIGotoNonePin`; Kurrawong's pin
+  buttons have no "none" state) and, with "scale pen with zoom" on,
+  scales the pen. All of these first finish an ongoing transform
+  (`ResolveOngoingActions`).
 - **Restore Defaults** items call `_appRestorePreference` with 0 (pens),
   2 (paper), 3 (layout; first turning the interface back on if hidden).
 
