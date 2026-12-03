@@ -55,23 +55,10 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
     let to_output: Vec<Affine> = (0..layer_count).map(|i| layer_to_output(doc, i)).collect();
 
     // Embedded images, decoded on first use.
-    let mut decoded: Vec<Option<Image>> = vec![None; doc.images.len()];
+    let mut ctx = Ctx { doc, replay, decoded: vec![None; doc.images.len()], coverage: &mut coverage, opts };
 
     for op in &replay.ops {
         match op {
-            Op::Image { layer, image, to_layer, .. } => {
-                let li = (*layer as usize).min(layer_count - 1);
-                let Some(entry) = decoded.get_mut(*image as usize) else { continue };
-                if entry.is_none() {
-                    *entry = crate::image::decode_embedded(&doc.images[*image as usize].data).ok();
-                }
-                let Some(src) = entry.as_ref() else { continue };
-                draw_image(&mut layers[li], src, &to_output[li].then_after(to_layer), opts);
-            }
-            Op::Draw(stroke) => {
-                let li = (stroke.layer as usize).min(layer_count - 1);
-                draw_stroke(&mut layers[li], &mut coverage, stroke, &to_output[li], opts);
-            }
             Op::Merge { into, from, opacity_src, opacity_dst, .. } => {
                 let (into, from) = (*into as usize, *from as usize);
                 if into >= layer_count || from >= layer_count || into == from {
@@ -85,50 +72,9 @@ pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts
                     }
                 }
             }
-            Op::Cut { layer, rect, .. } => {
+            Op::Draw(StrokeOp { layer, .. }) | Op::Image { layer, .. } | Op::Cut { layer, .. } | Op::Paste { layer, .. } => {
                 let li = (*layer as usize).min(layer_count - 1);
-                let back = to_output[li].inverse();
-                let img = &mut layers[li];
-                for py in 0..height {
-                    for px in 0..width {
-                        let (x, y, _) = back.apply({
-                            let (cx, cy) = centre(img, px, py);
-                            (cx, cy, 0.0)
-                        });
-                        if in_rect((x, y), *rect) {
-                            *img.get_mut(px, py) = Px::TRANSPARENT;
-                        }
-                    }
-                }
-            }
-            Op::Paste { layer, from, rect, source, place, .. } => {
-                let li = (*layer as usize).min(layer_count - 1);
-                let Some(strokes) = replay.sketch.get(from) else { continue };
-                // The selection is placed by the paste's matrices, then the
-                // whole layer by its own (header) matrix.
-                let xf = to_output[li]
-                    .then_after(&Affine::from_matrix(place))
-                    .then_after(&Affine::from_matrix(source));
-                let mut tmp = Image::new(width, height, Px::TRANSPARENT);
-                for stroke in strokes {
-                    draw_stroke(&mut tmp, &mut coverage, stroke, &xf, opts);
-                }
-                // Keep only what falls inside the selection (sketch coords).
-                let back = xf.inverse();
-                for py in 0..height {
-                    for px in 0..width {
-                        let src = tmp.get(px, py);
-                        if src.a <= 0.0 {
-                            continue;
-                        }
-                        let (cx, cy) = centre(&tmp, px, py);
-                        let (x, y, _) = back.apply((cx, cy, 0.0));
-                        if in_rect((x, y), *rect) {
-                            let dst = layers[li].get_mut(px, py);
-                            *dst = src.over(*dst);
-                        }
-                    }
-                }
+                ctx.draw(&mut layers[li], op, &to_output[li], 0);
             }
         }
     }
@@ -217,6 +163,81 @@ fn draw_stroke(layer: &mut Image, coverage: &mut Coverage, stroke: &StrokeOp, xf
         1 => draw_pencil(layer, &points, &pen, opts),
         2 => draw_chisel(layer, coverage, &points, &pen, opts),
         _ => draw_marker(layer, coverage, &points, &pen, opts),
+    }
+}
+
+/// What drawing an op needs besides its target.
+struct Ctx<'a> {
+    doc: &'a Document,
+    replay: &'a Replay,
+    /// Embedded images, decoded on first use.
+    decoded: Vec<Option<Image>>,
+    coverage: &'a mut Coverage,
+    opts: RenderOptions,
+}
+
+impl Ctx<'_> {
+    /// Draws `op` onto `img`; `to_output` maps the op's layer coordinates
+    /// to output pixels. Pastes draw their sketch's ops into a temporary
+    /// image, then composite what falls inside the selection, as Mischief
+    /// draws a pasted sketch layer.
+    fn draw(&mut self, img: &mut Image, op: &Op, to_output: &Affine, depth: usize) {
+        let (width, height) = (img.width, img.height);
+        match op {
+            Op::Draw(stroke) => draw_stroke(img, self.coverage, stroke, to_output, self.opts),
+            Op::Image { image, to_layer, .. } => {
+                let Some(entry) = self.decoded.get_mut(*image as usize) else { return };
+                if entry.is_none() {
+                    *entry = crate::image::decode_embedded(&self.doc.images[*image as usize].data).ok();
+                }
+                let Some(src) = entry.as_ref() else { return };
+                draw_image(img, src, &to_output.then_after(to_layer), self.opts);
+            }
+            // Merges belong to the top level (and sketches have none).
+            Op::Merge { .. } => {}
+            Op::Cut { rect, to_layer, .. } => {
+                let back = to_output.then_after(to_layer).inverse();
+                for py in 0..height {
+                    for px in 0..width {
+                        let (cx, cy) = centre(img, px, py);
+                        let (x, y, _) = back.apply((cx, cy, 0.0));
+                        if in_rect((x, y), *rect) {
+                            *img.get_mut(px, py) = Px::TRANSPARENT;
+                        }
+                    }
+                }
+            }
+            Op::Paste { from, rect, source, place, .. } => {
+                let Some(sketch) = self.replay.sketch.get(from) else { return };
+                if depth >= crate::gpu::MAX_PASTE_DEPTH {
+                    return;
+                }
+                let xf = to_output.then_after(&sketch.to_layer(source, place));
+                let mut tmp = Image::new(width, height, Px::TRANSPARENT);
+                for inner in &sketch.ops {
+                    self.draw(&mut tmp, inner, &xf, depth + 1);
+                }
+                // Keep what falls inside the selection (where it was copied).
+                let back = to_output.then_after(place).inverse();
+                for py in 0..height {
+                    for px in 0..width {
+                        let src = tmp.get(px, py);
+                        if src.a <= 0.0 {
+                            continue;
+                        }
+                        let (cx, cy) = centre(&tmp, px, py);
+                        let (x, y, _) = back.apply((cx, cy, 0.0));
+                        if in_rect((x, y), *rect) {
+                            let dst = img.get_mut(px, py);
+                            *dst = src.over(*dst);
+                            if self.opts.quantize {
+                                *dst = dst.quantized();
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

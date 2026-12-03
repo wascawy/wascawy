@@ -36,7 +36,10 @@ mod ffi {
 
     /// One operation. `kind`: 0 stroke, 1 clear (fill vertices
     /// `first..first + 6`), 2 merge `from` into `layer`, 3 draw image
-    /// `from` on `layer` (`geom_to_layer` maps the unit square, v down).
+    /// `from` on `layer` (`geom_to_layer` maps the unit square, v down),
+    /// 4 begin a paste (the ops up to its end draw into an empty scratch
+    /// layer), 5 end it: composite the scratch onto `layer` (or the
+    /// enclosing paste's scratch) inside fill vertices `first..first + 6`.
     struct Op {
         kind: u8,
         layer: u32,
@@ -182,6 +185,22 @@ mod ffi {
         fn thumbnails(self: &Editor, layers: &[u32]) -> Box<Thumbnails>;
         fn clear_active_layer(self: &mut Editor) -> bool;
         fn merge_active_layer_down(self: &mut Editor) -> bool;
+        /// Selections: `rect` is x, y, w, h in output pixels (y up) for
+        /// the view. Copy and cut are false for a hidden layer or an empty
+        /// selection.
+        fn copy_selection(self: &mut Editor, view: Xf, rect: Rgba) -> bool;
+        fn cut_selection(self: &mut Editor, view: Xf, rect: Rgba) -> bool;
+        /// The copied selection's width and height (0 if none).
+        fn clipboard_width(self: &Editor) -> f32;
+        fn clipboard_height(self: &Editor) -> f32;
+        /// Pastes onto a new layer with the selection's corner at x, y.
+        fn paste(self: &mut Editor, view: Xf, x: f32, y: f32) -> bool;
+        /// Moving a selection: cut and paste in place, then placed by `xf`
+        /// (output pixels) until the end; dropped if it didn't move.
+        fn begin_selection_transform(self: &mut Editor, view: Xf, rect: Rgba) -> bool;
+        fn set_selection_transform(self: &mut Editor, xf: Xf, zoom: f32);
+        fn end_selection_transform(self: &mut Editor) -> bool;
+        fn moving_selection(self: &Editor) -> bool;
         fn pins(self: &Editor) -> Vec<PinInfo>;
         fn add_pin(self: &mut Editor, name: &str, matrix: Xf) -> bool;
         fn remove_pin(self: &mut Editor, index: usize);
@@ -451,6 +470,33 @@ impl Editor {
     fn merge_active_layer_down(&mut self) -> bool {
         self.0.merge_active_layer_down()
     }
+    fn copy_selection(&mut self, view: ffi::Xf, rect: ffi::Rgba) -> bool {
+        self.0.copy_selection(&affine(&view), [rect.r, rect.g, rect.b, rect.a])
+    }
+    fn cut_selection(&mut self, view: ffi::Xf, rect: ffi::Rgba) -> bool {
+        self.0.cut_selection(&affine(&view), [rect.r, rect.g, rect.b, rect.a])
+    }
+    fn clipboard_width(&self) -> f32 {
+        self.0.clipboard_size().map_or(0.0, |s| s.0)
+    }
+    fn clipboard_height(&self) -> f32 {
+        self.0.clipboard_size().map_or(0.0, |s| s.1)
+    }
+    fn paste(&mut self, view: ffi::Xf, x: f32, y: f32) -> bool {
+        self.0.paste(&affine(&view), (x, y))
+    }
+    fn begin_selection_transform(&mut self, view: ffi::Xf, rect: ffi::Rgba) -> bool {
+        self.0.begin_selection_transform(&affine(&view), [rect.r, rect.g, rect.b, rect.a])
+    }
+    fn set_selection_transform(&mut self, xf: ffi::Xf, zoom: f32) {
+        self.0.set_selection_transform(&affine(&xf), zoom)
+    }
+    fn end_selection_transform(&mut self) -> bool {
+        self.0.end_selection_transform()
+    }
+    fn moving_selection(&self) -> bool {
+        self.0.moving_selection()
+    }
     fn pins(&self) -> Vec<ffi::PinInfo> {
         self.0
             .pins()
@@ -537,6 +583,8 @@ fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
                     ..blank
                 }
                 }
+                GpuOp::PasteBegin { layer } => ffi::Op { kind: 4, layer: *layer, ..blank },
+                GpuOp::PasteEnd { layer, first } => ffi::Op { kind: 5, layer: *layer, first: *first, count: 6, ..blank },
                 GpuOp::Merge { into, from, opacity_src, opacity_dst } => ffi::Op {
                     kind: 2,
                     layer: *into,

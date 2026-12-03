@@ -257,6 +257,9 @@ void DocCanvas::setEditor(rust::Box<kw::Editor> editor, const QString &name)
     m_docView = Affine2::from(m_editor->saved_view());
     m_user = {};
     m_drag = Drag::None;
+    m_selection = {};
+    m_moving = false;
+    emit selectionChanged();
     m_modified = false;
     m_name = name;
     applyTool();
@@ -337,12 +340,14 @@ bool DocCanvas::saveAs(const QUrl &url)
 
 void DocCanvas::undo()
 {
+    finishSelection();
     if (m_editor->undo())
         edited();
 }
 
 void DocCanvas::redo()
 {
+    finishSelection();
     if (m_editor->redo())
         edited();
 }
@@ -368,6 +373,13 @@ QVariantList DocCanvas::layers() const
 }
 
 int DocCanvas::activeLayer() const { return int(m_editor->active_layer()); }
+
+bool DocCanvas::activeLayerVisible() const
+{
+    const auto infos = m_editor->layer_infos();
+    const uint32_t active = m_editor->active_layer();
+    return std::any_of(infos.begin(), infos.end(), [&](const kw::LayerInfo &l) { return l.index == active && l.visible; });
+}
 
 void DocCanvas::setActiveLayer(int layer)
 {
@@ -510,6 +522,7 @@ void DocCanvas::setMode(int mode)
     if (mode == m_mode)
         return;
     finishPolyline(true);
+    finishSelection();
     m_mode = mode;
     emit modeChanged();
 }
@@ -571,6 +584,7 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
                  : m_mode == 3           ? Drag::Rotate
                  : m_mode == 7           ? Drag::Pick
                  : m_mode == 8           ? Drag::Shape
+                 : m_mode == 9           ? Drag::Select
                  : m_mode >= 4           ? Drag::Layer
                                          : Drag::Draw;
         if (m_drag == Drag::Pick) {
@@ -581,13 +595,12 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
             shapePointer(phase, pos, p);
             return;
         }
+        if (m_drag == Drag::Select) {
+            selectPointer(phase, pos);
+            return;
+        }
         if (m_drag == Drag::Layer) {
-            const QVariantList infos = layers();
-            const bool visible = std::any_of(infos.begin(), infos.end(), [&](const QVariant &v) {
-                const QVariantMap l = v.toMap();
-                return l.value(QStringLiteral("index")).toInt() == activeLayer() && l.value(QStringLiteral("visible")).toBool();
-            });
-            if (!visible) { // Mischief refuses too
+            if (!activeLayerVisible()) { // Mischief refuses too
                 flashStatus(kHiddenLayer);
                 m_drag = Drag::None;
                 return;
@@ -632,6 +645,10 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
         break;
     case Drag::Shape:
         shapePointer(phase, pos, p);
+        break;
+    case Drag::Select:
+    case Drag::Selection:
+        selectPointer(phase, pos);
         break;
     case Drag::Layer: {
         double zoomScale = 1;
@@ -754,6 +771,230 @@ void DocCanvas::finishPolyline(bool keep)
     }
     p.clear();
     update();
+}
+
+// ---- Selections ---------------------------------------------------------------
+
+namespace {
+QPointF rotated(QPointF p, double angle)
+{
+    const double c = std::cos(angle), s = std::sin(angle);
+    return {c * p.x() - s * p.y(), s * p.x() + c * p.y()};
+}
+kw::Rgba rectOf(const QRectF &r)
+{
+    return {float(r.x()), float(r.y()), float(r.width()), float(r.height())};
+}
+const QString kNothingSelected = QStringLiteral("Nothing on this layer is in the selection");
+} // namespace
+
+std::array<QPointF, 4> DocCanvas::boxCorners(const Box &b) const
+{
+    const double w = b.size.width() / 2, h = b.size.height() / 2;
+    std::array<QPointF, 4> out;
+    const QPointF signs[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    for (int i = 0; i < 4; ++i)
+        out[i] = b.centre + rotated({signs[i].x() * w, signs[i].y() * h}, b.angle);
+    return out;
+}
+
+QVariantList DocCanvas::selection() const
+{
+    if (!m_moving && m_selection.isEmpty())
+        return {};
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    const Box b = m_moving ? m_box : Box{m_selection.center(), m_selection.size(), 0};
+    QVariantList out;
+    for (QPointF p : boxCorners(b))
+        out << QPointF(p.x() / dpr, height() - p.y() / dpr);
+    return out;
+}
+
+bool DocCanvas::canPaste() const
+{
+    return m_editor->clipboard_width() > 0;
+}
+
+void DocCanvas::setSelectionRect(const QRectF &r)
+{
+    m_selection = r;
+    emit selectionChanged();
+    update();
+}
+
+// What a press at `o` (output pixels) does to the selection: corners scale
+// it, just outside them rotates it, inside moves it.
+DocCanvas::Handle DocCanvas::handleAt(QPointF o, QPointF *corner) const
+{
+    if (!m_moving && m_selection.isEmpty())
+        return Handle::Outside;
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    const Box b = m_moving ? m_box : Box{m_selection.center(), m_selection.size(), 0};
+    const QPointF local = rotated(o - b.centre, -b.angle);
+    const double w = b.size.width() / 2, h = b.size.height() / 2;
+    const double grab = 8 * dpr, turn = 28 * dpr;
+    for (QPointF sign : {QPointF(-1, -1), QPointF(1, -1), QPointF(1, 1), QPointF(-1, 1)}) {
+        const QPointF d = local - QPointF(sign.x() * w, sign.y() * h);
+        const double dist = std::hypot(d.x(), d.y());
+        const bool outside = std::abs(local.x()) > w || std::abs(local.y()) > h;
+        if (dist <= grab || (outside && dist <= turn)) {
+            *corner = sign;
+            return dist <= grab ? Handle::Scale : Handle::Rotate;
+        }
+    }
+    if (std::abs(local.x()) <= w && std::abs(local.y()) <= h)
+        return Handle::Move;
+    return Handle::Outside;
+}
+
+void DocCanvas::selectPointer(Phase phase, QPointF pos)
+{
+    const QPointF o = toOutput(pos);
+    if (phase == Phase::Press) {
+        QPointF corner;
+        const Handle h = handleAt(o, &corner);
+        if (h == Handle::Outside) { // a new selection
+            finishSelection();
+            m_drag = Drag::Select;
+            setSelectionRect({});
+            return;
+        }
+        if (!m_moving) {
+            if (!m_editor->begin_selection_transform(toXf(view()), rectOf(m_selection))) {
+                flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
+                m_drag = Drag::None;
+                return;
+            }
+            m_moving = true;
+            m_box0 = m_box = Box{m_selection.center(), m_selection.size(), 0};
+            emit selectionChanged();
+            emit documentChanged();
+        }
+        m_drag = Drag::Selection;
+        m_handle = h;
+        m_handleCorner = corner;
+        m_boxAtPress = m_box;
+        return;
+    }
+    if (m_drag == Drag::Select) {
+        const QPointF a = toOutput(m_dragStart);
+        double dx = o.x() - a.x(), dy = o.y() - a.y();
+        if (m_modifiers & Qt::ShiftModifier) { // square, as Mischief does
+            const double m = std::max(std::abs(dx), std::abs(dy));
+            dx = std::copysign(m, dx);
+            dy = std::copysign(m, dy);
+        }
+        QRectF r = QRectF(a, QSizeF(dx, dy)).normalized();
+        if (phase == Phase::Release && (r.width() < 1 || r.height() < 1))
+            r = {};
+        setSelectionRect(r);
+        return;
+    }
+    // Moving, scaling or rotating the selection.
+    const Box &b0 = m_boxAtPress;
+    Box b = b0;
+    const QPointF from = toOutput(m_dragStart);
+    switch (m_handle) {
+    case Handle::Move:
+        b.centre = b0.centre + (o - from);
+        break;
+    case Handle::Scale: {
+        // The dragged corner follows the pointer; the box stays centred.
+        const QPointF local = rotated(o - b0.centre, -b0.angle);
+        double w = std::max(2 * std::abs(local.x()), 1.0), h = std::max(2 * std::abs(local.y()), 1.0);
+        if (m_modifiers & Qt::ShiftModifier) {
+            const double k = std::max(w / b0.size.width(), h / b0.size.height());
+            w = b0.size.width() * k;
+            h = b0.size.height() * k;
+        }
+        b.size = QSizeF(w, h);
+        break;
+    }
+    case Handle::Rotate: {
+        const QPointF u = from - b0.centre, v = o - b0.centre;
+        b.angle = b0.angle + std::atan2(v.y(), v.x()) - std::atan2(u.y(), u.x());
+        break;
+    }
+    case Handle::Outside:
+        break;
+    }
+    m_box = b;
+    // Where it was → where it is: about the original centre, scaled, turned
+    // and moved (Mischief's selection transform).
+    const double sx = b.size.width() / m_box0.size.width(), sy = b.size.height() / m_box0.size.height();
+    const Affine2 xf = Affine2::translate(b.centre.x(), b.centre.y()) * Affine2::rotate(b.angle)
+                       * Affine2{sx, 0, 0, sy, 0, 0} * Affine2::translate(-m_box0.centre.x(), -m_box0.centre.y());
+    m_editor->set_selection_transform(toXf(xf), float((sx + sy) / 2));
+    emit selectionChanged();
+    if (phase == Phase::Release)
+        edited();
+    update();
+}
+
+void DocCanvas::finishSelection()
+{
+    if (m_moving) {
+        m_moving = false;
+        m_editor->end_selection_transform();
+        edited();
+    }
+    if (m_drag == Drag::Selection || m_drag == Drag::Select)
+        m_drag = Drag::None;
+    m_selection = {};
+    emit selectionChanged();
+}
+
+void DocCanvas::cutSelection()
+{
+    if (m_moving) {
+        flashStatus(QStringLiteral("Finish moving the selection first"));
+        return;
+    }
+    if (m_selection.isEmpty())
+        return;
+    if (!m_editor->cut_selection(toXf(view()), rectOf(m_selection))) {
+        flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
+        return;
+    }
+    finishSelection();
+    edited();
+}
+
+void DocCanvas::copySelection()
+{
+    if (m_moving) {
+        flashStatus(QStringLiteral("Finish moving the selection first"));
+        return;
+    }
+    if (m_selection.isEmpty())
+        return;
+    if (!m_editor->copy_selection(toXf(view()), rectOf(m_selection))) {
+        flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
+        return;
+    }
+    finishSelection();
+}
+
+void DocCanvas::pasteSelection()
+{
+    finishSelection();
+    const float w = m_editor->clipboard_width(), h = m_editor->clipboard_height();
+    if (w <= 0) {
+        flashStatus(QStringLiteral("Nothing to paste"));
+        return;
+    }
+    // Centred in the window, like Mischief, on a new layer, with the
+    // layer move tool to place it.
+    const QPointF size = toOutput(QPointF(width(), 0));
+    if (m_editor->paste(toXf(view()), float((size.x() - w) / 2), float((size.y() - h) / 2))) {
+        edited();
+        setMode(5);
+    }
+}
+
+void DocCanvas::deselect()
+{
+    finishSelection();
 }
 
 // Reads the colour under `pos` from the next frame (see colorPicked).
@@ -910,6 +1151,11 @@ void DocCanvas::keyPressEvent(QKeyEvent *e)
 {
     if (e->key() == Qt::Key_Space && !e->isAutoRepeat()) {
         m_spaceHeld = true;
+        return;
+    }
+    if (m_mode == 9 && (m_moving || !m_selection.isEmpty())
+        && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_Escape)) {
+        finishSelection();
         return;
     }
     if (m_mode == 8 && !m_polyPoints.empty()) {

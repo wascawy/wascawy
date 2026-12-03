@@ -12,6 +12,7 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <array>
 #include <map>
 #include <vector>
 #include <QQuickRhiItem>
@@ -45,7 +46,7 @@ class DocCanvas : public QQuickRhiItem
     Q_PROPERTY(QVariantMap tool READ tool WRITE setTool NOTIFY toolChanged)
     // What the pen or left button does: 0 draw, 1 zoom, 2 pan, 3 rotate the
     // view; 4 scale, 5 move, 6 rotate the active layer; 7 pick a colour;
-    // 8 draw shapes (see shapeKind).
+    // 8 draw shapes (see shapeKind); 9 select (see selection).
     Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
     // The shape tool's shape: 0 line, 1 rectangle, 2 ellipse, 3 polyline,
@@ -54,6 +55,14 @@ class DocCanvas : public QQuickRhiItem
     // take a point per click, finished with a double-click or Return
     // (Escape cancels).
     Q_PROPERTY(int shapeKind READ shapeKind WRITE setShapeKind NOTIFY shapeKindChanged)
+    // The selection (select mode): its corners in item coordinates, empty
+    // if none. Drag a rectangle to select (Shift: square); drag inside it to
+    // move it, a corner to scale it (Shift: keeping its shape), or just
+    // outside a corner to rotate it; Return or a press elsewhere finishes.
+    Q_PROPERTY(QVariantList selection READ selection NOTIFY selectionChanged)
+    // Whether the selection is being moved (its handles show).
+    Q_PROPERTY(bool movingSelection READ movingSelection NOTIFY selectionChanged)
+    Q_PROPERTY(bool canPaste READ canPaste NOTIFY selectionChanged)
 
 public:
     DocCanvas();
@@ -77,6 +86,10 @@ public:
     void setMode(int mode);
     qreal zoom() const { return view().uniformScale(); }
 
+    QVariantList selection() const;
+    bool movingSelection() const { return m_moving; }
+    bool canPaste() const;
+
     int thumbRevision() const { return m_thumbRevision; }
     // image://thumb URL of a layer's thumbnail (changes when it does).
     Q_INVOKABLE QString thumbnailUrl(int layer) const;
@@ -97,6 +110,13 @@ public:
     Q_INVOKABLE void deleteActiveLayer();
     Q_INVOKABLE void clearActiveLayer();
     Q_INVOKABLE void mergeActiveLayerDown();
+    // Selections, as in Mischief: cut and copy need a selection on a
+    // visible layer; paste puts the copy on a new layer, centred, and
+    // switches to the layer move tool.
+    Q_INVOKABLE void cutSelection();
+    Q_INVOKABLE void copySelection();
+    Q_INVOKABLE void pasteSelection();
+    Q_INVOKABLE void deselect();
     Q_INVOKABLE void goToPin(int index);
     Q_INVOKABLE void addPin();
     Q_INVOKABLE void removePin(int index);
@@ -107,6 +127,7 @@ signals:
     void documentChanged();
     void thumbnailsChanged();
     void shapeKindChanged();
+    void selectionChanged();
     // The colour picker read `color` from the canvas (as shown).
     void colorPicked(const QColor &color);
     void toolChanged();
@@ -130,7 +151,24 @@ private:
     friend class DocCanvasRenderer;
     friend class TestCanvas;
     enum class Phase { Press, Move, Release };
-    enum class Drag { None, Draw, Zoom, Pan, Rotate, Layer, Pick, Shape };
+    enum class Drag { None, Draw, Zoom, Pan, Rotate, Layer, Pick, Shape, Select, Selection };
+    // A selection's box while it's moved: centre and size in output
+    // pixels, angle in radians.
+    struct Box
+    {
+        QPointF centre;
+        QSizeF size;
+        double angle = 0;
+    };
+    enum class Handle { Outside, Move, Scale, Rotate };
+    void selectPointer(Phase phase, QPointF pos);
+    Handle handleAt(QPointF output, QPointF *corner) const;
+    // The box's corners in output pixels.
+    std::array<QPointF, 4> boxCorners(const Box &b) const;
+    // Ends a selection move (keeping it) and drops the selection.
+    void finishSelection();
+    void setSelectionRect(const QRectF &r);
+    bool activeLayerVisible() const;
     // Shapes: the shape being drawn, as the bridge takes it (kind, values).
     std::pair<uint8_t, std::vector<float>> shapeNow(QPointF to, float pressure) const;
     void shapePointer(Phase phase, QPointF pos, float pressure);
@@ -184,6 +222,12 @@ private:
     QPointF m_lastPolyClickPos;
     QPoint m_pickAt;        // colour picker: output pixel to read (y up)
     bool m_pickPending = false;
+    // Selection, output pixels (y up); empty if none.
+    QRectF m_selection;
+    bool m_moving = false;      // moving it (the editor holds the cut and paste)
+    Box m_box0, m_box, m_boxAtPress;
+    Handle m_handle = Handle::Outside;
+    QPointF m_handleCorner;     // the dragged corner, as signs (±1, ±1)
     QPointF m_dragStart, m_dragLast;
     Affine2 m_dragStartUser;
     bool m_tabletStroke = false;

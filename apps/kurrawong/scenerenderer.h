@@ -209,6 +209,7 @@ private:
     Affine2 m_buildView;
     size_t m_buildNext = 0;
     bool m_buildCheckpoint = false; // took the checkpoint for it
+    size_t m_buildPasteDepth = 0;   // pastes open where it stopped
     std::vector<LayerTarget> m_back;
 
     QRhi *m_rhi = nullptr;
@@ -222,6 +223,11 @@ private:
     QSize m_targetSize;
     std::vector<LayerTarget> m_targets;
     LayerTarget m_scratch; // the live stroke's layer, copied
+    // Pastes draw into these (one per nesting level), then composite.
+    std::vector<LayerTarget> m_pasteTargets;
+    // For each op, the first op of the outermost paste it's in (or its
+    // own index): redraws and checkpoints start only there.
+    std::vector<size_t> m_groupStart;
     std::unique_ptr<QRhiRenderBuffer> m_depth;
     std::unique_ptr<QRhiRenderPassDescriptor> m_layerRp;
 
@@ -230,6 +236,7 @@ private:
     // Depth-only first pass for marker and chisel (index by brush).
     std::unique_ptr<QRhiGraphicsPipeline> m_maxPipelines[3];
     std::unique_ptr<QRhiGraphicsPipeline> m_fillPipeline, m_mergePipeline, m_compositePipeline, m_movedPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_pastePipeline; // a paste's scratch, inside its quad
     QRhiRenderPassDescriptor *m_compositeRp = nullptr;
 
     // Placed images (index = document image) and the paper texture.

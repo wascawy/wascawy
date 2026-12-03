@@ -24,7 +24,7 @@ use art_format::Document;
 
 use crate::affine::Affine;
 use crate::geometry::{P, chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
-use crate::replay::{Op, Replay, StrokeOp};
+use crate::replay::{Op, Replay, Sketch, StrokeOp};
 
 pub const MARKER_STRIDE: usize = 3;
 pub const CHISEL_STRIDE: usize = 3;
@@ -82,7 +82,18 @@ pub enum GpuOp {
     /// Draw `GpuScene::images[image]` on the layer; `to_layer` maps image
     /// coordinates (u, v in 0..1, v down) to the layer.
     Image { layer: u32, image: u32, to_layer: Affine },
+    /// A paste: the ops up to the matching `PasteEnd` draw into an empty
+    /// scratch layer instead of `layer` (pastes nest).
+    PasteBegin { layer: u32 },
+    /// Composite the scratch layer onto `layer` (or the enclosing paste's
+    /// scratch) inside a quad, vertices `first..first + 6` of the fill
+    /// buffer (layer units), as Mischief draws a pasted sketch layer.
+    PasteEnd { layer: u32, first: u32 },
 }
+
+/// Pastes nested deeper than this (a sketch pasting itself, or a very long
+/// chain of moved selections) are drawn without their inner pastes.
+pub const MAX_PASTE_DEPTH: usize = 32;
 
 /// A decoded image, 8-bit premultiplied RGBA, rows top to bottom.
 #[derive(Debug, Clone, Default)]
@@ -216,12 +227,33 @@ fn stroke_geometries(ops: &[Op], px_per_unit: f64) -> Vec<Option<StrokeGeometry>
 }
 
 /// Appends one replay operation's GPU ops and geometry to `scene`.
-/// `sketch` holds the sketch-layer strokes that pastes draw from.
-pub fn add_op(scene: &mut GpuScene, op: &Op, sketch: &HashMap<u32, Vec<StrokeOp>>, px_per_unit: f64) {
+/// `sketch` holds the sketch layers' content that pastes draw from.
+pub fn add_op(scene: &mut GpuScene, op: &Op, sketch: &HashMap<u32, Sketch>, px_per_unit: f64) {
+    add_op_in(scene, op, sketch, &Affine::IDENTITY, None, 0, px_per_unit);
+}
+
+/// `add_op` for an op inside pastes: `outer` maps its layer's coordinates
+/// into the destination layer, `layer` overrides its layer, and `depth`
+/// counts the enclosing pastes.
+fn add_op_in(
+    scene: &mut GpuScene,
+    op: &Op,
+    sketch: &HashMap<u32, Sketch>,
+    outer: &Affine,
+    layer: Option<u32>,
+    depth: usize,
+    px_per_unit: f64,
+) {
+    let on = |l: u32| layer.unwrap_or(l);
     match op {
-        Op::Draw(stroke) => add_stroke(scene, stroke, Affine::IDENTITY, None, px_per_unit),
-        Op::Image { layer, image, to_layer, .. } => {
-            scene.ops.push(GpuOp::Image { layer: *layer, image: *image, to_layer: *to_layer })
+        Op::Draw(stroke) if layer.is_some() => {
+            let mut s = stroke.clone();
+            s.layer = on(s.layer);
+            add_stroke(scene, &s, *outer, None, px_per_unit)
+        }
+        Op::Draw(stroke) => add_stroke(scene, stroke, *outer, None, px_per_unit),
+        Op::Image { layer: l, image, to_layer, .. } => {
+            scene.ops.push(GpuOp::Image { layer: on(*l), image: *image, to_layer: outer.then_after(to_layer) })
         }
         Op::Merge { into, from, opacity_src, opacity_dst, .. } => scene.ops.push(GpuOp::Merge {
             into: *into,
@@ -229,25 +261,35 @@ pub fn add_op(scene: &mut GpuScene, op: &Op, sketch: &HashMap<u32, Vec<StrokeOp>
             opacity_src: *opacity_src,
             opacity_dst: *opacity_dst,
         }),
-        Op::Cut { layer, rect, .. } => {
-            let [x, y, w, h] = *rect;
-            let first = (scene.fill.len() / FILL_STRIDE) as u32;
-            for (cx, cy) in [(x, y), (x + w, y), (x + w, y + h), (x, y), (x + w, y + h), (x, y + h)] {
-                scene.fill.extend_from_slice(&[cx, cy]);
-            }
-            scene.ops.push(GpuOp::Clear { layer: *layer, first });
+        Op::Cut { layer: l, rect, to_layer, .. } => {
+            let first = push_quad(scene, Op::cut_corners(rect, &outer.then_after(to_layer)));
+            scene.ops.push(GpuOp::Clear { layer: on(*l), first });
         }
-        Op::Paste { layer, from, rect, source, place, .. } => {
-            let xf = Affine::from_matrix(place).then_after(&Affine::from_matrix(source));
-            if let Some(strokes) = sketch.get(from) {
-                for s in strokes {
-                    let mut s = s.clone();
-                    s.layer = *layer;
-                    add_stroke(scene, &s, xf, Some(*rect), px_per_unit);
-                }
+        Op::Paste { layer: l, from, rect, source, place, .. } => {
+            let Some(content) = sketch.get(from) else { return };
+            if depth >= MAX_PASTE_DEPTH {
+                return;
             }
+            let dest = on(*l);
+            let to_layer = outer.then_after(&content.to_layer(source, place));
+            scene.ops.push(GpuOp::PasteBegin { layer: dest });
+            for inner in &content.ops {
+                add_op_in(scene, inner, sketch, &to_layer, Some(dest), depth + 1, px_per_unit);
+            }
+            let first = push_quad(scene, Op::paste_clip(rect, &outer.then_after(place)));
+            scene.ops.push(GpuOp::PasteEnd { layer: dest, first });
         }
     }
+}
+
+/// Appends a quad (two triangles) to the fill buffer; returns its first
+/// vertex.
+fn push_quad(scene: &mut GpuScene, [a, b, c, d]: [(f64, f64); 4]) -> u32 {
+    let first = (scene.fill.len() / FILL_STRIDE) as u32;
+    for (x, y) in [a, b, c, a, c, d] {
+        scene.fill.extend_from_slice(&[x as f32, y as f32]);
+    }
+    first
 }
 
 /// Lengths of a scene's op list and vertex arrays (marker, chisel, pencil,
@@ -425,6 +467,8 @@ mod tests {
             }
         }
         assert!(scene.ops.iter().any(|o| matches!(o, GpuOp::Clear { .. })));
-        assert!(scene.ops.iter().any(|o| matches!(o, GpuOp::Stroke(s) if s.clip.is_some())));
+        let begins = scene.ops.iter().filter(|o| matches!(o, GpuOp::PasteBegin { .. })).count();
+        let ends = scene.ops.iter().filter(|o| matches!(o, GpuOp::PasteEnd { .. })).count();
+        assert!(begins == 2 && ends == 2, "two pastes, {begins} begins, {ends} ends");
     }
 }

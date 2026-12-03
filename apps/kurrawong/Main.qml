@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Shapes
 import QtQuick.Dialogs
 import QtQuick.Window
 import QtCore
@@ -127,6 +128,42 @@ ApplicationWindow {
         Component.onCompleted: if (initialFile.toString() !== "") open(initialFile)
     }
 
+    // The selection's outline (black dashes over white, visible on any
+    // drawing), with corner handles while it's moved.
+    Shape {
+        id: selectionOutline
+        anchors.fill: canvas
+        visible: canvas.selection.length === 4
+        readonly property var ring: canvas.selection.length === 4
+            ? canvas.selection.concat([canvas.selection[0]]) : []
+        ShapePath {
+            strokeColor: "white"
+            strokeWidth: 1
+            fillColor: "transparent"
+            PathPolyline { path: selectionOutline.ring }
+        }
+        ShapePath {
+            strokeColor: "black"
+            strokeWidth: 1
+            fillColor: "transparent"
+            strokeStyle: ShapePath.DashLine
+            dashPattern: [4, 4]
+            PathPolyline { path: selectionOutline.ring }
+        }
+    }
+    Repeater {
+        model: canvas.movingSelection ? canvas.selection : []
+        Rectangle {
+            required property var modelData
+            x: modelData.x - width / 2
+            y: modelData.y - height / 2
+            width: 8
+            height: 8
+            color: "white"
+            border.color: "black"
+        }
+    }
+
     // Size / opacity slider that pops out beside the compact brush panel.
     property Item flyoutAnchor: null
     property string flyoutKind: ""
@@ -165,6 +202,7 @@ ApplicationWindow {
     Shortcut { sequence: "E"; onActivated: { canvas.mode = 0; app.erasing = true } }
     Shortcut { sequence: "I"; onActivated: canvas.mode = 7 }
     Shortcut { sequence: "U"; onActivated: canvas.mode = 8 }
+    Shortcut { sequence: "M"; onActivated: canvas.mode = 9 }
     Shortcut { sequence: "Tab"; onActivated: app.panelsVisible = !app.panelsVisible }
 
     Platform.MenuBar {
@@ -180,6 +218,23 @@ ApplicationWindow {
             title: "Edit"
             Platform.MenuItem { text: "Undo"; shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
             Platform.MenuItem { text: "Redo"; shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
+            Platform.MenuSeparator {}
+            Platform.MenuItem {
+                text: "Cut"; shortcut: StandardKey.Cut
+                enabled: canvas.selection.length > 0 && !canvas.movingSelection
+                onTriggered: canvas.cutSelection()
+            }
+            Platform.MenuItem {
+                text: "Copy"; shortcut: StandardKey.Copy
+                enabled: canvas.selection.length > 0 && !canvas.movingSelection
+                onTriggered: canvas.copySelection()
+            }
+            Platform.MenuItem { text: "Paste"; shortcut: StandardKey.Paste; enabled: canvas.canPaste; onTriggered: canvas.pasteSelection() }
+            Platform.MenuItem {
+                text: "Deselect"; shortcut: "Ctrl+D"
+                enabled: canvas.selection.length > 0
+                onTriggered: canvas.deselect()
+            }
         }
         Platform.Menu {
             title: "View"

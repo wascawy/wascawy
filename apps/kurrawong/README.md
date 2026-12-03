@@ -18,7 +18,12 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Tools (right): zoom, pan and rotate the view; brush; eraser; colour
   picker (reads the canvas as shown; I); shapes (U: line, rectangle,
   ellipse, polyline, polygon, drawn with the current pen as Mischief
-  records them); undo; redo. Selection is shown but not yet available.
+  records them); selection (M: drag a rectangle, Shift for a square;
+  drag inside it to move it, a corner to scale it, just outside a corner
+  to rotate it; Return or a press elsewhere finishes); undo; redo.
+- Cut, copy, paste and deselect (Edit menu, Cmd+X/C/V/D): pasting puts
+  the copy on a new layer, centred, and chooses the layer move tool, as
+  Mischief does. Files keep Mischief's sketch layers and paste actions.
 - Layers and pins (bottom right): add, select, show/hide, rename
   (double-click), reorder, set opacity of, merge down, clear and delete
   layers; thumbnails show each layer's content scaled to fit (rendered on
@@ -27,8 +32,8 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Input: pen (window tablet events, plus the macOS native fallback when Qt
   delivers the pen as a mouse) or left mouse button. Middle button or
   Space + drag pans; two-finger scroll pans; pinch or Cmd/Ctrl + scroll
-  zooms. Keys: B brush, E eraser, I colour picker, U shapes, Tab hides the panels,
-  Cmd+0 (Ctrl+0 on Linux) resets the view, plus the usual New/Open/Save/Undo/Redo.
+  zooms. Keys: B brush, E eraser, I colour picker, U shapes, M selection, Tab hides the
+  panels, Cmd+0 (Ctrl+0 on Linux) resets the view, plus the usual New/Open/Save/Undo/Redo.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never
   overwritten until you choose Save As.
@@ -94,7 +99,8 @@ ctest --test-dir target/kurrawong-build --output-on-failure
 
 `tests/tst_canvas.cpp` drives the canvas in a real window with synthetic
 mouse and key events: strokes and shapes against the same input given to
-the editor directly, polyline clicks and keys, the layer tools' matrices,
+the editor directly, polyline clicks and keys, selections (marquee, cut,
+copy, paste, and moving, scaling and rotating), the layer tools' matrices,
 nudges and hidden-layer refusals, the colour picker, opening on a worker
 thread, and thumbnails. It also checks the GPU renderer's cached drawing
 and the layer-transform preview against drawing from scratch. Each local

@@ -67,7 +67,7 @@ KPanel {
                 }
             }
         }
-        Tool { icon: Icons.select; tip: "Selection (not yet)"; enabled: false }
+        Tool { icon: Icons.select; tip: "Selection (M)"; checked: canvas.mode === 9; onClicked: canvas.mode = 9 }
         Sep {}
         Tool { icon: Icons.undo; tip: "Undo"; enabled: canvas.canUndo; onClicked: canvas.undo() }
         Tool { icon: Icons.redo; tip: "Redo"; enabled: canvas.canRedo; onClicked: canvas.redo() }

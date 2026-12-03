@@ -95,6 +95,13 @@ size_t opCost(const kw::Op &op)
     }
 }
 
+// Ops share a render pass while they draw on the same target: a layer (or
+// the live stroke's copy of it), or a paste's scratch at some depth.
+int64_t passKeyOf(uint32_t layer, int64_t pasteDepth, int source)
+{
+    return (int64_t(layer) * 64 + pasteDepth) * 2 + source;
+}
+
 // Whether a stroke or image can touch the output (strokes' bounds leave
 // out the anti-aliasing room, a few pixels). Clears and merges always do.
 bool onScreen(const kw::Op &op, const Affine2 &toOut, QSize size)
@@ -181,6 +188,19 @@ void SceneRenderer::syncOps(size_t keep, rust::Vec<kw::Op> tail)
     }
     m_ops.resize(keep);
     m_ops.insert(m_ops.end(), tail.begin(), tail.end());
+    // Where each op's outermost paste starts (pastes are appended whole,
+    // so `keep` is never inside one).
+    m_groupStart.resize(keep);
+    size_t depth = 0, start = keep;
+    for (size_t i = keep; i < m_ops.size(); ++i) {
+        if (depth == 0)
+            start = i;
+        if (m_ops[i].kind == 4)
+            ++depth;
+        else if (m_ops[i].kind == 5 && depth > 0)
+            --depth;
+        m_groupStart.push_back(start);
+    }
 }
 
 void SceneRenderer::syncGeometry(int kind, rust::Slice<const float> all, size_t keep)
@@ -261,6 +281,8 @@ void SceneRenderer::releaseResources()
         p.reset();
     m_fillPipeline.reset();
     m_mergePipeline.reset();
+    m_pastePipeline.reset();
+    m_pasteTargets.clear();
     m_compositePipeline.reset();
     m_compositeRp = nullptr;
     m_imagePipeline.reset();
@@ -455,6 +477,7 @@ void SceneRenderer::ensureTargets(QSize size)
         m_depth.reset(m_rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
         m_depth->create();
         m_scratch = makeTarget();
+        m_pasteTargets.clear();
         m_cacheValid = false;
     }
     // Layers are only ever added here; new ones are cleared before use.
@@ -492,6 +515,8 @@ void SceneRenderer::rebuildBindings()
         }
     }
     m_scratch.srb = textureSrb(m_scratch.texture.get(), m_sampler.get());
+    for (auto &t : m_pasteTargets)
+        t.srb = textureSrb(t.texture.get(), m_sampler.get());
     makeImageSrbs();
 
     for (auto &row : m_strokePipelines)
@@ -516,6 +541,7 @@ void SceneRenderer::rebuildBindings()
                                              m_layerRp.get(), m_strokeSrb.get());
     m_fillPipeline = makePipeline("fill.vert", "fill.frag", pointLayout, NoBlend, 0, m_layerRp.get(), m_strokeSrb.get());
     m_mergePipeline = makePipeline("quad.vert", "copy.frag", pointLayout, Over, 0, m_layerRp.get(), m_scratch.srb.get());
+    m_pastePipeline = makePipeline("fill.vert", "copy.frag", pointLayout, Over, 0, m_layerRp.get(), m_scratch.srb.get());
     m_imagePipeline = makePipeline("image.vert", "image.frag", pointLayout, Over, 0, m_layerRp.get(), m_scratch.srb.get());
 }
 
@@ -623,6 +649,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
                 m_building = true;
                 m_buildView = canvasToOutput;
                 m_buildNext = 0;
+                m_buildPasteDepth = 0;
                 m_buildCheckpoint = false;
                 m_checkpointValid = false;
                 mode = Mode::Build;
@@ -671,6 +698,8 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         checkpointAt = opCount > kCheckpointLag ? opCount - kCheckpointLag : 0;
     else if (mode != Mode::Build && opCount >= m_checkpointOps + 2 * kCheckpointLag)
         checkpointAt = opCount - kCheckpointLag;
+    if (checkpointAt < opCount)
+        checkpointAt = m_groupStart[checkpointAt]; // not inside a paste
     checkpointAt = std::max(checkpointAt, from);
     auto checkpointTaken = [&] {
         return mode == Mode::Build ? m_buildCheckpoint : m_checkpointValid && m_checkpointOps == checkpointAt;
@@ -707,11 +736,14 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     {
         int64_t passKey = -1;
         int band = 0;
+        int64_t depth = mode == Mode::Build ? int64_t(m_buildPasteDepth) : 0; // as the draw loop's
         for (size_t i = 0; i < list.size(); ++i) {
             const kw::Op &op = *list[i].op;
-            const int64_t key = op.kind == 2 ? -1 : int64_t(op.layer) * 2 + list[i].source;
+            depth += op.kind == 4 ? 1 : op.kind == 5 ? -1 : 0;
+            const bool own = op.kind == 2 || op.kind == 4 || op.kind == 5; // own pass
+            const int64_t key = own ? -1 : passKeyOf(op.layer, depth, list[i].source);
             Uniforms un{};
-            if (op.kind == 2 || key != passKey || band >= kMaxBands) {
+            if (own || key != passKey || band >= kMaxBands) {
                 passKey = key;
                 band = 0;
             }
@@ -819,6 +851,9 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     // finished strokes.
     const uint32_t liveLayer = m_liveOps.empty() ? 0 : std::min<uint32_t>(m_liveOps[0].layer, uint32_t(layerCount - 1));
     bool liveCopied = false;
+    // Pastes open at this point (a redraw spread over frames may stop
+    // inside one; its scratch layers keep their contents until it resumes).
+    size_t pasteDepth = mode == Mode::Build ? m_buildPasteDepth : 0;
 
     auto takeCheckpoint = [&](size_t opIndex) {
         endPass();
@@ -852,7 +887,34 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             cb->resourceUpdate(copy);
             liveCopied = true;
         }
-        LayerTarget &dest = source == 1 ? m_scratch : layers[layer];
+        if (op.kind == 4) { // a paste begins: draw into an empty scratch layer
+            endPass();
+            if (m_pasteTargets.size() <= pasteDepth)
+                m_pasteTargets.push_back(makeTarget());
+            clearLayer(m_pasteTargets[pasteDepth]);
+            ++pasteDepth;
+            continue;
+        }
+        // Where this op draws: the innermost paste's scratch, the live
+        // stroke's copy of its layer, or the layer.
+        auto targetAt = [&](size_t depth) -> LayerTarget & {
+            return depth > 0 ? m_pasteTargets[depth - 1] : source == 1 ? m_scratch : layers[layer];
+        };
+        if (op.kind == 5) { // a paste ends: composite its scratch inside the quad
+            endPass();
+            if (pasteDepth == 0)
+                continue; // unmatched (shouldn't happen)
+            --pasteDepth;
+            beginPass(targetAt(pasteDepth), -1);
+            cb->setGraphicsPipeline(m_pastePipeline.get());
+            cb->setShaderResources(m_pasteTargets[pasteDepth].srb.get(), 1, &ofs);
+            const QRhiCommandBuffer::VertexInput vin(m_geometry[3].buffer.get(), 0);
+            cb->setVertexInput(0, 1, &vin);
+            cb->draw(op.count, 1, op.first, 0);
+            endPass();
+            continue;
+        }
+        LayerTarget &dest = targetAt(pasteDepth);
         if (op.kind == 2) { // merge `from` into `layer`, then empty `from`
             const uint32_t fromLayer = std::min<uint32_t>(op.from, uint32_t(layerCount - 1));
             endPass();
@@ -868,7 +930,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             }
             continue;
         }
-        const int64_t key = int64_t(layer) * 2 + source;
+        const int64_t key = passKeyOf(layer, int64_t(pasteDepth), source);
         if (key != passKey || band >= kMaxBands) {
             endPass();
             beginPass(dest, key);
@@ -920,6 +982,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
 
     if (mode == Mode::Build) {
         m_buildNext = stop;
+        m_buildPasteDepth = pasteDepth;
         if (stop == opCount) { // done: show it
             std::swap(m_targets, m_back);
             m_cacheView = m_buildView;

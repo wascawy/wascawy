@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use art_format::{
     Action, ActionKind, ArtFile, Document, Layer, Magic, Matrix, Pen as FilePen, PenSettings, Pin, Rgb, ShapePoint,
-    Stroke, StrokeStep,
+    SketchLayer, Stroke, StrokeStep,
 };
 use pen_core::Sample;
 use pen_core::fit::{FitScale, process_scaled};
@@ -31,7 +31,7 @@ use crate::gpu::{self, GpuScene};
 use crate::image::Image;
 use crate::render::{RenderOptions, render};
 use crate::gpu::SceneLens;
-use crate::replay::{Pen, Replay, Replayer, StrokeOp, replay};
+use crate::replay::{Op, Pen, Replay, Replayer, Sketch, StrokeOp, replay, replay_sketch};
 
 /// A shape in input pixels (y up), as Mischief's shape tools record them.
 #[derive(Debug, Clone, PartialEq)]
@@ -116,11 +116,40 @@ pub struct Editor {
     /// Replay state after the last action, to extend the scene from.
     replayer: Replayer,
     /// Sketch-layer strokes (pastes draw from them; edits don't change them).
-    sketch: HashMap<u32, Vec<StrokeOp>>,
+    sketch: HashMap<u32, Sketch>,
     /// Output scale used for zoom-dependent geometry, fixed when opened.
     px_per_unit: f64,
     /// The scene prefix unchanged since the last `take_sync`.
     sync_keep: SceneLens,
+    /// The last copied or cut selection.
+    clipboard: Option<Clipboard>,
+    /// A selection being moved (see `begin_selection_transform`).
+    moving: Option<Moving>,
+}
+
+/// A copied selection: what pasting draws, like Mischief's sketch layer.
+#[derive(Debug, Clone)]
+struct Clipboard {
+    /// The sketch layer's log: the copied drawings with their pen state.
+    actions: Vec<ActionKind>,
+    /// The copied layer's matrix and zoom, which the sketch layer keeps.
+    matrix: Matrix,
+    zoom: f32,
+    /// The selection, `[x, y, w, h]` in output pixels (y up).
+    rect: [f32; 4],
+    /// Canvas → output pixels when copied.
+    view: Affine,
+    /// Its sketch layer in this document, once pasted.
+    sketch_layer: Option<u32>,
+}
+
+/// A selection being moved: the paste action that places it, and the
+/// scene before that paste's ops, to replace them as it moves.
+#[derive(Debug, Clone)]
+struct Moving {
+    action: usize,
+    scene: SceneLens,
+    moved: bool,
 }
 
 /// The state before an undoable step. Strokes and new layers only append,
@@ -134,6 +163,8 @@ struct Step {
     warnings: usize,
     replayer: Replayer,
     written: HashMap<u32, Written>,
+    /// Sketch layers (pastes add them).
+    sketches: usize,
     /// Layer opacity and transforms, for steps that change them (clear,
     /// merge); other steps leave them alone, as opacity changes aren't
     /// undoable.
@@ -147,6 +178,7 @@ type LayerProps = (f32, Matrix, f32);
 struct Redo {
     actions: Vec<Action>,
     layers: Vec<Layer>,
+    sketches: Vec<SketchLayer>,
     order: Vec<u32>,
     active_layer: u32,
     props: Option<Vec<LayerProps>>,
@@ -289,6 +321,8 @@ impl Editor {
             sketch: HashMap::new(),
             px_per_unit: 1.0,
             sync_keep: [0; 5],
+            clipboard: None,
+            moving: None,
         };
         editor.rebuild();
         editor
@@ -371,6 +405,7 @@ impl Editor {
             warnings: self.scene.warnings.len(),
             replayer: self.replayer.clone(),
             written: self.written.clone(),
+            sketches: d.sketch_layers.len(),
             props: None,
         }
     }
@@ -435,6 +470,14 @@ impl Editor {
     /// and an add-layer action. Returns its index.
     pub fn add_layer(&mut self) -> u32 {
         self.checkpoint();
+        let index = self.push_layer();
+        self.sync_layers();
+        self.extend_scene(self.art.document.actions.len() - 1);
+        index
+    }
+
+    /// `add_layer` without the undo step or scene update.
+    fn push_layer(&mut self) -> u32 {
         let d = &mut self.art.document;
         let index = d.layers.len() as u32;
         let name = format!("Layer {}", index + 1);
@@ -451,8 +494,6 @@ impl Editor {
         d.layer_order.insert(at, index);
         d.actions.push(Action { layer: index, kind: ActionKind::AddLayer(index) });
         self.active_layer = index;
-        self.sync_layers();
-        self.extend_scene(self.art.document.actions.len() - 1);
         index
     }
 
@@ -528,7 +569,7 @@ impl Editor {
         let d = &mut self.art.document;
         let l = &mut d.layers[layer as usize];
         (l.matrix, l.zoom) = (IDENTITY, 1.0);
-        const FAR: f32 = 1.0e7;
+        const FAR: f32 = CLEAR_SIZE / 2.0;
         d.actions.push(Action { layer, kind: ActionKind::Cut { rect: [-FAR, -FAR, 2.0 * FAR, 2.0 * FAR] } });
         self.sync_layers();
         self.extend_scene(self.art.document.actions.len() - 1);
@@ -592,6 +633,256 @@ impl Editor {
         self.sync_layers();
         self.extend_scene(self.art.document.actions.len() - 1);
         true
+    }
+
+    // ---- Selections ---------------------------------------------------------
+    //
+    // Mischief's rectangle selection (docs/re-notes.md, "Selections"): the
+    // selection is a rectangle in output pixels. Copying keeps the active
+    // layer's drawings that touch it in a sketch layer, outside the
+    // document; pasting adds that sketch layer to the document and a paste
+    // action that draws it clipped to the selection. Cutting also clears
+    // the selection; moving a selection is a cut and a paste in place whose
+    // placement then follows the pointer.
+
+    /// Copies what the active layer has inside `rect` (`[x, y, w, h]`,
+    /// output pixels, y up, for the view `canvas_to_output`). False if the
+    /// layer is hidden or nothing on it touches the selection.
+    pub fn copy_selection(&mut self, canvas_to_output: &Affine, rect: [f32; 4]) -> bool {
+        match self.selection_contents(canvas_to_output, rect) {
+            Some(clip) => {
+                self.clipboard = Some(clip);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Copies, then clears the selection on the active layer (one undo
+    /// step), like Mischief's cut.
+    pub fn cut_selection(&mut self, canvas_to_output: &Affine, rect: [f32; 4]) -> bool {
+        if !self.copy_selection(canvas_to_output, rect) {
+            return false;
+        }
+        self.checkpoint();
+        let from = self.art.document.actions.len();
+        self.push_cut(canvas_to_output, rect);
+        self.extend_scene(from);
+        true
+    }
+
+    /// The copied selection's size in output pixels, if there is one.
+    pub fn clipboard_size(&self) -> Option<(f32, f32)> {
+        self.clipboard.as_ref().map(|c| (c.rect[2], c.rect[3]))
+    }
+
+    /// Pastes onto a new layer above the active one, the copied selection's
+    /// corner at `at` (output pixels), like Mischief's paste (which centres
+    /// it in the window). One undo step.
+    pub fn paste(&mut self, canvas_to_output: &Affine, at: (f32, f32)) -> bool {
+        let Some(clip) = &self.clipboard else { return false };
+        let place = Affine { tx: (at.0 - clip.rect[0]) as f64, ty: (at.1 - clip.rect[1]) as f64, ..Affine::IDENTITY };
+        self.checkpoint();
+        let from = self.art.document.actions.len();
+        self.push_layer();
+        self.sync_layers();
+        self.push_paste(canvas_to_output, &place);
+        self.extend_scene(from);
+        true
+    }
+
+    /// Starts moving the selection on the active layer: cuts it and pastes
+    /// it back in place (one undo step), so `set_selection_transform` can
+    /// move it. False if the layer is hidden or nothing is selected.
+    pub fn begin_selection_transform(&mut self, canvas_to_output: &Affine, rect: [f32; 4]) -> bool {
+        let Some(clip) = self.selection_contents(canvas_to_output, rect) else { return false };
+        self.clipboard = Some(clip);
+        self.checkpoint();
+        let from = self.art.document.actions.len();
+        self.push_cut(canvas_to_output, rect);
+        self.extend_scene(from);
+        let action = self.art.document.actions.len();
+        let scene = self.scene.lens();
+        let from = self.art.document.actions.len();
+        self.push_paste(canvas_to_output, &Affine::IDENTITY);
+        let action = (action..self.art.document.actions.len())
+            .find(|&i| matches!(self.art.document.actions[i].kind, ActionKind::Paste { .. }))
+            .expect("pasted");
+        self.extend_scene(from);
+        self.moving = Some(Moving { action, scene, moved: false });
+        true
+    }
+
+    /// Moves the selection being transformed: `xf` (output pixels) maps
+    /// where it was to where it goes; `zoom` scales its pens' zoom.
+    pub fn set_selection_transform(&mut self, xf: &Affine, zoom: f32) {
+        let Some(m) = &mut self.moving else { return };
+        m.moved = *xf != Affine::IDENTITY;
+        let (action, lens) = (m.action, m.scene);
+        if let ActionKind::Paste { matrix2, zoom2, .. } = &mut self.art.document.actions[action].kind {
+            (*matrix2, *zoom2) = (to_matrix(xf), zoom);
+        }
+        self.scene.truncate(lens);
+        for (keep, len) in self.sync_keep.iter_mut().zip(lens) {
+            *keep = (*keep).min(len);
+        }
+        self.extend_scene(action);
+    }
+
+    /// Ends a selection transform. If the selection didn't move, the cut
+    /// and paste are dropped (as Mischief does). True if it moved.
+    pub fn end_selection_transform(&mut self) -> bool {
+        let Some(m) = self.moving.take() else { return false };
+        if !m.moved {
+            self.undo();
+            self.redo.pop();
+        }
+        m.moved
+    }
+
+    /// Whether a selection is being moved.
+    pub fn moving_selection(&self) -> bool {
+        self.moving.is_some()
+    }
+
+    /// The sketch layer's log for what the active layer has inside `rect`:
+    /// its drawings since it was last cleared that touch the selection,
+    /// each after the pen state it was drawn with, and its cuts and pastes.
+    fn selection_contents(&self, canvas_to_output: &Affine, rect: [f32; 4]) -> Option<Clipboard> {
+        let d = &self.art.document;
+        let layer = self.active_layer;
+        let l = d.layers.get(layer as usize).filter(|l| l.visible)?;
+        if rect[2] <= 0.0 || rect[3] <= 0.0 {
+            return None;
+        }
+        // The selection's bounds in layer coordinates.
+        let to_layer = self.input_to_layer(canvas_to_output);
+        let [x, y, w, h] = rect.map(f64::from);
+        let sel = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].iter().fold(
+            [f64::MAX, f64::MAX, f64::MIN, f64::MIN],
+            |b, &(px, py)| {
+                let (qx, qy, _) = to_layer.apply((px, py, 0.0));
+                [b[0].min(qx), b[1].min(qy), b[2].max(qx), b[3].max(qy)]
+            },
+        );
+        let touches = |b: [f64; 4]| b[0] <= sel[2] && b[2] >= sel[0] && b[1] <= sel[3] && b[3] >= sel[1];
+
+        let mut replayer = Replayer::new(d);
+        let mut actions: Vec<ActionKind> = Vec::new();
+        let mut written: Option<[ActionKind; 4]> = None;
+        let mut drawn = false;
+        for (i, a) in d.actions.iter().enumerate() {
+            let mut out = Replay::default();
+            let state = replayer.state_actions();
+            replayer.step(i, a, &mut out);
+            if a.layer != layer {
+                continue;
+            }
+            let keep = match (&a.kind, out.ops.first()) {
+                (ActionKind::Cut { rect: r }, _) if r[2] >= CLEAR_SIZE => {
+                    actions.clear(); // cleared: nothing before counts
+                    written = None;
+                    drawn = false;
+                    false
+                }
+                (_, Some(Op::Draw(st))) => touches(stroke_bounds(st)),
+                (_, Some(Op::Image { to_layer, .. })) => touches(quad_bounds(&Op::cut_corners(&[0.0, 0.0, 1.0, 1.0], to_layer))),
+                (_, Some(Op::Paste { rect, place, .. })) => touches(quad_bounds(&Op::paste_clip(rect, place))),
+                (_, Some(Op::Cut { .. })) => drawn, // only matters after a drawing
+                _ => false,
+            };
+            if !keep {
+                continue;
+            }
+            drawn |= !matches!(a.kind, ActionKind::Cut { .. });
+            if written.as_ref() != Some(&state) {
+                actions.extend(state.iter().cloned());
+                written = Some(state);
+            }
+            actions.push(a.kind.clone());
+        }
+        drawn.then_some(Clipboard {
+            actions,
+            matrix: l.matrix,
+            zoom: l.zoom,
+            rect,
+            view: *canvas_to_output,
+            sketch_layer: None,
+        })
+    }
+
+    /// Appends the pen transform (if it changed) and a cut of `rect` on the
+    /// active layer.
+    fn push_cut(&mut self, canvas_to_output: &Affine, rect: [f32; 4]) {
+        let layer = self.active_layer;
+        let mut actions = self.transform_action(canvas_to_output);
+        actions.push(Action { layer, kind: ActionKind::Cut { rect } });
+        self.art.document.actions.extend(actions);
+    }
+
+    /// Appends the clipboard's sketch layer (the first time) and a paste of
+    /// it on the active layer, placed by `place` (output pixels).
+    fn push_paste(&mut self, canvas_to_output: &Affine, place: &Affine) {
+        let Some(clip) = self.clipboard.clone() else { return };
+        let from_layer = match clip.sketch_layer {
+            Some(l) => l,
+            None => {
+                let d = &mut self.art.document;
+                let index = d.layers.len() as u32;
+                let name = "Sketch Layer".to_string();
+                d.layers.push(Layer {
+                    visible: true,
+                    opacity: 1.0,
+                    name_bytes: layer_name_bytes(&name),
+                    name,
+                    unknown_count: LAYER_UNKNOWN_COUNT,
+                    matrix: clip.matrix,
+                    zoom: clip.zoom,
+                });
+                let sk = SketchLayer { layer: index, actions: clip.actions.clone() };
+                self.add_sketch_content(&sk);
+                self.art.document.sketch_layers.push(sk);
+                self.clipboard.as_mut().expect("clipboard").sketch_layer = Some(index);
+                self.sync_layers();
+                index
+            }
+        };
+        let layer = self.active_layer;
+        let mut actions = self.transform_action(canvas_to_output);
+        actions.push(Action {
+            layer,
+            kind: ActionKind::Paste {
+                from_layer,
+                rect: clip.rect,
+                matrix1: to_matrix(&clip.view),
+                zoom1: clip.view.scale() as f32,
+                matrix2: to_matrix(place),
+                zoom2: place.scale() as f32,
+            },
+        });
+        self.art.document.actions.extend(actions);
+    }
+
+    /// The pen transform for the view on the active layer, if the log
+    /// doesn't already have it (Mischief writes only this before cuts and
+    /// pastes).
+    fn transform_action(&self, canvas_to_output: &Affine) -> Vec<Action> {
+        let to_layer = self.input_to_layer(canvas_to_output);
+        let transform = (to_matrix(&to_layer), to_layer.scale() as f32);
+        let layer = self.active_layer;
+        if self.written.get(&layer).is_some_and(|w| w.transform == Some(transform)) {
+            return Vec::new();
+        }
+        vec![Action { layer, kind: ActionKind::PenTransform { matrix: transform.0, zoom: transform.1 } }]
+    }
+
+    /// Replays a sketch layer into `self.sketch`, which pastes draw from.
+    fn add_sketch_content(&mut self, sk: &SketchLayer) {
+        let d = &self.art.document;
+        let matrix = d.layers.get(sk.layer as usize).map_or(Affine::IDENTITY, |l| Affine::from_matrix(&l.matrix));
+        let (content, warnings) = replay_sketch(d, sk.layer, &sk.actions, matrix);
+        self.scene.warnings.extend(warnings);
+        self.sketch.insert(sk.layer, content);
     }
 
     // ---- Pins ---------------------------------------------------------------
@@ -787,10 +1078,21 @@ impl Editor {
         if let Some(props) = &step.props {
             self.set_layer_props(props);
         }
+        self.moving = None;
         let d = &mut self.art.document;
+        let sketches = d.sketch_layers.split_off(step.sketches.min(d.sketch_layers.len()));
+        for sk in &sketches {
+            self.sketch.remove(&sk.layer);
+        }
+        if let Some(c) = &mut self.clipboard
+            && c.sketch_layer.is_some_and(|l| l as usize >= step.layers)
+        {
+            c.sketch_layer = None; // its layer is gone
+        }
         self.redo.push(Redo {
             actions: d.actions.split_off(step.actions.min(d.actions.len())),
             layers: d.layers.split_off(step.layers.min(d.layers.len())),
+            sketches,
             order: std::mem::replace(&mut d.layer_order, step.order),
             active_layer: self.active_layer,
             props: props_after,
@@ -820,6 +1122,16 @@ impl Editor {
         d.layer_order = r.order;
         d.actions.extend(r.actions);
         d.layers.extend(r.layers);
+        for sk in r.sketches {
+            self.add_sketch_content(&sk);
+            if let Some(c) = &mut self.clipboard
+                && c.sketch_layer.is_none()
+                && c.actions == sk.actions
+            {
+                c.sketch_layer = Some(sk.layer); // the clipboard's, back again
+            }
+            self.art.document.sketch_layers.push(sk);
+        }
         if let Some(props) = &r.props {
             self.set_layer_props(props);
         }
@@ -828,6 +1140,22 @@ impl Editor {
         self.extend_scene(from);
         true
     }
+}
+
+/// The width of the cut that clears a whole layer (see
+/// `Editor::clear_active_layer`).
+const CLEAR_SIZE: f32 = 2.0e7;
+
+/// A stroke's bounds in its layer (points and pen radius).
+fn stroke_bounds(s: &StrokeOp) -> [f64; 4] {
+    let r = s.pen.settings.size as f64;
+    s.points.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &(x, y, _)| {
+        [b[0].min(x - r), b[1].min(y - r), b[2].max(x + r), b[3].max(y + r)]
+    })
+}
+
+fn quad_bounds(q: &[(f64, f64); 4]) -> [f64; 4] {
+    q.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &(x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)])
 }
 
 /// Records the pen state an action writes for its layer.
@@ -1082,6 +1410,138 @@ mod layer_command_tests {
         assert_eq!((&s.marker, &s.chisel, &s.pencil, &s.fill), (&fresh.marker, &fresh.chisel, &fresh.pencil, &fresh.fill));
         assert_eq!(s.ops.len(), fresh.ops.len());
         assert_eq!(s.order, fresh.order);
+    }
+
+    /// The document rendered after saving and reopening, at `view`.
+    fn reopened(editor: &mut Editor, view: &Affine) -> Image {
+        let bytes = editor.to_bytes(view);
+        let mut e = Editor::from_bytes(&bytes).unwrap();
+        assert_scene_fresh(&e);
+        let doc = e.art.document.clone();
+        let _ = e.to_bytes(view);
+        render(&doc, &replay(&doc), 400, 300, RenderOptions::default())
+    }
+
+    /// Darkness at output (x, y) of an image (y up).
+    fn dark(img: &Image, x: usize, y: usize) -> f32 {
+        1.0 - img.get(x, img.height - 1 - y).r
+    }
+
+    #[test]
+    fn copy_and_paste_place_the_selection_on_a_new_layer() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0); // x 50..350
+        assert!(!e.copy_selection(&Affine::IDENTITY, [100.0, 200.0, 50.0, 50.0]), "nothing there");
+        let steps = e.undo.len();
+        assert!(e.copy_selection(&Affine::IDENTITY, [150.0, 50.0, 100.0, 100.0]));
+        assert!(e.undo.len() == steps && e.clipboard_size() == Some((100.0, 100.0)), "copying isn't an edit");
+        assert!(e.paste(&Affine::IDENTITY, (150.0, 170.0))); // 120 up
+        assert_eq!(e.active_layer(), 1);
+        assert_eq!(e.layer_order(), &[0, 1]);
+        assert_scene_fresh(&e);
+        let img = reopened(&mut e, &Affine::IDENTITY);
+        assert!(dark(&img, 200, 100) > 0.9, "the original stays");
+        assert!(dark(&img, 200, 220) > 0.9, "pasted 120 up");
+        assert!(dark(&img, 160, 220) > 0.9);
+        assert!(dark(&img, 120, 220) < 0.01 && dark(&img, 300, 220) < 0.01, "clipped to the selection");
+        // The sketch layer is in the file, out of the display order.
+        let doc = art_format::parse(&e.to_bytes(&Affine::IDENTITY)).unwrap().document;
+        assert_eq!((doc.layers.len(), doc.sketch_layers.len(), doc.layer_order.len()), (3, 1, 2));
+        // Undo removes the layer and the sketch; pasting again re-adds it.
+        assert!(e.undo());
+        assert_eq!((e.document().layers.len(), e.document().sketch_layers.len()), (1, 0));
+        assert_scene_fresh(&e);
+        assert!(e.redo());
+        assert_eq!((e.document().layers.len(), e.document().sketch_layers.len()), (3, 1));
+        assert_scene_fresh(&e);
+        assert!(e.paste(&Affine::IDENTITY, (150.0, 0.0)));
+        assert_eq!(e.document().sketch_layers.len(), 1, "pasting again reuses the sketch layer");
+    }
+
+    #[test]
+    fn cut_clears_the_selection() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        assert!(e.cut_selection(&Affine::IDENTITY, [150.0, 50.0, 100.0, 100.0]));
+        let img = reopened(&mut e, &Affine::IDENTITY);
+        assert!(dark(&img, 200, 100) < 0.01, "cut");
+        assert!(dark(&img, 100, 100) > 0.9 && dark(&img, 300, 100) > 0.9, "outside stays");
+        assert!(e.undo());
+        assert!(dark(&reopened(&mut e, &Affine::IDENTITY), 200, 100) > 0.9);
+        e.set_layer_visible(0, false);
+        assert!(!e.cut_selection(&Affine::IDENTITY, [150.0, 50.0, 100.0, 100.0]), "hidden layers refuse");
+    }
+
+    // Under a zoomed, rotated view the pasted pixels are the copied ones,
+    // moved by the paste offset on screen.
+    #[test]
+    fn selections_follow_the_view() {
+        let view = Affine { a: 1.2, b: 0.5, c: -0.5, d: 1.2, tx: 120.0, ty: -60.0 };
+        let mut e = Editor::new();
+        let pts: Vec<Sample> = (0..=60).map(|i| Sample { x: 60.0 + i as f32 * 4.0, y: 120.0 + (i as f32 * 0.2).sin() * 30.0, pressure: 0.9 }).collect();
+        e.begin_stroke(&view, pts[0]);
+        for &p in &pts[1..] {
+            e.add_sample(p);
+        }
+        e.end_stroke();
+        let rect = [120.0, 70.0, 90.0, 100.0];
+        assert!(e.copy_selection(&view, rect));
+        // Somewhere the stroke doesn't reach.
+        assert!(e.paste(&view, (rect[0] + 150.0, rect[1] + 120.0)));
+        let img = reopened(&mut e, &view);
+        let mut worst = 0.0f32;
+        let mut ink = 0;
+        for y in (rect[1] as usize + 2)..(rect[1] + rect[3]) as usize - 2 {
+            for x in (rect[0] as usize + 2)..(rect[0] + rect[2]) as usize - 2 {
+                let (a, b) = (dark(&img, x, y), dark(&img, x + 150, y + 120));
+                worst = worst.max((a - b).abs());
+                ink += (a > 0.5) as usize;
+            }
+        }
+        assert!(ink > 200, "something was selected");
+        assert!(worst < 0.02, "pasted pixels differ by {worst}");
+    }
+
+    #[test]
+    fn moving_a_selection_cuts_and_pastes_in_place() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0);
+        let rect = [150.0, 50.0, 100.0, 100.0];
+        // Not moved: nothing changes, nothing to undo.
+        let steps = e.undo.len();
+        assert!(e.begin_selection_transform(&Affine::IDENTITY, rect));
+        assert!(e.moving_selection());
+        assert!(!e.end_selection_transform());
+        assert!(e.undo.len() == steps && !e.can_redo());
+        assert_eq!(e.document().layers.len(), 1);
+        assert_scene_fresh(&e);
+
+        assert!(e.begin_selection_transform(&Affine::IDENTITY, rect));
+        for dy in [10.0, 40.0, 80.0] {
+            e.set_selection_transform(&Affine { ty: dy, ..Affine::IDENTITY }, 1.0);
+            assert_scene_fresh(&e);
+        }
+        assert!(e.end_selection_transform());
+        let img = reopened(&mut e, &Affine::IDENTITY);
+        assert!(dark(&img, 200, 100) < 0.01, "moved away");
+        assert!(dark(&img, 200, 180) > 0.9, "moved 80 up");
+        assert!(dark(&img, 100, 100) > 0.9, "outside stays");
+        assert_eq!(e.document().layers.len(), 2, "one layer and the sketch layer");
+
+        // Moving it again: the second selection holds the first paste.
+        assert!(e.begin_selection_transform(&Affine::IDENTITY, [150.0, 130.0, 100.0, 100.0]));
+        e.set_selection_transform(&Affine { tx: 0.0, ty: -80.0, ..Affine::IDENTITY }, 1.0);
+        assert!(e.end_selection_transform());
+        assert_scene_fresh(&e);
+        let img = reopened(&mut e, &Affine::IDENTITY);
+        assert!(dark(&img, 200, 100) > 0.9 && dark(&img, 200, 180) < 0.01, "back where it was");
+
+        // Undo goes back a move at a time.
+        assert!(e.undo());
+        assert!(dark(&reopened(&mut e, &Affine::IDENTITY), 200, 180) > 0.9);
+        assert!(e.undo());
+        assert!(dark(&reopened(&mut e, &Affine::IDENTITY), 200, 100) > 0.9);
+        assert_scene_fresh(&e);
     }
 
     #[test]

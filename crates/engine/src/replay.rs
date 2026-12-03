@@ -39,19 +39,56 @@ pub enum Op {
     Image { action: usize, layer: u32, image: u32, to_layer: Affine },
     /// Composite layer `from` onto layer `into`, then empty `from`.
     Merge { action: usize, into: u32, from: u32, opacity_src: f32, opacity_dst: f32 },
-    /// Clear the layer inside `rect` (`[x, y, w, h]`, layer units, y up).
-    Cut { action: usize, layer: u32, rect: [f32; 4] },
-    /// Draw sketch layer `from` into `layer`: clipped to `rect` in the
-    /// sketch's coordinates, then placed with `place` (the paste's second
-    /// matrix) after `source` (its first; identity in samples so far).
-    Paste { action: usize, layer: u32, from: u32, rect: [f32; 4], source: Matrix, place: Matrix },
+    /// Clear the layer inside `rect` (`[x, y, w, h]`, y up), which
+    /// `to_layer` (the pen transform: the view it was made in) maps into
+    /// the layer.
+    Cut { action: usize, layer: u32, rect: [f32; 4], to_layer: Affine },
+    /// Draw sketch layer `from` into `layer`, as Mischief does: the
+    /// sketch's content (its ops, through the sketch layer's own matrix)
+    /// is mapped by `source` (the view when it was copied) into the window
+    /// it was copied from, clipped there to `rect` (`[x, y, w, h]`), then
+    /// placed by `place` (the paste's own transform, then the pen
+    /// transform) into the layer.
+    Paste { action: usize, layer: u32, from: u32, rect: [f32; 4], source: Affine, place: Affine },
+}
+
+impl Op {
+    /// Corners of a paste's clip rectangle in the layer it pastes into.
+    pub fn paste_clip(rect: &[f32; 4], place: &Affine) -> [(f64, f64); 4] {
+        let [x, y, w, h] = rect.map(f64::from);
+        [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(px, py)| {
+            let (qx, qy, _) = place.apply((px, py, 0.0));
+            (qx, qy)
+        })
+    }
+
+    /// Corners of a cut in its layer.
+    pub fn cut_corners(rect: &[f32; 4], to_layer: &Affine) -> [(f64, f64); 4] {
+        Self::paste_clip(rect, to_layer)
+    }
+}
+
+/// A hidden sketch layer's content, which pastes draw from.
+#[derive(Debug, Clone)]
+pub struct Sketch {
+    /// The sketch layer's own matrix (the copied layer's, when copied).
+    pub matrix: Affine,
+    /// Its ops, in the sketch layer's coordinates.
+    pub ops: Vec<Op>,
+}
+
+impl Sketch {
+    /// Content → layer for a paste of this sketch.
+    pub fn to_layer(&self, source: &Affine, place: &Affine) -> Affine {
+        place.then_after(source).then_after(&self.matrix)
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct Replay {
     pub ops: Vec<Op>,
-    /// Strokes of each hidden sketch layer, which pastes draw from.
-    pub sketch: HashMap<u32, Vec<StrokeOp>>,
+    /// Each hidden sketch layer's content, which pastes draw from.
+    pub sketch: HashMap<u32, Sketch>,
     /// Actions that were skipped or only partly understood.
     pub warnings: Vec<String>,
 }
@@ -135,6 +172,18 @@ impl Replayer {
         Replayer { state: PenState::new(doc) }
     }
 
+    /// Pen-state actions that set the current state (transform, settings,
+    /// colour, eraser), for copying drawings into another log.
+    pub fn state_actions(&self) -> [ActionKind; 4] {
+        let s = &self.state;
+        [
+            ActionKind::PenTransform { matrix: s.transform.0, zoom: s.transform.1 },
+            ActionKind::PenSettings { kind: s.pen.kind, settings: s.pen.settings },
+            ActionKind::PenColor(s.pen.color),
+            ActionKind::PenEraser(s.pen.eraser),
+        ]
+    }
+
     /// Replays action `i`, appending any drawing operation to `out.ops`.
     pub fn step(&mut self, i: usize, action: &Action, out: &mut Replay) {
         let state = &mut self.state;
@@ -159,7 +208,15 @@ impl Replayer {
                     opacity_dst: *opacity_dst,
                 });
             }
-            ActionKind::Cut { rect } => out.ops.push(Op::Cut { action: i, layer: action.layer, rect: *rect }),
+            // Cuts and pastes are in the coordinates of the view they were
+            // made in, like strokes (Mischief records the pen transform
+            // first, in `gfxUpdateOperationToLayerXform`).
+            ActionKind::Cut { rect } => out.ops.push(Op::Cut {
+                action: i,
+                layer: action.layer,
+                rect: *rect,
+                to_layer: Affine::from_matrix(&state.transform.0),
+            }),
             // Placed images: a rectangle by centre and size, positioned like
             // strokes (through the pen transform).
             ActionKind::DrawImage { dst_center, dst_size, image_id, .. } => {
@@ -177,8 +234,8 @@ impl Replayer {
                 layer: action.layer,
                 from: *from_layer,
                 rect: *rect,
-                source: *matrix1,
-                place: *matrix2,
+                source: Affine::from_matrix(matrix1),
+                place: Affine::from_matrix(&state.transform.0).then_after(&Affine::from_matrix(matrix2)),
             }),
             // Layer moves are undo history; the document header holds each
             // layer's final matrix, which the renderer applies.
@@ -197,20 +254,31 @@ pub fn replay(doc: &Document) -> Replay {
     }
 
     for sketch in &doc.sketch_layers {
-        let mut state = PenState::new(doc);
-        let mut strokes = Vec::new();
-        for (i, kind) in sketch.actions.iter().enumerate() {
-            if state.update(kind) {
-                continue;
-            }
-            match state.drawable(kind, i, sketch.layer, &mut out.warnings) {
-                Some(stroke) => strokes.push(stroke),
-                None => out.warnings.push(format!("sketch layer {}: {} ignored", sketch.layer, kind_name(kind))),
-            }
-        }
-        out.sketch.insert(sketch.layer, strokes);
+        let matrix = doc.layers.get(sketch.layer as usize).map_or(Affine::IDENTITY, |l| Affine::from_matrix(&l.matrix));
+        let (s, warnings) = replay_sketch(doc, sketch.layer, &sketch.actions, matrix);
+        out.warnings.extend(warnings);
+        out.sketch.insert(sketch.layer, s);
     }
     out
+}
+
+/// Replays a sketch layer's actions (its own log, with its own pen state)
+/// into its content; warnings name the sketch layer.
+pub fn replay_sketch(doc: &Document, layer: u32, actions: &[ActionKind], matrix: Affine) -> (Sketch, Vec<String>) {
+    let mut replayer = Replayer::new(doc);
+    let mut out = Replay::default();
+    for (i, kind) in actions.iter().enumerate() {
+        match kind {
+            // Only drawing belongs in a sketch: merges would need the
+            // merged layer's content too.
+            ActionKind::MergeLayer { .. } | ActionKind::AddLayer(_) | ActionKind::LayerTransform { .. } => {
+                out.warnings.push(format!("{} ignored", kind_name(kind)))
+            }
+            _ => replayer.step(i, &Action { layer, kind: kind.clone() }, &mut out),
+        }
+    }
+    let warnings = out.warnings.into_iter().map(|w| format!("sketch layer {layer}: {w}")).collect();
+    (Sketch { matrix, ops: out.ops }, warnings)
 }
 
 /// Point lists for shape actions, at full pressure, as built in Mischief's

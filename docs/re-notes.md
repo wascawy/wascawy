@@ -263,15 +263,14 @@ in the layer list but leaves the display order.
 
 **Cut, copy and paste** (`cut_paste`, 46.1 dB):
 
-- Cut (`0x0e`) clears a rectangle `[x, y, w, h]` (layer units, y up) from
-  its layer.
+- Cut (`0x0e`) clears a rectangle `[x, y, w, h]` (y up) from its layer.
 - Cutting or copying stores whole copies of the affected strokes in a
   hidden "Sketch Layer". Their actions live in a section after the action
   list (see `art-format.md`).
 - Paste (`0x0f`) on a new layer draws the sketch layer's strokes clipped
-  to the rectangle (in the sketch's coordinates), placed by the paste's
-  second matrix and then by the layer's header matrix. The first matrix
-  and both zooms were identity / 1 in the sample.
+  to the rectangle, placed by the paste's second matrix and then by the
+  layer's header matrix. The first matrix and both zooms were identity / 1
+  in the sample. See "Selections" below for the frames.
 - Only whole-layer and whole-canvas rotation exist in the UI; a rotated
   canvas is a rotation in the view matrix (`shapes_rotated`, 79.3 dB).
 
@@ -345,12 +344,53 @@ rectangle by centre and size in that layer, through the pen transform.
   the display order (as merged layers do) and clear appends a cut
   covering the whole layer.
 
+**Selections** (`_gfxCopySelection` `0x100069550`, `_gfxCutSelection`
+`0x1000699d0`, `_gfxPasteSelection` `0x100069ac0`, the selection-transform
+trio at `0x10006a470`…, and `_appProcessMouseDown`/`Motion`/`MouseUp` tool
+cases 0 and 15):
+
+- The marquee (tool 0) is a rectangle in window coordinates: press sets a
+  corner, drags set the size (Shift makes it square, keeping the signs),
+  release normalises it to positive size.
+- Copy needs a visible layer. It makes a layer on a separate sketch canvas
+  with the source layer's matrix and zoom, copies the ops that touch the
+  rectangle (`_RecursiveSelectionCopy`, through the canvas matrix, so the
+  rectangle is in window coordinates), and remembers the rectangle, the
+  canvas matrix and zoom. The previous sketch layer is destroyed. Copying
+  an empty region fails ("…the selection region is empty").
+- Cut is a copy, then reversible op `0x0e` with the rectangle on the
+  layer. Cut, copy and paste first record the pen transform if it changed
+  (`gfxUpdateOperationToLayerXform`), so the rectangle is in the view's
+  coordinates like strokes (inferred: the sample's view is the identity).
+- Paste (`_appProcessPasteSelection`) adds a layer (at most 20), then
+  `_gfxPasteSelection` at ((window − copied size) / 2): centred. It copies
+  the sketch layer into this canvas once (an index map remembers it, so
+  pasting again reuses it; sketch layers are real layers, rendered with
+  `_gfxMakeLayerVBO`), and records op `0x0f`: sketch layer, rectangle,
+  matrix 1 = the canvas matrix when copied, zoom 1, matrix 2 = a
+  translation by (paste point − rectangle corner), zoom 2 = 1. The tool
+  then becomes 12, the layer move tool.
+- So a paste draws the sketch layer's content through (sketch layer
+  matrix, then matrix 1) into the window it was copied from, clips it to
+  the rectangle there, and places it with matrix 2 and the pen transform.
+  Kurrawong draws it the same way: into a scratch layer, composited
+  through the clip quad, so pastes of pastes, erasers and cuts inside a
+  sketch behave as layers do.
+- Transform selection (tool 15, `_gfxInitSelectionXform`): a cut, then a
+  paste at the rectangle's own corner (matrix 2 identity) on the same
+  layer. Dragging edits that paste op in place: matrix 2 =
+  T(centre′)·R(angle°)·S(w′/w, h′/h)·T(−centre), zoom 2 = the mean scale
+  (`_gfxFinalizeSelectionXform`). A press outside the box finishes; if
+  matrix 2 is still the identity, both ops are undone.
+
 **Action `0x08`** is "add layer": it appears exactly when a layer is
 created. The meaning of its argument is unknown.
 
 Not yet matched: paper under zoomed/panned views, image minification (mipmaps?),
 merges or pastes with non-identity matrices; shape angles have never been
-non-zero.
+non-zero. Chisel strokes on a rotated canvas differ between Kurrawong's
+GPU and CPU renderers (about 20 dB); no Mischief sample shows which is
+right.
 
 ## Image export (observed from a sample)
 

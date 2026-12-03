@@ -58,8 +58,14 @@ impl Editor {
         let to_canvas = |layer: u32| d.layers.get(layer as usize).map_or(Affine::IDENTITY, |l| Affine::from_matrix(&l.matrix));
         let mut bounds = vec![EMPTY; d.layers.len().max(1)];
         let slot = |layer: u32| (layer as usize).min(d.layers.len().max(1) - 1);
+        // Inside a paste, ops draw on a scratch layer: what they add counts
+        // for the paste's layer, and clears there don't empty it.
+        let mut pasting = 0usize;
         for op in &scene.ops {
             match op {
+                GpuOp::PasteBegin { .. } => pasting += 1,
+                GpuOp::PasteEnd { .. } => pasting = pasting.saturating_sub(1),
+                GpuOp::Clear { .. } if pasting > 0 => {}
                 GpuOp::Stroke(s) => {
                     if s.count == 0 {
                         continue;
@@ -112,11 +118,21 @@ impl Editor {
             match op {
                 GpuOp::Stroke(st) => {
                     let b = st.bounds.map(|v| v.to_bits() as u64);
+                    let g = &st.geom_to_layer;
+                    let m = [g.a, g.b, g.c, g.d, g.tx, g.ty].map(f64::to_bits);
                     let l = slot(st.layer);
                     sig[l] = mix(sig[l], &[i, st.first as u64, st.count as u64, b[0], b[1], b[2], b[3]]);
+                    sig[l] = mix(sig[l], &m);
                 }
                 GpuOp::Image { layer, image, .. } => sig[slot(*layer)] = mix(sig[slot(*layer)], &[i, *image as u64]),
-                GpuOp::Clear { layer, first } => sig[slot(*layer)] = mix(sig[slot(*layer)], &[i, *first as u64]),
+                // The quad's corners: a moved paste keeps its vertex slots.
+                GpuOp::Clear { layer, first } | GpuOp::PasteEnd { layer, first } => {
+                    let f = *first as usize * crate::gpu::FILL_STRIDE;
+                    let quad: Vec<u64> = self.scene().fill.get(f..f + 12).unwrap_or(&[]).iter().map(|v| v.to_bits() as u64).collect();
+                    sig[slot(*layer)] = mix(sig[slot(*layer)], &[i, *first as u64]);
+                    sig[slot(*layer)] = mix(sig[slot(*layer)], &quad);
+                }
+                GpuOp::PasteBegin { layer } => sig[slot(*layer)] = mix(sig[slot(*layer)], &[i]),
                 GpuOp::Merge { into, from, .. } => {
                     let f = sig[slot(*from)];
                     sig[slot(*into)] = mix(sig[slot(*into)], &[i, f]);

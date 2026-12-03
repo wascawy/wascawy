@@ -573,6 +573,175 @@ private slots:
         QTRY_VERIFY(m_canvas->thumbnailUrl(0) != url);
     }
 
+    // ---- Selections ----------------------------------------------------------
+
+    QRectF selectionRect() const
+    {
+        const QVariantList c = m_canvas->selection();
+        if (c.size() != 4)
+            return {};
+        return QRectF(c[0].toPointF(), c[2].toPointF()).normalized();
+    }
+    kw::Rgba outputRect(QPoint a, QPoint b) const
+    {
+        const QRectF r = QRectF(out(a), out(b)).normalized();
+        return {float(r.x()), float(r.y()), float(r.width()), float(r.height())};
+    }
+
+    void marqueeSelects()
+    {
+        m_canvas->setMode(9);
+        drag(QPoint(100, 80), QPoint(220, 160));
+        QCOMPARE(selectionRect(), QRectF(100, 80, 120, 80));
+        QVERIFY(!m_canvas->movingSelection());
+        drag(QPoint(320, 260), QPoint(250, 250), Qt::ShiftModifier); // square, towards the pointer
+        QCOMPARE(selectionRect(), QRectF(250, 190, 70, 70));
+        click(QPoint(30, 30)); // a click elsewhere drops it
+        QVERIFY(m_canvas->selection().isEmpty());
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    // Copy and paste as the editor does them: the copy lands centred on a
+    // new layer and the layer move tool is chosen.
+    void copyAndPaste()
+    {
+        tiltView();
+        drag(QPoint(80, 150), QPoint(320, 150));
+        m_canvas->setMode(9);
+        drag(QPoint(150, 100), QPoint(250, 200));
+        QVERIFY(!m_canvas->canPaste());
+        m_canvas->copySelection();
+        QVERIFY(m_canvas->canPaste());
+        QVERIFY(m_canvas->selection().isEmpty()); // copying drops the selection, as in Mischief
+        m_canvas->pasteSelection();
+        QCOMPARE(m_canvas->mode(), 5);
+        QCOMPARE(m_canvas->layers().size(), 2);
+
+        auto ref = kw::new_editor();
+        ref->set_tool(ed().tool());
+        ref->begin_stroke(toXf(view()), float(out({80, 150}).x()), float(out({80, 150}).y()), 1);
+        for (int i = 1; i <= 4; ++i) {
+            const QPoint p = QPoint(80, 150) + (QPoint(320, 150) - QPoint(80, 150)) * i / 4;
+            ref->add_sample(float(out(p).x()), float(out(p).y()), 1);
+        }
+        ref->add_sample(float(out({320, 150}).x()), float(out({320, 150}).y()), 1);
+        ref->end_stroke();
+        const kw::Rgba r = outputRect({150, 100}, {250, 200});
+        QVERIFY(ref->copy_selection(toXf(view()), r));
+        const float w = float(m_canvas->width() * dpr()), h = float(m_canvas->height() * dpr());
+        QVERIFY(ref->paste(toXf(view()), (w - r.b) / 2, (h - r.a) / 2));
+        QCOMPARE(geometryDiff(ed(), *ref), 0.0);
+        QVERIFY(m_canvas->canUndo());
+    }
+
+    void cutClearsAndRefusesEmptyOrHidden()
+    {
+        drag(QPoint(80, 150), QPoint(320, 150));
+        m_canvas->setMode(9);
+        drag(QPoint(100, 20), QPoint(200, 60)); // nothing there
+        m_canvas->cutSelection();
+        QVERIFY(m_canvas->status().contains(QStringLiteral("Nothing")));
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(1));
+        drag(QPoint(150, 100), QPoint(250, 200));
+        m_canvas->cutSelection();
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(2)); // the stroke and the cut
+        QVERIFY(m_canvas->canPaste());
+        m_canvas->setLayerVisible(0, false);
+        drag(QPoint(150, 100), QPoint(250, 200));
+        m_canvas->copySelection();
+        QVERIFY(m_canvas->status().contains(QStringLiteral("hidden"), Qt::CaseInsensitive));
+    }
+
+    void moveSelection_data()
+    {
+        QTest::addColumn<int>("handle"); // 0 move, 1 scale, 2 rotate
+        QTest::newRow("move") << 0;
+        QTest::newRow("scale") << 1;
+        QTest::newRow("rotate") << 2;
+    }
+
+    // Dragging the selection moves, scales or rotates it about its centre,
+    // as the editor's selection transform with the same matrix.
+    void moveSelection()
+    {
+        QFETCH(int, handle);
+        tiltView();
+        drag(QPoint(80, 150), QPoint(320, 150));
+        m_canvas->setMode(9);
+        const QPoint a(150, 100), b(250, 200);
+        drag(a, b);
+        const kw::Rgba r = outputRect(a, b);
+        const QPointF c(r.r + r.b / 2, r.g + r.a / 2);
+        // Inside, on the bottom-right corner, or just outside it.
+        const QPoint from = handle == 0 ? QPoint(200, 150) : handle == 1 ? b : b + QPoint(12, 12);
+        const QPoint to = from + QPoint(40, -30);
+        drag(from, to);
+        QVERIFY(m_canvas->movingSelection());
+        QCOMPARE(m_canvas->selection().size(), 4);
+
+        Affine2 xf;
+        double zoom = 1;
+        const QPointF f = out(from), t = out(to);
+        if (handle == 0) {
+            xf = Affine2::translate(t.x() - f.x(), t.y() - f.y());
+        } else if (handle == 1) {
+            const double sx = 2 * std::abs(t.x() - c.x()) / r.b, sy = 2 * std::abs(t.y() - c.y()) / r.a;
+            xf = Affine2::translate(c.x(), c.y()) * Affine2{sx, 0, 0, sy, 0, 0} * Affine2::translate(-c.x(), -c.y());
+            zoom = (sx + sy) / 2;
+        } else {
+            const double angle = std::atan2(t.y() - c.y(), t.x() - c.x()) - std::atan2(f.y() - c.y(), f.x() - c.x());
+            xf = Affine2::translate(c.x(), c.y()) * Affine2::rotate(angle) * Affine2::translate(-c.x(), -c.y());
+        }
+        QTest::keyClick(m_win, Qt::Key_Return);
+        QVERIFY(!m_canvas->movingSelection());
+        QVERIFY(m_canvas->selection().isEmpty());
+
+        auto ref = kw::new_editor();
+        ref->set_tool(ed().tool());
+        ref->begin_stroke(toXf(view()), float(out({80, 150}).x()), float(out({80, 150}).y()), 1);
+        for (int i = 1; i <= 4; ++i) {
+            const QPoint p = QPoint(80, 150) + (QPoint(320, 150) - QPoint(80, 150)) * i / 4;
+            ref->add_sample(float(out(p).x()), float(out(p).y()), 1);
+        }
+        ref->add_sample(float(out({320, 150}).x()), float(out({320, 150}).y()), 1);
+        ref->end_stroke();
+        QVERIFY(ref->begin_selection_transform(toXf(view()), r));
+        ref->set_selection_transform(toXf(xf), float(zoom));
+        QVERIFY(ref->end_selection_transform());
+        const double d = geometryDiff(ed(), *ref);
+        QVERIFY2(d < 1e-2, qPrintable(QStringLiteral("differs by %1").arg(d)));
+        // One undo step puts it back.
+        m_canvas->undo();
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(1));
+    }
+
+    void clickInsideWithoutMovingChangesNothing()
+    {
+        drag(QPoint(80, 150), QPoint(320, 150));
+        m_canvas->setMode(9);
+        drag(QPoint(150, 100), QPoint(250, 200));
+        click(QPoint(200, 150));
+        QVERIFY(m_canvas->movingSelection());
+        click(QPoint(20, 20)); // elsewhere: finishes, and nothing moved
+        QVERIFY(!m_canvas->movingSelection());
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(1));
+        m_canvas->undo();
+        QVERIFY(!m_canvas->canUndo()); // only the stroke was there to undo
+    }
+
+    void changingToolFinishesAMove()
+    {
+        drag(QPoint(80, 150), QPoint(320, 150));
+        m_canvas->setMode(9);
+        drag(QPoint(150, 100), QPoint(250, 200));
+        drag(QPoint(200, 150), QPoint(200, 60));
+        QVERIFY(m_canvas->movingSelection());
+        m_canvas->setMode(0);
+        QVERIFY(!m_canvas->movingSelection());
+        QVERIFY(m_canvas->selection().isEmpty());
+        QVERIFY(ed().snapshot()->ops().size() > 1);
+    }
+
     // ---- Renderer ------------------------------------------------------------
 
     // The renderer's cached, incremental drawing (appends, undo, merges,
@@ -637,6 +806,22 @@ private slots:
 
         QVERIFY(e->merge_active_layer_down());
         check("merge down", v);
+
+        // Pastes draw through scratch layers: copy and paste, then move a
+        // selection twice (the second paste holds the first).
+        const kw::Rgba sel{60, 40, 140, 120};
+        QVERIFY(e->copy_selection(toXf(v), sel));
+        QVERIFY(e->paste(toXf(v), 150, 90));
+        check("paste", v);
+        QVERIFY(e->begin_selection_transform(toXf(v), sel));
+        e->set_selection_transform(toXf(Affine2::translate(160, 60) * Affine2::rotate(0.4)), 1);
+        QVERIFY(e->end_selection_transform());
+        check("moved selection", v);
+        e->set_active_layer(0);
+        QVERIFY(e->begin_selection_transform(toXf(v), kw::Rgba{40, 20, 260, 200}));
+        e->set_selection_transform(toXf(Affine2::translate(-20, 15)), 1);
+        QVERIFY(e->end_selection_transform());
+        check("nested paste", v);
         e->add_layer();
         stroke(*e, v, {60, 60}, {200, 200});
         QVERIFY(e->clear_active_layer());
