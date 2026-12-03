@@ -169,10 +169,30 @@ void SceneRenderer::setDocument(rust::Box<kw::Scene> doc)
     const auto passes = d.paper_passes();
     m_paperPasses.assign(passes.begin(), passes.end());
     m_ops.clear();
+    m_needed.clear();
+    markNeeded(m_order);
     for (Geometry &g : m_geometry)
         g.size = 0;
     m_imagesDirty = true;
     m_cacheValid = false;
+}
+
+void SceneRenderer::markNeeded(uint32_t layer)
+{
+    if (m_needed.size() <= layer)
+        m_needed.resize(layer + 1, false);
+    m_needed[layer] = true;
+}
+
+void SceneRenderer::markNeeded(const rust::Vec<uint32_t> &layers)
+{
+    for (uint32_t l : layers)
+        markNeeded(l);
+}
+
+bool SceneRenderer::needed(size_t layer) const
+{
+    return layer < m_needed.size() && m_needed[layer];
 }
 
 void SceneRenderer::syncOps(size_t keep, rust::Vec<kw::Op> tail)
@@ -188,6 +208,13 @@ void SceneRenderer::syncOps(size_t keep, rust::Vec<kw::Op> tail)
     }
     m_ops.resize(keep);
     m_ops.insert(m_ops.end(), tail.begin(), tail.end());
+    // Layers that ops draw on (or merge from) need textures; others, such
+    // as the hidden sketch layers pastes draw from, don't.
+    for (size_t i = keep; i < m_ops.size(); ++i) {
+        markNeeded(m_ops[i].layer);
+        if (m_ops[i].kind == 2)
+            markNeeded(m_ops[i].from);
+    }
     // Where each op's outermost paste starts (pastes are appended whole,
     // so `keep` is never inside one).
     m_groupStart.resize(keep);
@@ -233,6 +260,7 @@ void SceneRenderer::setLayers(rust::Vec<kw::Layer> layers, rust::Vec<uint32_t> o
         m_cacheValid = false;
     m_layers = std::move(layers);
     m_order = std::move(order);
+    markNeeded(m_order);
 }
 
 void SceneRenderer::setLive(rust::Box<kw::Scene> live)
@@ -300,6 +328,7 @@ void SceneRenderer::releaseResources()
     m_movedPipeline.reset();
     m_scratch = {};
     m_checkpoint.clear();
+    m_checkpointHas.clear();
     m_checkpointValid = false;
     m_restoreCheckpoint = false;
     m_depth.reset();
@@ -472,6 +501,7 @@ void SceneRenderer::ensureTargets(QSize size)
         m_back.clear();
         m_building = false;
         m_checkpoint.clear();
+        m_checkpointHas.clear();
         m_checkpointValid = false;
         m_targetSize = size;
         m_depth.reset(m_rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
@@ -481,13 +511,20 @@ void SceneRenderer::ensureTargets(QSize size)
         m_cacheValid = false;
     }
     // Layers are only ever added here; new ones are cleared before use.
+    // Only layers that are shown or drawn on get textures.
     const size_t layerCount = std::max<size_t>(m_layers.size(), 1);
-    while (m_targets.size() < layerCount)
-        m_targets.push_back(makeTarget());
-    while (m_checkpoint.size() < m_targets.size()) {
-        std::unique_ptr<QRhiTexture> t(m_rhi->newTexture(QRhiTexture::RGBA8, m_targetSize, 1, QRhiTexture::UsedAsTransferSource));
-        t->create();
-        m_checkpoint.push_back(std::move(t));
+    m_targets.resize(std::max(m_targets.size(), layerCount));
+    m_checkpoint.resize(m_targets.size());
+    m_checkpointHas.resize(m_targets.size(), false);
+    for (size_t l = 0; l < m_targets.size(); ++l) {
+        if (!needed(l) && !(l == 0 && layerCount == 1))
+            continue;
+        if (!m_targets[l].texture)
+            m_targets[l] = makeTarget();
+        if (!m_checkpoint[l]) {
+            m_checkpoint[l].reset(m_rhi->newTexture(QRhiTexture::RGBA8, m_targetSize, 1, QRhiTexture::UsedAsTransferSource));
+            m_checkpoint[l]->create();
+        }
     }
 }
 
@@ -510,6 +547,8 @@ void SceneRenderer::rebuildBindings()
     m_strokeSrb->create();
     for (auto *set : {&m_targets, &m_back}) {
         for (auto &t : *set) {
+            if (!t.texture)
+                continue; // a layer nothing draws on
             t.srb = textureSrb(t.texture.get(), m_sampler.get());
             t.smoothSrb = textureSrb(t.texture.get(), m_linearSampler.get());
         }
@@ -683,8 +722,10 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     const Affine2 drawView = mode == Mode::Build ? m_buildView : canvasToOutput;
     std::vector<LayerTarget> &layers = mode == Mode::Build ? m_back : m_targets;
     if (mode == Mode::Build) {
-        while (m_back.size() < m_targets.size())
-            m_back.push_back(makeTarget());
+        m_back.resize(m_targets.size());
+        for (size_t l = 0; l < m_targets.size(); ++l)
+            if (m_targets[l].texture && !m_back[l].texture)
+                m_back[l] = makeTarget();
         if (freshBuild)
             for (LayerTarget &t : m_back)
                 t.cleared = false;
@@ -813,6 +854,8 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         passKey = -1;
     };
     auto clearLayer = [&](LayerTarget &t) {
+        if (!t.texture)
+            return; // a layer nothing draws on
         cb->beginPass(t.clearTarget.get(), Qt::transparent, {0.0f, 0});
         cb->endPass();
         t.cleared = true;
@@ -832,11 +875,12 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         // Undo: back to the checkpoint (layers added since were empty).
         QRhiResourceUpdateBatch *copy = rhi->nextResourceUpdateBatch();
         for (size_t l = 0; l < layers.size(); ++l)
-            if (l < m_checkpointCount)
+            if (l < m_checkpointCount && m_checkpointHas[l] && layers[l].texture)
                 copy->copyTexture(layers[l].texture.get(), m_checkpoint[l].get());
         cb->resourceUpdate(copy);
-        for (size_t l = m_checkpointCount; l < layers.size(); ++l)
-            clearLayer(layers[l]);
+        for (size_t l = 0; l < layers.size(); ++l)
+            if (l >= m_checkpointCount || !m_checkpointHas[l])
+                clearLayer(layers[l]); // empty then
     } else {
         for (LayerTarget &t : layers)
             if (!t.cleared)
@@ -858,8 +902,11 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     auto takeCheckpoint = [&](size_t opIndex) {
         endPass();
         QRhiResourceUpdateBatch *copy = rhi->nextResourceUpdateBatch();
-        for (size_t l = 0; l < layers.size(); ++l)
-            copy->copyTexture(m_checkpoint[l].get(), layers[l].texture.get());
+        for (size_t l = 0; l < layers.size(); ++l) {
+            m_checkpointHas[l] = layers[l].texture != nullptr;
+            if (m_checkpointHas[l])
+                copy->copyTexture(m_checkpoint[l].get(), layers[l].texture.get());
+        }
         cb->resourceUpdate(copy);
         m_checkpointOps = opIndex;
         m_checkpointCount = layers.size();
@@ -915,10 +962,12 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             continue;
         }
         LayerTarget &dest = targetAt(pasteDepth);
+        if (!dest.texture)
+            continue; // (only if an op's layer is out of range)
         if (op.kind == 2) { // merge `from` into `layer`, then empty `from`
             const uint32_t fromLayer = std::min<uint32_t>(op.from, uint32_t(layerCount - 1));
             endPass();
-            if (fromLayer != layer) {
+            if (fromLayer != layer && layers[fromLayer].texture) {
                 beginPass(layers[layer], -1);
                 cb->setGraphicsPipeline(m_mergePipeline.get());
                 cb->setShaderResources(layers[fromLayer].srb.get(), 1, &ofs);
@@ -1012,7 +1061,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     }
     const QRhiCommandBuffer::VertexInput unitVin(m_unitQuad.get(), 0);
     for (uint32_t layer : m_order) {
-        if (layer >= layerCount || (layer < m_layers.size() && !m_layers[layer].visible))
+        if (layer >= layerCount || (layer < m_layers.size() && !m_layers[layer].visible) || !m_targets[layer].texture)
             continue;
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(list.size() + layer) * m_uboStride);
         LayerTarget &src = liveCopied && layer == liveLayer ? m_scratch : m_targets[layer];

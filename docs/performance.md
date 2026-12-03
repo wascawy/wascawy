@@ -183,3 +183,13 @@ use them: its renderer reproduces Mischief's output from the action log
 with ordinary GPU rasterisation, and resolution independence comes from
 re-rasterising at the current view. The plan above uses only standard
 techniques (incremental drawing, caching, culling, level of detail).
+
+## Layer textures only where needed (2026-12-03)
+
+The GPU renderer keeps each layer as a window-sized texture, plus a
+checkpoint copy and, while a redraw is spread over frames, a second set.
+Hidden sketch layers (one per paste, so one per moved selection) are never
+drawn on directly: pastes draw their content into the destination layer.
+Textures are now made only for layers that are shown or that some op draws
+on or merges from. Six selection moves: 7 layers, 1 texture (about 20 MB
+each at 2800×1800 saved per sketch layer, times up to three copies).

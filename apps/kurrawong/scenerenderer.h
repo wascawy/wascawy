@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // GPU renderer for a Kurrawong scene (built by the Rust engine, see
 // crates/engine/src/gpu.rs). Draws each layer into its own texture, in
 // action-log order, then composites the layers over the paper colour.
@@ -105,6 +107,11 @@ public:
     void setCulling(bool on) { m_culling = on; }
 
     bool hasScene() const { return m_doc.has_value(); }
+    // Layers that have textures (for tests).
+    size_t layerTextureCount() const
+    {
+        return size_t(std::count_if(m_targets.begin(), m_targets.end(), [](const LayerTarget &t) { return bool(t.texture); }));
+    }
     // Canvas → output pixels for the view saved in the document.
     Affine2 savedView() const;
 
@@ -195,6 +202,7 @@ private:
     std::vector<std::unique_ptr<QRhiTexture>> m_checkpoint;
     size_t m_checkpointOps = 0;
     size_t m_checkpointCount = 0; // layers that existed then
+    std::vector<bool> m_checkpointHas; // per layer: had a texture then
     bool m_checkpointValid = false;
     bool m_restoreCheckpoint = false;
 
@@ -228,6 +236,11 @@ private:
     // For each op, the first op of the outermost paste it's in (or its
     // own index): redraws and checkpoints start only there.
     std::vector<size_t> m_groupStart;
+    // Per layer: shown or drawn on, so it needs textures (see markNeeded).
+    std::vector<bool> m_needed;
+    void markNeeded(uint32_t layer);
+    void markNeeded(const rust::Vec<uint32_t> &layers);
+    bool needed(size_t layer) const;
     std::unique_ptr<QRhiRenderBuffer> m_depth;
     std::unique_ptr<QRhiRenderPassDescriptor> m_layerRp;
 

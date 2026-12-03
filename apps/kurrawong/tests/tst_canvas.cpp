@@ -929,6 +929,38 @@ private slots:
         r.releaseResources();
     }
 
+    // Moving a selection again and again adds a hidden sketch layer each
+    // time; those get no textures (pastes draw them into their layer).
+    void sketchLayersGetNoTextures()
+    {
+        Offscreen gpu;
+        if (!gpu.create(QSize(320, 240)))
+            QSKIP("no GPU");
+        auto e = kw::new_editor();
+        const Affine2 v{};
+        e->set_tool(pen(0, 200, 40, 40, 30));
+        stroke(*e, v, {40, 60}, {280, 160});
+        SceneRenderer r;
+        r.attach(gpu.rhi.get());
+        for (int i = 0; i < 6; ++i) {
+            QVERIFY(e->begin_selection_transform(toXf(v), kw::Rgba{20, 20, 280, 200}));
+            e->set_selection_transform(toXf(Affine2::translate(i % 2 ? -5 : 5, 3)), 1);
+            QVERIFY(e->end_selection_transform());
+            r.syncEditor(*e, i == 0);
+            gpu.frame(r, v, false);
+        }
+        QCOMPARE(e->layer_infos().size(), size_t(7)); // the layer and six sketch layers
+        QCOMPARE(r.layerTextureCount(), size_t(1));
+        const int d = Offscreen::maxDiff(gpu.frame(r, v), gpu.fresh(*e, v));
+        QVERIFY2(d <= 1, qPrintable(QStringLiteral("differs by %1").arg(d)));
+        // Undo back past the checkpoint still matches.
+        for (int i = 0; i < 3; ++i)
+            QVERIFY(e->undo());
+        r.syncEditor(*e, false);
+        QVERIFY(Offscreen::maxDiff(gpu.frame(r, v), gpu.fresh(*e, v)) <= 1);
+        r.releaseResources();
+    }
+
     // The preview shown while a layer tool is dragged matches the result.
     void layerPreviewMatchesTheTransform()
     {
