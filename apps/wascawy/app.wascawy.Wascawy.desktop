@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wascawy
+GenericName=Drawing
+Comment=Draw on an infinite canvas; opens and saves Mischief files
+Exec=wascawy %f
+Icon=app.wascawy.Wascawy
+Terminal=false
+Categories=Graphics;2DGraphics;RasterGraphics;
+Keywords=draw;sketch;paint;pen;Mischief;
+StartupWMClass=wascawy

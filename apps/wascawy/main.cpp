@@ -14,6 +14,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QImage>
 #include <QOffscreenSurface>
 #include <QQmlApplicationEngine>
@@ -367,6 +368,12 @@ int main(int argc, char *argv[])
     QGuiApplication::setDesktopFileName(QStringLiteral("app.wascawy.Wascawy"));
     migrateSettings();
     macMenuInstall();
+#ifndef Q_OS_MACOS // macOS uses the bundle's wascawy.icns
+    QIcon icon;
+    for (int size : {16, 32, 48, 64, 128, 256, 512})
+        icon.addFile(QStringLiteral(":/icons/png/wascawy-%1.png").arg(size), QSize(size, size));
+    QGuiApplication::setWindowIcon(icon);
+#endif
     QCoreApplication::setApplicationVersion(QStringLiteral(WASCAWY_VERSION));
     const QStringList args = app.arguments();
 

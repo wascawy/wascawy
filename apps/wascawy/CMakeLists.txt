@@ -45,7 +45,17 @@ function(wascawy_add_shaders target)
             shaders/layer.vert shaders/layer.frag)
 endfunction()
 
-qt_add_executable(wascawy MACOSX_BUNDLE main.cpp)
+# The icon: macOS bundle icon, Windows resource, PNGs for Qt's window icon.
+# Regenerate them from icons/wascawy.svg with icons/make-icons.sh.
+set(APP_ICON_SOURCES)
+if(APPLE)
+    set(APP_ICON_SOURCES icons/wascawy.icns)
+    set_source_files_properties(icons/wascawy.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+elseif(WIN32)
+    set(APP_ICON_SOURCES wascawy.rc)
+endif()
+
+qt_add_executable(wascawy MACOSX_BUNDLE main.cpp ${APP_ICON_SOURCES})
 
 qt_add_qml_module(wascawy
     URI Wascawy
@@ -56,6 +66,9 @@ qt_add_qml_module(wascawy
 
 # Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).
 qt_add_resources(wascawy "fonts" PREFIX "/" FILES fonts/Roboto-Regular.ttf)
+qt_add_resources(wascawy "icons" PREFIX "/" FILES
+    icons/png/wascawy-16.png icons/png/wascawy-32.png icons/png/wascawy-48.png icons/png/wascawy-64.png
+    icons/png/wascawy-128.png icons/png/wascawy-256.png icons/png/wascawy-512.png)
 
 wascawy_add_shaders(wascawy)
 
@@ -64,12 +77,27 @@ target_compile_definitions(wascawy PRIVATE WASCAWY_VERSION="${PROJECT_VERSION}")
 set_target_properties(wascawy PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME Wascawy
     MACOSX_BUNDLE_GUI_IDENTIFIER app.wascawy.Wascawy
+    MACOSX_BUNDLE_ICON_FILE wascawy.icns
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
 
 # macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
 if(APPLE)
     target_link_libraries(wascawy PRIVATE "-framework AppKit")
+endif()
+
+# ---- Install (Linux): the binary, .desktop file and icons --------------------
+if(UNIX AND NOT APPLE)
+    include(GNUInstallDirs)
+    install(TARGETS wascawy RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES app.wascawy.Wascawy.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES icons/wascawy.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+        RENAME app.wascawy.Wascawy.svg)
+    foreach(size 16 32 48 64 128 256 512)
+        install(FILES icons/png/wascawy-${size}.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
+            RENAME app.wascawy.Wascawy.png)
+    endforeach()
 endif()
 
 # ---- Tests ------------------------------------------------------------------
