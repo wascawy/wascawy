@@ -5,10 +5,10 @@
 
 use std::path::Path;
 
-use kurrawong_engine::compare::{Stats, stats};
-use kurrawong_engine::image::Image;
-use kurrawong_engine::render::{RenderOptions, render};
-use kurrawong_engine::replay::replay;
+use wascawy_engine::compare::{Stats, stats};
+use wascawy_engine::image::Image;
+use wascawy_engine::render::{RenderOptions, render};
+use wascawy_engine::replay::replay;
 
 /// Compares `{art}.art` with Mischief's `{png}.png`, both from testdata/ or
 /// samples/. `show_hidden` makes hidden layers visible, for exports taken

@@ -4,13 +4,13 @@
 //! in `src/paper.rs` was confirmed (flipped rows, mipmaps, 1.5× base pass
 //! plus a 3× pass at α 0.125 for zoom 1). Runs in about a second.
 //!
-//!   cargo run --release -p kurrawong-engine --example paper-probe -- \
+//!   cargo run --release -p wascawy-engine --example paper-probe -- \
 //!       samples/paper_texture.art samples/paper_texture.png
 
-use kurrawong_engine::image::{Image, Px, decode_embedded};
-use kurrawong_engine::paper::{self, pyramid};
-use kurrawong_engine::render::{RenderOptions, render};
-use kurrawong_engine::replay::replay;
+use wascawy_engine::image::{Image, Px, decode_embedded};
+use wascawy_engine::paper::{self, pyramid};
+use wascawy_engine::render::{RenderOptions, render};
+use wascawy_engine::replay::replay;
 
 /// The image with its rows in reverse order.
 fn mirrored(img: &Image) -> Image {

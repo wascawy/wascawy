@@ -1,4 +1,4 @@
-//! Kurrawong's drawing engine: replays Mischief documents and renders them.
+//! Wascawy's drawing engine: replays Mischief documents and renders them.
 //!
 //! For now this holds the CPU reference renderer used to compare against
 //! images exported from Mischief (`examples/art-compare.rs`).

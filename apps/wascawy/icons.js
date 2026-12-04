@@ -1,5 +1,5 @@
 .pragma library
-// Kurrawong's own line icons: SVG path data on a 24 × 24 grid, stroked.
+// Wascawy's own line icons: SVG path data on a 24 × 24 grid, stroked.
 var zoom = "M16 10a6 6 0 1 1-12 0a6 6 0 1 1 12 0M14.4 14.4L20 20"
 var pan = "M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"
 var rotate = "M18.5 9A7 7 0 1 0 19 13M19 4v5h-5M12 12h.01"

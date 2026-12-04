@@ -1,10 +1,10 @@
-// Kurrawong: a Mischief-compatible drawing app.
+// Wascawy: a Mischief-compatible drawing app.
 //
-//   kurrawong [file.art]
-//   kurrawong --export file.art out.png WIDTHxHEIGHT
-//   kurrawong --screenshot out.png [file.art]
-//   kurrawong --benchmark file.art [WIDTHxHEIGHT] [FRAMES] [MAX_DIFF]
-//   KURRAWONG_QML_DIR=apps/kurrawong kurrawong   (dev: live-reload panels)
+//   wascawy [file.art]
+//   wascawy --export file.art out.png WIDTHxHEIGHT
+//   wascawy --screenshot out.png [file.art]
+//   wascawy --benchmark file.art [WIDTHxHEIGHT] [FRAMES] [MAX_DIFF]
+//   WASCAWY_QML_DIR=apps/wascawy wascawy   (dev: live-reload panels)
 //
 // --export renders the document's saved view headlessly, for comparing the
 // GPU renderer with Mischief's own exports. --screenshot saves an image of
@@ -19,6 +19,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 #include <rhi/qrhi.h>
@@ -40,9 +41,9 @@ namespace {
 
 int exportImage(const QString &artPath, const QString &pngPath, QSize size)
 {
-    rust::Box<kw::Scene> scene = [&] {
+    rust::Box<wy::Scene> scene = [&] {
         try {
-            return kw::open_scene(artPath.toStdString());
+            return wy::open_scene(artPath.toStdString());
         } catch (const rust::Error &e) {
             std::fprintf(stderr, "%s\n", e.what());
             std::exit(1);
@@ -112,9 +113,9 @@ int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
     using Clock = std::chrono::steady_clock;
     auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
     auto t0 = Clock::now();
-    rust::Box<kw::Editor> editor = [&] {
+    rust::Box<wy::Editor> editor = [&] {
         try {
-            return kw::open_editor(artPath.toStdString());
+            return wy::open_editor(artPath.toStdString());
         } catch (const rust::Error &e) {
             std::fprintf(stderr, "%s\n", e.what());
             std::exit(1);
@@ -184,7 +185,7 @@ int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
     });
 
     // A 200-sample stroke across the middle of the view.
-    const kw::Xf xf{float(view.a), float(view.b), float(view.c), float(view.d), float(view.tx), float(view.ty)};
+    const wy::Xf xf{float(view.a), float(view.b), float(view.c), float(view.d), float(view.tx), float(view.ty)};
     auto sample = [&](int i) {
         const double t = i / 199.0;
         return std::array<float, 3>{float(size.width() * (0.2 + 0.6 * t)),
@@ -337,14 +338,34 @@ int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
     return std::max({maxDiff, zoomedDiff, settledDiff}) <= maxAllowed ? 0 : 3;
 }
 
+// The app was called Kurrawong until December 2026: the first time
+// Wascawy runs, copy the saved brushes, palettes and colour across.
+void migrateSettings()
+{
+    // Without fallbacks, macOS would include the system-wide defaults.
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    if (!settings.allKeys().isEmpty())
+        return;
+    QSettings old(QStringLiteral("Kurrawong"), QStringLiteral("Kurrawong"));
+    old.setFallbacksEnabled(false);
+    for (const QString &key : old.allKeys())
+        settings.setValue(key, old.value(key));
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
-    QCoreApplication::setOrganizationName(QStringLiteral("Kurrawong"));
-    QCoreApplication::setApplicationName(QStringLiteral("Kurrawong"));
-    QCoreApplication::setApplicationVersion(QStringLiteral(KURRAWONG_VERSION));
+    // No organisation domain: Qt turns "wascawy.app" into the macOS
+    // settings name com.wascawy-app.Wascawy, as it only reverses .com, .org
+    // and the like. Settings live in com.wascawy.Wascawy.plist instead.
+    QCoreApplication::setOrganizationName(QStringLiteral("Wascawy"));
+    QCoreApplication::setApplicationName(QStringLiteral("Wascawy"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("app.wascawy.Wascawy"));
+    migrateSettings();
+    QCoreApplication::setApplicationVersion(QStringLiteral(WASCAWY_VERSION));
     const QStringList args = app.arguments();
 
     if (args.size() >= 5 && args[1] == QLatin1String("--export")) {
@@ -382,9 +403,9 @@ int main(int argc, char *argv[])
     engine.addImageProvider(QStringLiteral("brush"), new BrushPreviewProvider);
     engine.addImageProvider(QStringLiteral("thumb"), new ThumbnailProvider);
 
-    // Dev mode: KURRAWONG_QML_DIR=apps/kurrawong reloads the panels from
+    // Dev mode: WASCAWY_QML_DIR=apps/wascawy reloads the panels from
     // the source tree whenever a .qml or .js file there is saved.
-    const QString devDir = qEnvironmentVariable("KURRAWONG_QML_DIR");
+    const QString devDir = qEnvironmentVariable("WASCAWY_QML_DIR");
     const QString devPath = devDir.isEmpty() ? QString() : QDir(devDir).absolutePath();
     DevReload *devReload = devPath.isEmpty() ? nullptr : new DevReload(&engine, devPath);
     if (devReload)
@@ -396,7 +417,7 @@ int main(int argc, char *argv[])
         !rest.isEmpty() ? QUrl::fromLocalFile(rest[0]) : QUrl());
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-    engine.loadFromModule("Kurrawong", "Main");
+    engine.loadFromModule("Wascawy", "Main");
     if (!screenshot.isEmpty()) {
         QTimer::singleShot(2500, &app, [&engine, screenshot] {
             auto *w = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(engine.rootObjects()[0]);

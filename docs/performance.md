@@ -3,9 +3,9 @@
 ## Measuring
 
 ```
-cargo run --release -p kurrawong-engine --example art-stress -- gen samples/stress/stress_5000.art 5000
-cargo run --release -p kurrawong-engine --example art-stress -- bench samples/stress/stress_5000.art
-target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong --benchmark samples/stress/stress_5000.art 2880x1800 30
+cargo run --release -p wascawy-engine --example art-stress -- gen samples/stress/stress_5000.art 5000
+cargo run --release -p wascawy-engine --example art-stress -- bench samples/stress/stress_5000.art
+target/wascawy-build/wascawy.app/Contents/MacOS/wascawy --benchmark samples/stress/stress_5000.art 2880x1800 30
 ```
 
 `--benchmark` drives the editor the way the canvas does (same sync code)
@@ -178,7 +178,7 @@ At 50,000 strokes, opening took about 2.0 s on the UI thread:
 
 ## Adaptively sampled distance fields
 
-Mischief rendered with ADFs (Frisken and Perry, MERL). Kurrawong doesn't
+Mischief rendered with ADFs (Frisken and Perry, MERL). Wascawy doesn't
 use them: its renderer reproduces Mischief's output from the action log
 with ordinary GPU rasterisation, and resolution independence comes from
 re-rasterising at the current view. The plan above uses only standard

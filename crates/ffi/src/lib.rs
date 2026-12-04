@@ -1,12 +1,12 @@
-//! C++ bridge for the Kurrawong app (via `cxx`): opens a document and
-//! hands the GPU renderer its scene (see `kurrawong_engine::gpu`).
+//! C++ bridge for the Wascawy app (via `cxx`): opens a document and
+//! hands the GPU renderer its scene (see `wascawy_engine::gpu`).
 
-use kurrawong_engine::affine::Affine;
-use kurrawong_engine::editor::{self, Tool};
-use kurrawong_engine::gpu::{self, Brush, GpuOp, GpuScene};
 use pen_core::Sample;
+use wascawy_engine::affine::Affine;
+use wascawy_engine::editor::{self, Tool};
+use wascawy_engine::gpu::{self, Brush, GpuOp, GpuScene};
 
-#[cxx::bridge(namespace = "kw")]
+#[cxx::bridge(namespace = "wy")]
 mod ffi {
     /// `x' = a·x + c·y + tx`, `y' = b·x + d·y + ty`.
     #[derive(Clone, Copy)]
@@ -241,7 +241,7 @@ mod ffi {
 
 pub struct Scene(GpuScene);
 
-pub struct Thumbnails(kurrawong_engine::thumbnail::Thumbnails);
+pub struct Thumbnails(wascawy_engine::thumbnail::Thumbnails);
 
 fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<ffi::Thumb> {
     thumbs
@@ -314,7 +314,7 @@ impl Editor {
         let bytes = self.0.to_bytes(&affine(&view));
         // Write to a temporary file first so a failed save can't truncate
         // an existing drawing.
-        let tmp = format!("{path}.kurrawong-tmp");
+        let tmp = format!("{path}.wascawy-tmp");
         std::fs::write(&tmp, bytes).map_err(|e| format!("{path}: {e}"))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
     }
@@ -598,7 +598,7 @@ fn xf(a: &Affine) -> ffi::Xf {
 fn open_scene(path: &str) -> Result<Box<Scene>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let doc = art_format::parse(&bytes).map_err(|e| format!("{path}: {e}"))?.document;
-    let replay = kurrawong_engine::replay::replay(&doc);
+    let replay = wascawy_engine::replay::replay(&doc);
     let px_per_unit = Affine::from_matrix(&doc.view_matrix).scale();
     Ok(Box::new(Scene(gpu::build(&doc, &replay, px_per_unit))))
 }

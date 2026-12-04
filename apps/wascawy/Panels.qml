@@ -3,7 +3,7 @@ import "theme.js" as T
 import "panels.js" as Fit
 
 // The panels over the canvas. Kept in their own file so that, in dev mode
-// (KURRAWONG_QML_DIR), they can be reloaded from the source tree on save
+// (WASCAWY_QML_DIR), they can be reloaded from the source tree on save
 // while the canvas and document stay open.
 Item {
     id: layer

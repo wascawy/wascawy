@@ -549,7 +549,7 @@ impl Editor {
     /// Deletes the active layer, like Mischief: it leaves the display order
     /// (it stays in the file, as merged layers do, so undo can bring it
     /// back) and the layer below becomes active. The only layer is cleared
-    /// instead. Mischief doesn't save deleted layers at all; Kurrawong keeps
+    /// instead. Mischief doesn't save deleted layers at all; Wascawy keeps
     /// them out of view, which Mischief opens the same way.
     pub fn delete_active_layer(&mut self) -> bool {
         let order = &self.art.document.layer_order;
@@ -568,7 +568,7 @@ impl Editor {
 
     /// Clears the active layer, like Mischief: everything on it so far is
     /// erased and its transform reset. Mischief records no action (saving
-    /// drops the layer's earlier actions); Kurrawong appends a cut covering
+    /// drops the layer's earlier actions); Wascawy appends a cut covering
     /// the whole layer, which replays the same. Refused for hidden layers.
     pub fn clear_active_layer(&mut self) -> bool {
         let layer = self.active_layer;

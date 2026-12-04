@@ -1,9 +1,9 @@
 //! Compares two same-sized PNGs (e.g. a GPU export against Mischief's).
 //!
-//!   cargo run --release -p kurrawong-engine --example png-compare -- ours.png reference.png [diff.png]
+//!   cargo run --release -p wascawy-engine --example png-compare -- ours.png reference.png [diff.png]
 
-use kurrawong_engine::compare::{heatmap, stats};
-use kurrawong_engine::image::Image;
+use wascawy_engine::compare::{heatmap, stats};
+use wascawy_engine::image::Image;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();

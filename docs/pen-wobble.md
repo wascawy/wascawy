@@ -3,7 +3,7 @@
 Slow strokes drawn with the pen on a Dell Latitude 7210 2-in-1 (HP pen,
 seen as `Wacom HID 48CD Pen stylus`) wobble visibly, mostly on diagonals.
 Krita shows the same wobble, and so does Mischief (run in Wine), so it is
-not a Kurrawong bug. Parked for now; this page records what was measured
+not a Wascawy bug. Parked for now; this page records what was measured
 and what would fix it.
 
 ## Cause
@@ -50,7 +50,7 @@ and the sideways offset analysed for repeating waves.
 ## Our smoothing doesn't remove it
 
 pen-core's smoothing (Mischief's `CurveFitPointList`, see
-[re-notes.md](re-notes.md); Kurrawong uses 3 passes) averages each point
+[re-notes.md](re-notes.md); Wascawy uses 3 passes) averages each point
 with its neighbours, so its reach depends on sample spacing. On a slow
 diagonal samples are about 0.3 px apart, and even 8 passes average over
 about half a pixel. Replaying the ruler log through `pen_core::fit::process`:
@@ -59,7 +59,7 @@ about half a pixel. Replaying the ruler log through `pen_core::fit::process`:
 |---|---|---|---|
 | Raw input | 0.89 px | 5.5 px | 3.6 px |
 | 0 (curve fit only) | 0.89 px | 5.5 px | 2.8 px |
-| 3 (Kurrawong default) | 0.89 px | 5.2 px | 2.3 px |
+| 3 (Wascawy default) | 0.89 px | 5.2 px | 2.3 px |
 | 8 (pen-spike maximum) | 0.88 px | 5.1 px | 2.0 px |
 | 32 | 0.84 px | 4.9 px | 1.2 px |
 | 128 | 0.71 px | 4.2 px | 0.8 px |

@@ -3,7 +3,7 @@
 # own export. Samples come from testdata/ (committed) or samples/ (local
 # only: the image* samples hold other people's pictures).
 #
-#   apps/kurrawong/compare-samples.sh [--check] [path/to/kurrawong]
+#   apps/wascawy/compare-samples.sh [--check] [path/to/wascawy]
 #
 # --check fails if any PSNR falls more than PSNR_TOLERANCE dB (default 0.5)
 # below the expected value in the table (macOS values; Linux CI's software
@@ -12,10 +12,10 @@ set -eu
 cd "$(dirname "$0")/../.."
 CHECK=0
 if [ "${1:-}" = --check ]; then CHECK=1; shift; fi
-APP=${1:-target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong}
-[ -x "$APP" ] || APP=target/kurrawong-build/kurrawong
+APP=${1:-target/wascawy-build/wascawy.app/Contents/MacOS/wascawy}
+[ -x "$APP" ] || APP=target/wascawy-build/wascawy
 TOL=${PSNR_TOLERANCE:-0.5}
-cargo build -q --release -p kurrawong-engine --example png-compare
+cargo build -q --release -p wascawy-engine --example png-compare
 mkdir -p target/gpu-export
 
 # Width x height of a PNG, from its header (bytes 16-23, big-endian).

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 # The app version, shown in About and the macOS bundle.
-project(kurrawong VERSION 0.1.0 LANGUAGES CXX)
+project(wascawy VERSION 0.1.0 LANGUAGES CXX)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -18,8 +18,8 @@ FetchContent_Declare(Corrosion
 FetchContent_MakeAvailable(Corrosion)
 
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-corrosion_import_crate(MANIFEST_PATH ${REPO_ROOT}/Cargo.toml CRATES kurrawong-ffi)
-corrosion_add_cxxbridge(kw_bridge CRATE kurrawong_ffi FILES lib.rs)
+corrosion_import_crate(MANIFEST_PATH ${REPO_ROOT}/Cargo.toml CRATES wascawy-ffi)
+corrosion_add_cxxbridge(wy_bridge CRATE wascawy_ffi FILES lib.rs)
 
 # ---- App --------------------------------------------------------------------
 # The canvas and renderer, shared by the app and its tests.
@@ -28,7 +28,7 @@ if(APPLE)
     list(APPEND CANVAS_SOURCES macpen.h macpen.mm)
 endif()
 
-function(kurrawong_add_shaders target)
+function(wascawy_add_shaders target)
     qt_add_shaders(${target} "shaders"
         PREFIX "/shaders"
         BASE ${CMAKE_CURRENT_SOURCE_DIR}/shaders
@@ -45,43 +45,44 @@ function(kurrawong_add_shaders target)
             shaders/layer.vert shaders/layer.frag)
 endfunction()
 
-qt_add_executable(kurrawong MACOSX_BUNDLE main.cpp)
+qt_add_executable(wascawy MACOSX_BUNDLE main.cpp)
 
-qt_add_qml_module(kurrawong
-    URI Kurrawong
+qt_add_qml_module(wascawy
+    URI Wascawy
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
         ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml
         theme.js icons.js presets.js palettes.js panels.js
     SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp)
 
 # Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).
-qt_add_resources(kurrawong "fonts" PREFIX "/" FILES fonts/Roboto-Regular.ttf)
+qt_add_resources(wascawy "fonts" PREFIX "/" FILES fonts/Roboto-Regular.ttf)
 
-kurrawong_add_shaders(kurrawong)
+wascawy_add_shaders(wascawy)
 
-target_link_libraries(kurrawong PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate kw_bridge)
-target_compile_definitions(kurrawong PRIVATE KURRAWONG_VERSION="${PROJECT_VERSION}")
-set_target_properties(kurrawong PROPERTIES
-    MACOSX_BUNDLE_BUNDLE_NAME Kurrawong
+target_link_libraries(wascawy PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate wy_bridge)
+target_compile_definitions(wascawy PRIVATE WASCAWY_VERSION="${PROJECT_VERSION}")
+set_target_properties(wascawy PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME Wascawy
+    MACOSX_BUNDLE_GUI_IDENTIFIER app.wascawy.Wascawy
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
 
 # macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
 if(APPLE)
-    target_link_libraries(kurrawong PRIVATE "-framework AppKit")
+    target_link_libraries(wascawy PRIVATE "-framework AppKit")
 endif()
 
 # ---- Tests ------------------------------------------------------------------
-# ctest --test-dir target/kurrawong-build
-option(KURRAWONG_TESTS "Build the canvas and renderer tests" ON)
-if(KURRAWONG_TESTS)
+# ctest --test-dir target/wascawy-build
+option(WASCAWY_TESTS "Build the canvas and renderer tests" ON)
+if(WASCAWY_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(tst_canvas tests/tst_canvas.cpp ${CANVAS_SOURCES})
     target_include_directories(tst_canvas PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(tst_canvas PRIVATE KURRAWONG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    kurrawong_add_shaders(tst_canvas)
-    target_link_libraries(tst_canvas PRIVATE Qt6::Quick Qt6::Qml Qt6::GuiPrivate Qt6::Test kw_bridge)
+    target_compile_definitions(tst_canvas PRIVATE WASCAWY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    wascawy_add_shaders(tst_canvas)
+    target_link_libraries(tst_canvas PRIVATE Qt6::Quick Qt6::Qml Qt6::GuiPrivate Qt6::Test wy_bridge)
     if(APPLE)
         target_link_libraries(tst_canvas PRIVATE "-framework AppKit")
     endif()
@@ -92,6 +93,6 @@ if(KURRAWONG_TESTS)
     file(GLOB TEST_SAMPLES ${REPO_ROOT}/testdata/*.art ${REPO_ROOT}/samples/*.art)
     foreach(sample ${TEST_SAMPLES})
         get_filename_component(name ${sample} NAME_WE)
-        add_test(NAME benchmark_${name} COMMAND kurrawong --benchmark ${sample} 800x600 3)
+        add_test(NAME benchmark_${name} COMMAND wascawy --benchmark ${sample} 800x600 3)
     endforeach()
 endif()

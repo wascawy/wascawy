@@ -2,7 +2,7 @@
 // colour picker) and of the GPU renderer's caching. The canvas tests drive
 // a real window with synthetic mouse and key events.
 //
-//   ctest --test-dir target/kurrawong-build --output-on-failure
+//   ctest --test-dir target/wascawy-build --output-on-failure
 
 #include <QFile>
 #include <QJSEngine>
@@ -22,7 +22,7 @@
 
 namespace {
 
-kw::Xf toXf(const Affine2 &a)
+wy::Xf toXf(const Affine2 &a)
 {
     return {float(a.a), float(a.b), float(a.c), float(a.d), float(a.tx), float(a.ty)};
 }
@@ -40,7 +40,7 @@ QString describe(const Affine2 &m)
 
 // Largest difference between two editors' stroke geometry (∞ if their
 // layouts differ).
-double geometryDiff(const kw::Editor &x, const kw::Editor &y)
+double geometryDiff(const wy::Editor &x, const wy::Editor &y)
 {
     double worst = 0;
     auto cmp = [&](rust::Slice<const float> a, rust::Slice<const float> b) {
@@ -109,7 +109,7 @@ struct Offscreen
     }
 
     // What drawing everything from scratch gives.
-    QByteArray fresh(kw::Editor &editor, const Affine2 &view)
+    QByteArray fresh(wy::Editor &editor, const Affine2 &view)
     {
         SceneRenderer check;
         check.setCulling(false);
@@ -139,9 +139,9 @@ struct Offscreen
     }
 };
 
-void stroke(kw::Editor &e, const Affine2 &view, QPointF from, QPointF to, int n = 60, float pressure = 0.8f)
+void stroke(wy::Editor &e, const Affine2 &view, QPointF from, QPointF to, int n = 60, float pressure = 0.8f)
 {
-    const kw::Xf xf = toXf(view);
+    const wy::Xf xf = toXf(view);
     e.begin_stroke(xf, float(from.x()), float(from.y()), pressure);
     for (int i = 1; i <= n; ++i) {
         const double t = double(i) / n;
@@ -151,7 +151,7 @@ void stroke(kw::Editor &e, const Affine2 &view, QPointF from, QPointF to, int n 
     e.end_stroke();
 }
 
-kw::ToolSettings pen(uint32_t kind, uint8_t r, uint8_t g, uint8_t b, float size, bool eraser = false)
+wy::ToolSettings pen(uint32_t kind, uint8_t r, uint8_t g, uint8_t b, float size, bool eraser = false)
 {
     return {kind, r, g, b, size, 0.5f, 0.9f, 0.3f, kind == 1 ? 0.5f : 0.0f, eraser};
 }
@@ -166,7 +166,7 @@ class TestCanvas : public QObject
     DocCanvas *m_canvas = nullptr;
     QTemporaryDir m_dir;
 
-    kw::Editor &ed() { return *m_canvas->m_editor; }
+    wy::Editor &ed() { return *m_canvas->m_editor; }
     Affine2 view() const { return m_canvas->view(); }
     QPointF out(QPoint p) const { return m_canvas->toOutput(QPointF(p)); }
     qreal dpr() const { return m_win->effectiveDevicePixelRatio(); }
@@ -196,9 +196,9 @@ class TestCanvas : public QObject
                            * m_canvas->m_user;
     }
     // A reference editor given `kind` and `values` (output pixels) directly.
-    rust::Box<kw::Editor> reference(uint8_t kind, std::vector<float> values)
+    rust::Box<wy::Editor> reference(uint8_t kind, std::vector<float> values)
     {
-        auto r = kw::new_editor();
+        auto r = wy::new_editor();
         r->set_tool(ed().tool());
         r->add_shape(toXf(view()), kind, rust::Slice<const float>(values.data(), values.size()));
         return r;
@@ -238,7 +238,7 @@ private slots:
         QVERIFY(m_canvas->modified());
         // The same samples, in output pixels, given to the editor directly.
         const QPoint a(100, 100), b(250, 160);
-        auto ref = kw::new_editor();
+        auto ref = wy::new_editor();
         ref->set_tool(ed().tool());
         ref->begin_stroke(toXf(view()), float(out(a).x()), float(out(a).y()), 1);
         for (int i = 1; i <= 4; ++i)
@@ -281,7 +281,7 @@ private slots:
             w = std::copysign(m, w);
             h = std::copysign(m, h);
         }
-        rust::Box<kw::Editor> ref = [&] {
+        rust::Box<wy::Editor> ref = [&] {
             switch (kind) {
             case 0:
                 return reference(0, {float(oa.x()), float(oa.y()), 1, float(ob.x()), float(ob.y()), 1});
@@ -492,7 +492,7 @@ private slots:
         click(QPoint(20, 20)); // paper
         QVERIFY(spy.wait(3000));
         const QColor paper = spy.takeLast().at(0).value<QColor>();
-        const kw::Rgba p = ed().snapshot()->paper();
+        const wy::Rgba p = ed().snapshot()->paper();
         QVERIFY2(std::abs(paper.redF() - p.r) < 0.01 && std::abs(paper.greenF() - p.g) < 0.01
                      && std::abs(paper.blueF() - p.b) < 0.01,
                  qPrintable(paper.name()));
@@ -584,7 +584,7 @@ private slots:
             return {};
         return QRectF(c[0].toPointF(), c[2].toPointF()).normalized();
     }
-    kw::Rgba outputRect(QPoint a, QPoint b) const
+    wy::Rgba outputRect(QPoint a, QPoint b) const
     {
         const QRectF r = QRectF(out(a), out(b)).normalized();
         return {float(r.x()), float(r.y()), float(r.width()), float(r.height())};
@@ -619,7 +619,7 @@ private slots:
         QCOMPARE(m_canvas->mode(), 5);
         QCOMPARE(m_canvas->layers().size(), 2);
 
-        auto ref = kw::new_editor();
+        auto ref = wy::new_editor();
         ref->set_tool(ed().tool());
         ref->begin_stroke(toXf(view()), float(out({80, 150}).x()), float(out({80, 150}).y()), 1);
         for (int i = 1; i <= 4; ++i) {
@@ -628,7 +628,7 @@ private slots:
         }
         ref->add_sample(float(out({320, 150}).x()), float(out({320, 150}).y()), 1);
         ref->end_stroke();
-        const kw::Rgba r = outputRect({150, 100}, {250, 200});
+        const wy::Rgba r = outputRect({150, 100}, {250, 200});
         QVERIFY(ref->copy_selection(toXf(view()), r));
         const float w = float(m_canvas->width() * dpr()), h = float(m_canvas->height() * dpr());
         QVERIFY(ref->paste(toXf(view()), (w - r.b) / 2, (h - r.a) / 2));
@@ -672,7 +672,7 @@ private slots:
         m_canvas->setMode(9);
         const QPoint a(150, 100), b(250, 200);
         drag(a, b);
-        const kw::Rgba r = outputRect(a, b);
+        const wy::Rgba r = outputRect(a, b);
         const QPointF c(r.r + r.b / 2, r.g + r.a / 2);
         // Inside, on the bottom-right corner, or just outside it.
         const QPoint from = handle == 0 ? QPoint(200, 150) : handle == 1 ? b : b + QPoint(12, 12);
@@ -698,7 +698,7 @@ private slots:
         QVERIFY(!m_canvas->movingSelection());
         QVERIFY(m_canvas->selection().isEmpty());
 
-        auto ref = kw::new_editor();
+        auto ref = wy::new_editor();
         ref->set_tool(ed().tool());
         ref->begin_stroke(toXf(view()), float(out({80, 150}).x()), float(out({80, 150}).y()), 1);
         for (int i = 1; i <= 4; ++i) {
@@ -840,7 +840,7 @@ private slots:
 
     void palettesFollowMischiefsRules()
     {
-        QFile f(QStringLiteral(KURRAWONG_SOURCE_DIR "/palettes.js"));
+        QFile f(QStringLiteral(WASCAWY_SOURCE_DIR "/palettes.js"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QString code = QString::fromUtf8(f.readAll());
         code.remove(QStringLiteral(".pragma library")); // a QML directive
@@ -887,7 +887,7 @@ private slots:
 
     void panelsShrinkRatherThanOverlap()
     {
-        QFile f(QStringLiteral(KURRAWONG_SOURCE_DIR "/panels.js"));
+        QFile f(QStringLiteral(WASCAWY_SOURCE_DIR "/panels.js"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QString code = QString::fromUtf8(f.readAll());
         code.remove(QStringLiteral(".pragma library"));
@@ -933,7 +933,7 @@ private slots:
         Offscreen gpu;
         if (!gpu.create(QSize(320, 240)))
             QSKIP("no GPU");
-        auto e = kw::new_editor();
+        auto e = wy::new_editor();
         const Affine2 v = Affine2::translate(20, 10) * Affine2::scale(0.8);
         SceneRenderer r;
         r.attach(gpu.rhi.get());
@@ -977,7 +977,7 @@ private slots:
         check("undo", v);
 
         e->set_tool(pen(1, 10, 10, 10, 8));
-        const kw::Xf xf = toXf(v);
+        const wy::Xf xf = toXf(v);
         e->begin_stroke(xf, 30, 30, 0.7f);
         for (int i = 1; i < 40; ++i)
             e->add_sample(30 + i * 6, 30 + i * 4, 0.7f);
@@ -990,7 +990,7 @@ private slots:
 
         // Pastes draw through scratch layers: copy and paste, then move a
         // selection twice (the second paste holds the first).
-        const kw::Rgba sel{60, 40, 140, 120};
+        const wy::Rgba sel{60, 40, 140, 120};
         QVERIFY(e->copy_selection(toXf(v), sel));
         QVERIFY(e->paste(toXf(v), 150, 90));
         check("paste", v);
@@ -999,7 +999,7 @@ private slots:
         QVERIFY(e->end_selection_transform());
         check("moved selection", v);
         e->set_active_layer(0);
-        QVERIFY(e->begin_selection_transform(toXf(v), kw::Rgba{40, 20, 260, 200}));
+        QVERIFY(e->begin_selection_transform(toXf(v), wy::Rgba{40, 20, 260, 200}));
         e->set_selection_transform(toXf(Affine2::translate(-20, 15)), 1);
         QVERIFY(e->end_selection_transform());
         check("nested paste", v);
@@ -1028,14 +1028,14 @@ private slots:
         Offscreen gpu;
         if (!gpu.create(QSize(320, 240)))
             QSKIP("no GPU");
-        auto e = kw::new_editor();
+        auto e = wy::new_editor();
         const Affine2 v{};
         e->set_tool(pen(0, 200, 40, 40, 30));
         stroke(*e, v, {40, 60}, {280, 160});
         SceneRenderer r;
         r.attach(gpu.rhi.get());
         for (int i = 0; i < 6; ++i) {
-            QVERIFY(e->begin_selection_transform(toXf(v), kw::Rgba{20, 20, 280, 200}));
+            QVERIFY(e->begin_selection_transform(toXf(v), wy::Rgba{20, 20, 280, 200}));
             e->set_selection_transform(toXf(Affine2::translate(i % 2 ? -5 : 5, 3)), 1);
             QVERIFY(e->end_selection_transform());
             r.syncEditor(*e, i == 0);
@@ -1059,7 +1059,7 @@ private slots:
         Offscreen gpu;
         if (!gpu.create(QSize(320, 240)))
             QSKIP("no GPU");
-        auto e = kw::new_editor();
+        auto e = wy::new_editor();
         const Affine2 v{};
         e->set_tool(pen(0, 200, 40, 40, 30));
         stroke(*e, v, {40, 60}, {200, 90});

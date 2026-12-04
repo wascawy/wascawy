@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-// GPU renderer for a Kurrawong scene (built by the Rust engine, see
+// GPU renderer for a Wascawy scene (built by the Rust engine, see
 // crates/engine/src/gpu.rs). Draws each layer into its own texture, in
 // action-log order, then composites the layers over the paper colour.
 // Used by the interactive canvas and by the headless --export mode.
@@ -17,14 +17,14 @@
 #include <vector>
 
 #include "rust/cxx.h"
-#include "kw_bridge/lib.h"
+#include "wy_bridge/lib.h"
 
 // 2D affine map: x' = a·x + c·y + tx, y' = b·x + d·y + ty.
 struct Affine2
 {
     double a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0;
 
-    static Affine2 from(const kw::Xf &x) { return {x.a, x.b, x.c, x.d, x.tx, x.ty}; }
+    static Affine2 from(const wy::Xf &x) { return {x.a, x.b, x.c, x.d, x.tx, x.ty}; }
     static Affine2 translate(double x, double y) { return {1, 0, 0, 1, x, y}; }
     static Affine2 scale(double k) { return {k, 0, 0, k, 0, 0}; }
     static Affine2 rotate(double radians)
@@ -72,7 +72,7 @@ public:
 
     // One-shot use (export, benchmark): the whole scene, uploaded by the
     // next render().
-    void setScene(rust::Box<kw::Scene> scene);
+    void setScene(rust::Box<wy::Scene> scene);
 
     // Incremental use (the canvas), between frames on the render thread.
     // `attach` first; uploads made by the sync calls go out with the next
@@ -80,18 +80,18 @@ public:
     void attach(QRhi *rhi);
     // A new document: paper, view, layers and images (no geometry); clears
     // ops and geometry.
-    void setDocument(rust::Box<kw::Scene> doc);
+    void setDocument(rust::Box<wy::Scene> doc);
     // Keeps the first `keep` ops and appends `tail`.
-    void syncOps(size_t keep, rust::Vec<kw::Op> tail);
+    void syncOps(size_t keep, rust::Vec<wy::Op> tail);
     // Geometry `kind` (0 marker, 1 chisel, 2 pencil, 3 fill) is now `all`,
     // of which the first `keep` floats are unchanged since the last sync.
     void syncGeometry(int kind, rust::Slice<const float> all, size_t keep);
-    void setLayers(rust::Vec<kw::Layer> layers, rust::Vec<uint32_t> order);
+    void setLayers(rust::Vec<wy::Layer> layers, rust::Vec<uint32_t> order);
     // The in-progress stroke, drawn after the document's operations.
-    void setLive(rust::Box<kw::Scene> live);
+    void setLive(rust::Box<wy::Scene> live);
     // All of the above from the editor: what changed since the last call
     // (everything if `newDocument`). Needs `attach` first.
-    void syncEditor(kw::Editor &editor, bool newDocument);
+    void syncEditor(wy::Editor &editor, bool newDocument);
 
     // Limits how much drawing one frame does (in vertices, roughly; 0, the
     // default, draws everything). After a view change, a redraw over the
@@ -151,7 +151,7 @@ private:
     // stroke's) and source (0 document, 1 live).
     struct Item
     {
-        const kw::Op *op;
+        const wy::Op *op;
         size_t index;
         int source;
     };
@@ -177,16 +177,16 @@ private:
                                                       QRhiShaderResourceBindings *srb);
 
     // The document (for export: including geometry, loaded on render).
-    std::optional<rust::Box<kw::Scene>> m_doc;
+    std::optional<rust::Box<wy::Scene>> m_doc;
     bool m_loadDocGeometry = false;
     bool m_imagesDirty = false;
-    std::vector<kw::Op> m_ops;
-    rust::Vec<kw::Layer> m_layers;
+    std::vector<wy::Op> m_ops;
+    rust::Vec<wy::Layer> m_layers;
     rust::Vec<uint32_t> m_order;
-    kw::Rgba m_paper{1, 1, 1, 1};
+    wy::Rgba m_paper{1, 1, 1, 1};
     Geometry m_geometry[4]; // marker, chisel, pencil, fill
-    std::optional<rust::Box<kw::Scene>> m_live;
-    rust::Vec<kw::Op> m_liveOps;
+    std::optional<rust::Box<wy::Scene>> m_live;
+    rust::Vec<wy::Op> m_liveOps;
     bool m_liveDirty = false;
     uint64_t m_layersRevision = ~0ull, m_liveRevision = ~0ull;
     std::unique_ptr<QRhiBuffer> m_liveMarker, m_liveChisel, m_livePencil;
