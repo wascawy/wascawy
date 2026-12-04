@@ -442,8 +442,8 @@ ApplicationWindow {
             SystemMenuItem { action: redoAction }
             Fusion.MenuSeparator {}
             SystemMenuItem { action: clearCanvasAction }
-            Fusion.MenuSeparator {}
             SystemMenuItem { action: resetViewAction }
+            Fusion.MenuSeparator {}
             SystemMenuItem { action: flipCanvasHAction }
             SystemMenuItem { action: flipCanvasVAction }
             Fusion.MenuSeparator {}
@@ -485,22 +485,27 @@ ApplicationWindow {
 
     Component { id: menuSeparator; Fusion.MenuSeparator {} }
 
+    // Message dialogs are application-modal: on macOS 26 Qt draws its own
+    // dialog instead of a native alert for window-modal ones.
+    // Mischief asks "Save changes to the canvas?" with Yes, No and Cancel.
     MessageDialog {
         id: unsavedDialog
-        text: "Do you want to save the changes to “" + canvas.documentName + "”?"
-        informativeText: "Your changes will be lost if you don't save them."
-        buttons: MessageDialog.Save | MessageDialog.Discard | MessageDialog.Cancel
+        modality: Qt.ApplicationModal
+        title: "Save Changes"
+        text: "Save changes to “" + canvas.documentName + "”?"
+        buttons: MessageDialog.Yes | MessageDialog.No | MessageDialog.Cancel
         onButtonClicked: (button, role) => {
             const action = app.afterUnsaved
             app.afterUnsaved = null
-            if (button === MessageDialog.Save)
+            if (button === MessageDialog.Yes)
                 app.saveThen(action)
-            else if (button === MessageDialog.Discard)
+            else if (button === MessageDialog.No)
                 action()
         }
     }
     MessageDialog {
         id: aboutDialog
+        modality: Qt.ApplicationModal
         title: "About Wascawy"
         text: "Wascawy " + Qt.application.version
         informativeText: "A drawing app that opens and saves Mischief (.art) files.\n\n"

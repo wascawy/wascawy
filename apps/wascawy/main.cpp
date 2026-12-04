@@ -34,6 +34,7 @@
 #include "brushpreview.h"
 #include "thumbnails.h"
 #include "devreload.h"
+#include "macmenu.h"
 #include "macpen.h"
 #include "scenerenderer.h"
 
@@ -365,6 +366,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(QStringLiteral("Wascawy"));
     QGuiApplication::setDesktopFileName(QStringLiteral("app.wascawy.Wascawy"));
     migrateSettings();
+    macMenuInstall();
     QCoreApplication::setApplicationVersion(QStringLiteral(WASCAWY_VERSION));
     const QStringList args = app.arguments();
 

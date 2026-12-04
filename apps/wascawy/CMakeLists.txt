@@ -25,7 +25,7 @@ corrosion_add_cxxbridge(wy_bridge CRATE wascawy_ffi FILES lib.rs)
 # The canvas and renderer, shared by the app and its tests.
 set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp)
 if(APPLE)
-    list(APPEND CANVAS_SOURCES macpen.h macpen.mm)
+    list(APPEND CANVAS_SOURCES macpen.h macpen.mm macmenu.h macmenu.mm)
 endif()
 
 function(wascawy_add_shaders target)

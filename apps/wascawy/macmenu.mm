@@ -1,0 +1,36 @@
+#include "macmenu.h"
+
+#import <AppKit/AppKit.h>
+
+namespace {
+
+// Removes the items AppKit added to the Edit menu: every item Qt makes is a
+// QCocoaNSMenuItem, AppKit's are plain NSMenuItems.
+void tidyEditMenu()
+{
+    for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
+        NSMenu *menu = top.submenu;
+        if (![menu.title isEqualToString:@"Edit"])
+            continue;
+        for (NSMenuItem *item in [menu.itemArray copy])
+            if (![NSStringFromClass(item.class) containsString:@"QCocoaNSMenuItem"])
+                [menu removeItem:item];
+    }
+}
+
+} // namespace
+
+void macMenuInstall()
+{
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{
+        @"NSDisabledDictationMenuItem": @YES,
+        @"NSDisabledCharacterPaletteMenuItem": @YES,
+    }];
+    // AppKit adds the items once the menu bar is up, and may add them
+    // again, so tidy up after start-up and whenever the menu bar is opened.
+    dispatch_async(dispatch_get_main_queue(), ^{ tidyEditMenu(); });
+    [NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidBeginTrackingNotification
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *) { tidyEditMenu(); }];
+}
