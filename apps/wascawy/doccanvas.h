@@ -200,7 +200,7 @@ private:
     Affine2 aboutCentre(const Affine2 &xf) const;
     void panBy(QPointF itemDelta);
     void setStatus(const QString &s);
-    void setEditor(rust::Box<kw::Editor> editor, const QString &name);
+    void setEditor(rust::Box<wy::Editor> editor, const QString &name);
     void applyTool();
     void flashStatus(const QString &s);
     // Renders thumbnails of layers that changed, on a worker thread.
@@ -210,7 +210,7 @@ private:
     void pointer(Phase phase, QPointF itemPos, qreal pressure, bool navigate = false);
     bool handleWindowTablet(QTabletEvent *e);
 
-    rust::Box<kw::Editor> m_editor;
+    rust::Box<wy::Editor> m_editor;
     quint64 m_editorGeneration = 0; // changes with each new/opened document
     quint64 m_openRequest = 0;      // the latest open(); older results are dropped
     QTimer *m_thumbTimer = nullptr; // thumbnails wait for a pause in editing

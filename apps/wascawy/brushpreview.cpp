@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "rust/cxx.h"
-#include "kw_bridge/lib.h"
+#include "wy_bridge/lib.h"
 
 QImage BrushPreviewProvider::requestImage(const QString &id, QSize *size, const QSize &requested)
 {
@@ -16,7 +16,7 @@ QImage BrushPreviewProvider::requestImage(const QString &id, QSize *size, const 
     // Same limits as the engine side, so the buffer matches the QImage.
     const int w = std::clamp(requested.width() > 0 ? requested.width() : 240, 1, 2048);
     const int h = std::clamp(requested.height() > 0 ? requested.height() : 80, 1, 2048);
-    kw::ToolSettings t{};
+    wy::ToolSettings t{};
     t.kind = uint32_t(num(0, 0));
     t.r = uint8_t(num(1, 0));
     t.g = uint8_t(num(2, 0));
@@ -27,7 +27,7 @@ QImage BrushPreviewProvider::requestImage(const QString &id, QSize *size, const 
     t.opacity_min = float(num(7, 0));
     t.noise = float(num(8, 0));
     t.eraser = false;
-    const rust::Vec<uint8_t> px = kw::brush_preview(t, uint32_t(w), uint32_t(h), uint8_t(num(9, 255)),
+    const rust::Vec<uint8_t> px = wy::brush_preview(t, uint32_t(w), uint32_t(h), uint8_t(num(9, 255)),
                                                     uint8_t(num(10, 255)), uint8_t(num(11, 255)));
     QImage img(px.data(), w, h, QImage::Format_RGBA8888);
     if (size)

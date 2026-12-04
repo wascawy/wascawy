@@ -1,4 +1,4 @@
-# Kurrawong app
+# Wascawy app
 
 Qt 6 / QML app with a GPU renderer for Mischief documents: open, draw,
 undo and save `.art` files.
@@ -6,7 +6,7 @@ undo and save `.art` files.
 The window follows Mischief's layout: the canvas fills it and panels
 float on top, each docked to the nearest corner (drag the dotted grip to
 move one; the corner button switches between its compact and full form).
-The icons and styling are Kurrawong's own; the panel font is Roboto, as in
+The icons and styling are Wascawy's own; the panel font is Roboto, as in
 Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 
 - Colour (top left): saturation/value square and hue bar, or a hue ring
@@ -61,7 +61,7 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 
 Checked 2026-12-02 on macOS: drawing with Apple Pencil via Sidecar and
 with the trackpad works, and Mischief 2.1.5 opens files drawn and saved in
-Kurrawong and shows them correctly.
+Wascawy and shows them correctly.
 
 - `scenerenderer.*`: draws a scene (built by `crates/engine/src/gpu.rs`)
   with QRhi: one texture per layer, operations in action-log order, then
@@ -81,16 +81,16 @@ GitHub and cargo fetches the crates.
 
 ```sh
 # macOS (Homebrew Qt 6.12)
-cmake -S apps/kurrawong -B target/kurrawong-build -DCMAKE_BUILD_TYPE=Release \
+cmake -S apps/wascawy -B target/wascawy-build -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt
-cmake --build target/kurrawong-build -j 8
-open target/kurrawong-build/kurrawong.app --args /path/to/drawing.art
+cmake --build target/wascawy-build -j 8
+open target/wascawy-build/wascawy.app --args /path/to/drawing.art
 
 # Linux: Qt 6.8+ with Quick, Quick Controls 2, ShaderTools and private headers
 # (Fedora: qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel), then
-cmake -S apps/kurrawong -B target/kurrawong-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build target/kurrawong-build -j
-target/kurrawong-build/kurrawong /path/to/drawing.art
+cmake -S apps/wascawy -B target/wascawy-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build target/wascawy-build -j
+target/wascawy-build/wascawy /path/to/drawing.art
 ```
 
 On an immutable Fedora (Bluefin/Silverblue), install the packages in a
@@ -98,8 +98,8 @@ distrobox and run the commands there (`distrobox enter <box> -- ...`),
 calling `/usr/bin/cmake` explicitly: the host PATH (e.g. a Homebrew cmake)
 leaks into the container.
 
-The app binary is `target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong`
-on macOS and `target/kurrawong-build/kurrawong` on Linux; the commands below
+The app binary is `target/wascawy-build/wascawy.app/Contents/MacOS/wascawy`
+on macOS and `target/wascawy-build/wascawy` on Linux; the commands below
 use the macOS path.
 
 `--screenshot out.png [file.art]` saves an image of the window after start-up.
@@ -111,7 +111,7 @@ been checked on Linux yet.
 ## Tests
 
 ```sh
-ctest --test-dir target/kurrawong-build --output-on-failure
+ctest --test-dir target/wascawy-build --output-on-failure
 ```
 
 `tests/tst_canvas.cpp` drives the canvas in a real window with synthetic
@@ -134,9 +134,9 @@ tests on Fedora under Xvfb with software OpenGL: `cargo test`, qmllint
 ## Checking against Mischief
 
 ```sh
-target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong --export in.art out.png 1920x1320
-apps/kurrawong/compare-samples.sh           # testdata/ and samples/
-apps/kurrawong/compare-samples.sh --check   # fail if a PSNR drops 0.5 dB (PSNR_TOLERANCE) below the table
+target/wascawy-build/wascawy.app/Contents/MacOS/wascawy --export in.art out.png 1920x1320
+apps/wascawy/compare-samples.sh           # testdata/ and samples/
+apps/wascawy/compare-samples.sh --check   # fail if a PSNR drops 0.5 dB (PSNR_TOLERANCE) below the table
 ```
 
 `--export` renders the document's saved view headlessly. On macOS (Metal),
@@ -150,10 +150,10 @@ textures.
 For UI work, run the app with the panel QML loaded from the source tree:
 
 ```
-KURRAWONG_QML_DIR=apps/kurrawong target/kurrawong-build/kurrawong.app/Contents/MacOS/kurrawong
+WASCAWY_QML_DIR=apps/wascawy target/wascawy-build/wascawy.app/Contents/MacOS/wascawy
 ```
 
-Saving any `.qml` or `.js` file in `apps/kurrawong` reloads the panels
+Saving any `.qml` or `.js` file in `apps/wascawy` reloads the panels
 (`Panels.qml` and everything it uses) in about a second; the canvas and
 the open drawing stay as they are. Panel positions and expanded/collapsed
 state reset on reload. `Main.qml`, C++ and Rust changes still need a

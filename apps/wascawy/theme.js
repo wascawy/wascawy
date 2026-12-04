@@ -1,5 +1,5 @@
 .pragma library
-// Kurrawong's panel colours.
+// Wascawy's panel colours.
 var panel = "#e8e7e3"
 var panelBorder = "#9f9d97"
 var accent = "#17a39c"

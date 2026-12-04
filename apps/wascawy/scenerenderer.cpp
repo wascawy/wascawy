@@ -83,7 +83,7 @@ std::unique_ptr<QRhiBuffer> staticBuffer(QRhi *rhi, QRhiResourceUpdateBatch *u, 
 // Rough GPU cost of an op, for spreading redraws over frames: vertices
 // drawn (six per instance; marker and chisel draw theirs twice);
 // full-layer passes count as a few thousand.
-size_t opCost(const kw::Op &op)
+size_t opCost(const wy::Op &op)
 {
     switch (op.kind) {
     case 0:
@@ -104,11 +104,11 @@ int64_t passKeyOf(uint32_t layer, int64_t pasteDepth, int source)
 
 // Whether a stroke or image can touch the output (strokes' bounds leave
 // out the anti-aliasing room, a few pixels). Clears and merges always do.
-bool onScreen(const kw::Op &op, const Affine2 &toOut, QSize size)
+bool onScreen(const wy::Op &op, const Affine2 &toOut, QSize size)
 {
     if (op.kind != 0 && op.kind != 3)
         return true;
-    const kw::Rgba &b = op.bounds;
+    const wy::Rgba &b = op.bounds;
     double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
     for (auto [x, y] : {std::pair<double, double>{b.r, b.g}, {b.b, b.g}, {b.b, b.a}, {b.r, b.a}}) {
         const double ox = toOut.a * x + toOut.c * y + toOut.tx, oy = toOut.b * x + toOut.d * y + toOut.ty;
@@ -149,7 +149,7 @@ QRhiResourceUpdateBatch *SceneRenderer::batch()
     return m_pending;
 }
 
-void SceneRenderer::setScene(rust::Box<kw::Scene> scene)
+void SceneRenderer::setScene(rust::Box<wy::Scene> scene)
 {
     m_doc.emplace(std::move(scene));
     m_loadDocGeometry = true; // uploaded in render(), when the QRhi is known
@@ -157,10 +157,10 @@ void SceneRenderer::setScene(rust::Box<kw::Scene> scene)
     m_cacheValid = false;
 }
 
-void SceneRenderer::setDocument(rust::Box<kw::Scene> doc)
+void SceneRenderer::setDocument(rust::Box<wy::Scene> doc)
 {
     m_doc.emplace(std::move(doc));
-    const kw::Scene &d = **m_doc;
+    const wy::Scene &d = **m_doc;
     m_layers = d.layers();
     m_order = d.order();
     m_paper = d.paper();
@@ -195,7 +195,7 @@ bool SceneRenderer::needed(size_t layer) const
     return layer < m_needed.size() && m_needed[layer];
 }
 
-void SceneRenderer::syncOps(size_t keep, rust::Vec<kw::Op> tail)
+void SceneRenderer::syncOps(size_t keep, rust::Vec<wy::Op> tail)
 {
     keep = std::min(keep, m_ops.size());
     if (m_building && keep < m_buildNext)
@@ -249,7 +249,7 @@ void SceneRenderer::syncGeometry(int kind, rust::Slice<const float> all, size_t 
     g.size = all.size();
 }
 
-void SceneRenderer::setLayers(rust::Vec<kw::Layer> layers, rust::Vec<uint32_t> order)
+void SceneRenderer::setLayers(rust::Vec<wy::Layer> layers, rust::Vec<uint32_t> order)
 {
     // Visibility, opacity and order only affect compositing; a moved
     // layer, or fewer layers, needs a redraw.
@@ -263,16 +263,16 @@ void SceneRenderer::setLayers(rust::Vec<kw::Layer> layers, rust::Vec<uint32_t> o
     markNeeded(m_order);
 }
 
-void SceneRenderer::setLive(rust::Box<kw::Scene> live)
+void SceneRenderer::setLive(rust::Box<wy::Scene> live)
 {
     m_liveOps = live->ops();
     m_live.emplace(std::move(live));
     m_liveDirty = true;
 }
 
-void SceneRenderer::syncEditor(kw::Editor &editor, bool newDocument)
+void SceneRenderer::syncEditor(wy::Editor &editor, bool newDocument)
 {
-    kw::SyncLens keep = editor.take_sync();
+    wy::SyncLens keep = editor.take_sync();
     if (newDocument) {
         setDocument(editor.document_snapshot());
         keep = {};
@@ -423,7 +423,7 @@ void SceneRenderer::uploadImages(QRhiResourceUpdateBatch *u)
     m_paperSrb.reset();
     if (!m_doc)
         return;
-    const kw::Scene &s = **m_doc;
+    const wy::Scene &s = **m_doc;
     auto qimage = [&](size_t i) {
         const auto px = s.image_pixels(i);
         return QImage(px.data(), int(s.image_width(i)), int(s.image_height(i)), QImage::Format_RGBA8888_Premultiplied).copy();
@@ -600,7 +600,7 @@ size_t SceneRenderer::collect(size_t from, const Affine2 &view, QSize size, size
     size_t cost = 0;
     size_t i = from;
     for (; i < m_ops.size() && (budget == 0 || cost < budget); ++i) {
-        const kw::Op &op = m_ops[i];
+        const wy::Op &op = m_ops[i];
         const uint32_t layer = std::min<uint32_t>(op.layer, uint32_t(layerCount - 1));
         const Affine2 layerXf = layer < m_layers.size() ? view * Affine2::from(m_layers[layer].matrix) : view;
         if (m_culling && !onScreen(op, layerXf * Affine2::from(op.geom_to_layer), size))
@@ -622,7 +622,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         auto doc = std::move(*m_doc);
         m_doc.reset();
         setDocument(std::move(doc));
-        const kw::Scene &s = **m_doc;
+        const wy::Scene &s = **m_doc;
         syncOps(0, s.ops());
         syncGeometry(0, s.marker_vertices(), 0);
         syncGeometry(1, s.chisel_vertices(), 0);
@@ -655,7 +655,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         m_imagesDirty = false;
     }
     if (m_liveDirty && m_live) {
-        const kw::Scene &s = **m_live;
+        const wy::Scene &s = **m_live;
         m_liveMarker = staticBuffer(rhi, u, s.marker_vertices());
         m_liveChisel = staticBuffer(rhi, u, s.chisel_vertices());
         m_livePencil = staticBuffer(rhi, u, s.pencil_vertices());
@@ -717,7 +717,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             m_back.clear(); // the view has settled
     }
     if (mode != Mode::Build)
-        for (const kw::Op &op : m_liveOps)
+        for (const wy::Op &op : m_liveOps)
             list.push_back({&op, SIZE_MAX, 1});
     const Affine2 drawView = mode == Mode::Build ? m_buildView : canvasToOutput;
     std::vector<LayerTarget> &layers = mode == Mode::Build ? m_back : m_targets;
@@ -779,7 +779,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         int band = 0;
         int64_t depth = mode == Mode::Build ? int64_t(m_buildPasteDepth) : 0; // as the draw loop's
         for (size_t i = 0; i < list.size(); ++i) {
-            const kw::Op &op = *list[i].op;
+            const wy::Op &op = *list[i].op;
             depth += op.kind == 4 ? 1 : op.kind == 5 ? -1 : 0;
             const bool own = op.kind == 2 || op.kind == 4 || op.kind == 5; // own pass
             const int64_t key = own ? -1 : passKeyOf(op.layer, depth, list[i].source);
@@ -917,7 +917,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     };
 
     for (size_t i = 0; i < list.size(); ++i) {
-        const kw::Op &op = *list[i].op;
+        const wy::Op &op = *list[i].op;
         const int source = list[i].source;
         const uint32_t layer = std::min<uint32_t>(op.layer, uint32_t(layerCount - 1));
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(i) * m_uboStride);

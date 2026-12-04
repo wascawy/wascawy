@@ -243,26 +243,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurrawong-engine"
-version = "0.1.0"
-dependencies = [
- "art-format",
- "jpeg-decoder",
- "pen-core",
- "png",
-]
-
-[[package]]
-name = "kurrawong-ffi"
-version = "0.1.0"
-dependencies = [
- "art-format",
- "cxx",
- "kurrawong-engine",
- "pen-core",
-]
-
-[[package]]
 name = "link-cplusplus"
 version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -431,6 +411,26 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "wascawy-engine"
+version = "0.1.0"
+dependencies = [
+ "art-format",
+ "jpeg-decoder",
+ "pen-core",
+ "png",
+]
+
+[[package]]
+name = "wascawy-ffi"
+version = "0.1.0"
+dependencies = [
+ "art-format",
+ "cxx",
+ "pen-core",
+ "wascawy-engine",
+]
 
 [[package]]
 name = "winapi-util"

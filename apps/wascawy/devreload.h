@@ -1,6 +1,6 @@
 #pragma once
 
-// Dev mode: with KURRAWONG_QML_DIR set to the source folder (apps/kurrawong),
+// Dev mode: with WASCAWY_QML_DIR set to the source folder (apps/wascawy),
 // watches the panel QML and scripts there and emits changed() on save, so
 // Main.qml can reload the panels without rebuilding. Off unless the
 // variable is set.

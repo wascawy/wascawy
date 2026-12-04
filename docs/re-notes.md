@@ -340,7 +340,7 @@ rectangle by centre and size in that layer, through the pen transform.
 - Saving writes no action for codes 9, 10, 11 or 16; it skips every
   action of a layer whose reference count is 0 (deleted) and actions
   before a layer's first-op index (cleared). Saved files are compacted.
-- Kurrawong keeps the action log append-only instead: delete only leaves
+- Wascawy keeps the action log append-only instead: delete only leaves
   the display order (as merged layers do) and clear appends a cut
   covering the whole layer.
 
@@ -373,7 +373,7 @@ cases 0 and 15):
 - So a paste draws the sketch layer's content through (sketch layer
   matrix, then matrix 1) into the window it was copied from, clips it to
   the rectangle there, and places it with matrix 2 and the pen transform.
-  Kurrawong draws it the same way: into a scratch layer, composited
+  Wascawy draws it the same way: into a scratch layer, composited
   through the clip quad, so pastes of pastes, erasers and cuts inside a
   sketch behave as layers do.
 - Transform selection (tool 15, `_gfxInitSelectionXform`): a cut, then a
@@ -388,7 +388,7 @@ created. The meaning of its argument is unknown.
 
 Not yet matched: paper under zoomed/panned views, image minification (mipmaps?),
 merges or pastes with non-identity matrices; shape angles have never been
-non-zero. Chisel strokes on a rotated canvas differ between Kurrawong's
+non-zero. Chisel strokes on a rotated canvas differ between Wascawy's
 GPU and CPU renderers (about 20 dB); no Mischief sample shows which is
 right.
 
@@ -409,12 +409,12 @@ code dispatches on the title. `MainMenuFree.nib` (free edition) lacks Save
 Selection As, the selection items, Restore Defaults (except Restore All),
 the Layers menu and two Window items, and adds Upgrade ▸ Buy Mischief.
 
-Kurrawong status: **done**; **wire** (the feature exists, it needs the
+Wascawy status: **done**; **wire** (the feature exists, it needs the
 menu item or key); **small** / **large** (new feature); **skip** (Mischief
 business or website). On Linux, Cmd is Ctrl, and the app menu's items
 move: About to Help, Preferences to Edit, Quit to File.
 
-| Menu | Item | Key | Kurrawong |
+| Menu | Item | Key | Wascawy |
 |---|---|---|---|
 | Mischief | About Mischief | | done (Linux: Help ▸ About) |
 | | Preferences… | Cmd+K | large: see below |
@@ -445,13 +445,13 @@ move: About to Help, Preferences to Edit, Quit to File.
 | | Restore Layout | | small |
 | | Color / Brush / Layer Panel, Toolbar | | small: per-panel toggles |
 | | Shape and Selection, Window Opacity, Undo/Redo | | small: toggles for Mischief's small tool panels |
-| Help | Mischief Help…, Support Center…, Rate Us | Cmd+? | skip (Kurrawong: a link to its README instead) |
+| Help | Mischief Help…, Support Center…, Rate Us | Cmd+? | skip (Wascawy: a link to its README instead) |
 | | Sample Files… | | skip for now |
-| | Shortcut Keys | | small: Kurrawong's own shortcut sheet |
+| | Shortcut Keys | | small: Wascawy's own shortcut sheet |
 
 Keys on the shortcut sheet but in no menu:
 
-| Group | Keys | Kurrawong |
+| Group | Keys | Wascawy |
 |---|---|---|
 | Brush | `[` or X smaller, `]` or C larger | small |
 | Brush | 1–9, 0: opacity 10–100% | small |
@@ -497,7 +497,7 @@ so they're added at run time or unused.
   Clear Layer does: saves the first-op index, matrix and zoom (0x48 bytes)
   as layer history 11, moves the first-op index to the end and resets the
   matrix to identity and zoom to 1. One undo step. If "scale pen with
-  zoom" is on, it also resets the pen scale (`ZoomPenWidth`). Kurrawong
+  zoom" is on, it also resets the pen scale (`ZoomPenWidth`). Wascawy
   appends Clear Layer's whole-layer cut to each layer.
 - **Flip Canvas** (`appProcessFlipCanvas`, 4 horizontal, 5 vertical) and
   **Flip Layer** (`appProcessFlipLayer`): a scale transform (type 3) of
@@ -508,7 +508,7 @@ so they're added at run time or unused.
 - **+ / −** (`hotkeyDiscreteScaleUp`/`Down` → `appProcessDiscreteXform`
   0/1): a view scale of 1.5 or 2/3 about the window centre. Its other
   cases (2–3 rotate ±45°, 4–7 pan ±100 px) aren't used by these keys. It also
-  deselects the current pin (`_appGUIGotoNonePin`; Kurrawong's pin
+  deselects the current pin (`_appGUIGotoNonePin`; Wascawy's pin
   buttons have no "none" state) and, with "scale pen with zoom" on,
   scales the pen. All of these first finish an ongoing transform
   (`ResolveOngoingActions`).

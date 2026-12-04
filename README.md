@@ -1,11 +1,12 @@
-# Kurrawong
+# Wascawy
 
 A remake of the Mischief drawing app (infinite canvas, pressure-sensitive
 strokes) that runs natively on Apple Silicon and Linux, with Windows, iOS
 and Android later.
 
-The name is a respelling of *currawong*, a bold, clever and noisy
-Australian bird; the K nods to the Qt/KDE family of apps.
+The name is *rascally* the way a cartoon hunter says it: a nod to
+Mischief. The app ID is `app.wascawy.Wascawy`. (It was called Kurrawong
+until December 2026.)
 
 ## Plan
 
@@ -18,7 +19,7 @@ Australian bird; the K nods to the Qt/KDE family of apps.
 
 ## Layout
 
-- `apps/kurrawong`: the app (Qt 6 / QML, GPU renderer): open, draw and save `.art` files
+- `apps/wascawy`: the app (Qt 6 / QML, GPU renderer): open, draw and save `.art` files
 - `crates/engine`: replay, CPU reference renderer, GPU scene builder
 - `crates/ffi`: C++ bridge for the app (`cxx`)
 - `crates/art-format`: reader and writer for Mischief `.art` files

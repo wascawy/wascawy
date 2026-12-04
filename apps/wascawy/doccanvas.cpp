@@ -19,7 +19,7 @@
 
 namespace {
 
-kw::Xf toXf(const Affine2 &a)
+wy::Xf toXf(const Affine2 &a)
 {
     return {float(a.a), float(a.b), float(a.c), float(a.d), float(a.tx), float(a.ty)};
 }
@@ -124,7 +124,7 @@ private:
 };
 
 DocCanvas::DocCanvas()
-    : m_editor(kw::new_editor())
+    : m_editor(wy::new_editor())
 {
     setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton);
     setFlag(ItemAcceptsInputMethod, false);
@@ -205,20 +205,20 @@ void DocCanvas::updateThumbnails()
     shown->resize(sigs.size(), ~0ull);
     for (uint32_t layer : changed)
         (*shown)[layer] = sigs[layer];
-    auto job = std::make_shared<std::optional<rust::Box<kw::Thumbnails>>>(
+    auto job = std::make_shared<std::optional<rust::Box<wy::Thumbnails>>>(
         m_editor->thumbnails(rust::Slice<const uint32_t>(changed.data(), changed.size())));
     const quint64 document = m_editorGeneration;
     QPointer<DocCanvas> self(this);
     std::thread([self, job, shown, document] {
         // 2x the panel's 70 × 50 box, for Retina screens.
         constexpr int w = 140, h = 100;
-        rust::Vec<kw::Thumb> thumbs = kw::render_thumbnails(std::move(**job), w, h);
-        for (const kw::Thumb &t : thumbs) {
+        rust::Vec<wy::Thumb> thumbs = wy::render_thumbnails(std::move(**job), w, h);
+        for (const wy::Thumb &t : thumbs) {
             QImage image(t.rgba.data(), w, h, w * 4, QImage::Format_RGBA8888);
             ThumbnailStore::instance().put(document, t.layer, image.copy());
         }
         std::vector<uint32_t> layers;
-        for (const kw::Thumb &t : thumbs)
+        for (const wy::Thumb &t : thumbs)
             layers.push_back(t.layer);
         QCoreApplication *app = QCoreApplication::instance();
         if (!app)
@@ -244,7 +244,7 @@ void DocCanvas::updateThumbnails()
 
 // ---- Documents --------------------------------------------------------------
 
-void DocCanvas::setEditor(rust::Box<kw::Editor> editor, const QString &name)
+void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
 {
     m_editor = std::move(editor);
     ++m_editorGeneration;
@@ -277,7 +277,7 @@ void DocCanvas::newDocument()
 {
     ++m_openRequest; // a file still opening no longer replaces this
     m_savePath = QUrl();
-    setEditor(kw::new_editor(), QStringLiteral("Untitled"));
+    setEditor(wy::new_editor(), QStringLiteral("Untitled"));
 }
 
 // Opens on a worker thread (decompressing and replaying a big drawing
@@ -292,12 +292,12 @@ void DocCanvas::open(const QUrl &url)
     QPointer<DocCanvas> self(this);
     std::thread([self, request, path, name] {
         struct Result {
-            std::optional<rust::Box<kw::Editor>> editor;
+            std::optional<rust::Box<wy::Editor>> editor;
             QString error;
         };
         auto result = std::make_shared<Result>();
         try {
-            result->editor.emplace(kw::open_editor(path.toStdString()));
+            result->editor.emplace(wy::open_editor(path.toStdString()));
         } catch (const rust::Error &e) {
             result->error = QString::fromUtf8(e.what());
         }
@@ -356,14 +356,14 @@ void DocCanvas::redo()
 
 QVariantList DocCanvas::layers() const
 {
-    const rust::Vec<kw::LayerInfo> infos = m_editor->layer_infos();
+    const rust::Vec<wy::LayerInfo> infos = m_editor->layer_infos();
     const rust::Vec<uint32_t> order = m_editor->layer_order();
     QVariantList out;
     for (size_t k = order.size(); k-- > 0;) {
         const uint32_t *it = &order[k];
         if (*it >= infos.size())
             continue;
-        const kw::LayerInfo &l = infos[*it];
+        const wy::LayerInfo &l = infos[*it];
         out << QVariantMap{{QStringLiteral("index"), int(l.index)},
                            {QStringLiteral("name"), str(l.name)},
                            {QStringLiteral("visible"), l.visible},
@@ -378,7 +378,7 @@ bool DocCanvas::activeLayerVisible() const
 {
     const auto infos = m_editor->layer_infos();
     const uint32_t active = m_editor->active_layer();
-    return std::any_of(infos.begin(), infos.end(), [&](const kw::LayerInfo &l) { return l.index == active && l.visible; });
+    return std::any_of(infos.begin(), infos.end(), [&](const wy::LayerInfo &l) { return l.index == active && l.visible; });
 }
 
 void DocCanvas::setActiveLayer(int layer)
@@ -471,7 +471,7 @@ void DocCanvas::mergeActiveLayerDown()
 QVariantList DocCanvas::pins() const
 {
     QVariantList out;
-    for (const kw::PinInfo &p : m_editor->pins())
+    for (const wy::PinInfo &p : m_editor->pins())
         out << QVariantMap{{QStringLiteral("name"), str(p.name)}};
     return out;
 }
@@ -480,7 +480,7 @@ QVariantList DocCanvas::pins() const
 // "Home" pin is the identity view offset by half its window size).
 void DocCanvas::goToPin(int index)
 {
-    const rust::Vec<kw::PinInfo> pins = m_editor->pins();
+    const rust::Vec<wy::PinInfo> pins = m_editor->pins();
     if (index < 0 || size_t(index) >= pins.size())
         return;
     const QPointF c = outputCentre();
@@ -516,7 +516,7 @@ void DocCanvas::setTool(const QVariantMap &tool)
 void DocCanvas::applyTool()
 {
     const QColor c = m_tool.value(QStringLiteral("color")).value<QColor>();
-    kw::ToolSettings t{};
+    wy::ToolSettings t{};
     t.kind = uint32_t(std::clamp(m_tool.value(QStringLiteral("kind")).toInt(), 0, 2));
     t.r = uint8_t(c.red());
     t.g = uint8_t(c.green());
@@ -816,7 +816,7 @@ QPointF rotated(QPointF p, double angle)
     const double c = std::cos(angle), s = std::sin(angle);
     return {c * p.x() - s * p.y(), s * p.x() + c * p.y()};
 }
-kw::Rgba rectOf(const QRectF &r)
+wy::Rgba rectOf(const QRectF &r)
 {
     return {float(r.x()), float(r.y()), float(r.width()), float(r.height())};
 }

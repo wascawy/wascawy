@@ -6,7 +6,7 @@ ApplicationWindow {
     width: 1280
     height: 860
     visible: true
-    title: "Kurrawong: pen input test"
+    title: "Wascawy: pen input test"
 
     // The canvas is always white, so keep controls light even in dark mode.
     palette.window: "white"

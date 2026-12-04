@@ -42,7 +42,7 @@ read (all samples round-trip byte for byte, including the occasional
 (`src/compress.rs`). Python's `lzma` module decodes the output, and
 Mischief 2.1.5 opens rewritten files (`examples/art-rewrite.rs`) and shows
 them unchanged: strokes, layers, sketch layers, images, paper. It also
-opens new documents drawn in Kurrawong (`crates/engine/src/editor.rs`). Output
+opens new documents drawn in Wascawy (`crates/engine/src/editor.rs`). Output
 is 10–20% larger than Mischief's, more for files with embedded images,
 because there's no match finding yet.
 

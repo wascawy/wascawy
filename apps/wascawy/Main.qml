@@ -6,12 +6,12 @@ import QtQuick.Controls.Fusion as Fusion
 import QtQuick.Dialogs
 import QtQuick.Window
 import QtCore
-import Kurrawong
+import Wascawy
 import "theme.js" as T
 import "presets.js" as Presets
 import "palettes.js" as Palettes
 
-// Kurrawong's window: the canvas fills it and the panels float on top,
+// Wascawy's window: the canvas fills it and the panels float on top,
 // laid out like Mischief's (colour top left, brushes bottom left, tools on
 // the right, layers and pins bottom right).
 ApplicationWindow {
@@ -105,7 +105,7 @@ ApplicationWindow {
         saveThen(null)
     }
     // Saves, then runs `then` (if given) once the drawing is safely saved.
-    // A drawing never saved by Kurrawong asks for a file name first.
+    // A drawing never saved by Wascawy asks for a file name first.
     property var afterSave: null
     function saveThen(then) {
         if (canvas.savePath.toString() === "") {
@@ -280,7 +280,7 @@ ApplicationWindow {
     Shortcut { sequence: "J"; onActivated: app.goToPin(app.selectedPin - 1) }
     Shortcut { sequence: "Ctrl+L"; onActivated: app.goToPin(canvas.pins.length - 1) }
     Shortcut { sequence: "Ctrl+J"; onActivated: app.goToPin(0) }
-    // Kurrawong's earlier key for Reset Canvas View.
+    // Wascawy's earlier key for Reset Canvas View.
     Shortcut { sequence: "Ctrl+0"; onActivated: canvas.resetView() }
     // Zoom in / out, like Mischief's + and − (= is + without Shift).
     Shortcut { sequences: ["+", "="]; onActivated: canvas.zoomStep(true) }
@@ -289,7 +289,7 @@ ApplicationWindow {
     // Menu commands. Their shortcuts are registered by the Actions
     // themselves, so they work whether or not a menu bar is shown.
     readonly property bool macOS: Qt.platform.os === "osx"
-    Action { id: aboutAction; text: "About Kurrawong"; onTriggered: aboutDialog.open() }
+    Action { id: aboutAction; text: "About Wascawy"; onTriggered: aboutDialog.open() }
     Action { id: quitAction; text: "Quit"; shortcut: StandardKey.Quit; onTriggered: app.quit() }
     Action { id: newAction; text: "New"; shortcut: StandardKey.New; onTriggered: app.confirmUnsaved(() => canvas.newDocument()) }
     Action { id: openAction; text: "Open…"; shortcut: StandardKey.Open; onTriggered: app.confirmUnsaved(() => openDialog.open()) }
@@ -501,12 +501,12 @@ ApplicationWindow {
     }
     MessageDialog {
         id: aboutDialog
-        title: "About Kurrawong"
-        text: "Kurrawong " + Qt.application.version
+        title: "About Wascawy"
+        text: "Wascawy " + Qt.application.version
         informativeText: "A drawing app that opens and saves Mischief (.art) files.\n\n"
             + "The .art decompressor and layout come from m1el's mischief-re (MIT). "
             + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3).\n\n"
-            + "Mischief is a product of Made With Mischief, Inc. Kurrawong is not "
+            + "Mischief is a product of Made With Mischief, Inc. Wascawy is not "
             + "affiliated with it and uses none of its code or assets."
         buttons: MessageDialog.Ok
     }

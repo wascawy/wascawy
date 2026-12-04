@@ -44,7 +44,7 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace
       - name: Configure
-        run: cmake -S apps/kurrawong -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S apps/wascawy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build
       - name: QML lint (fails on errors, not warnings)
@@ -53,14 +53,14 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1920x1200x24" ctest --test-dir build --output-on-failure
       - name: Stress file benchmark
         run: |
-          cargo run -q --release -p kurrawong-engine --example art-stress -- gen build/stress_1000.art 1000
+          cargo run -q --release -p wascawy-engine --example art-stress -- gen build/stress_1000.art 1000
           # Allow 2 levels: after a stroke and undo, the cached image of this
           # file is 1 level off a full redraw on a Mac and 2 on llvmpipe.
-          xvfb-run -a -s "-screen 0 1920x1200x24" build/kurrawong --benchmark build/stress_1000.art 1280x800 3 2
+          xvfb-run -a -s "-screen 0 1920x1200x24" build/wascawy --benchmark build/stress_1000.art 1280x800 3 2
       - name: Compare with Mischief's exports
         # llvmpipe matches the Mac's results to within 0.1 dB, so the
         # default 0.5 dB tolerance applies.
-        run: xvfb-run -a -s "-screen 0 1920x1200x24" sh apps/kurrawong/compare-samples.sh --check build/kurrawong
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" sh apps/wascawy/compare-samples.sh --check build/wascawy
       - name: Upload GPU exports and diffs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -82,7 +82,7 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace
       - name: Configure
-        run: cmake -S apps/kurrawong -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+        run: cmake -S apps/wascawy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
       - name: Build
         run: cmake --build build
       - name: QML lint (fails on errors, not warnings)
@@ -92,7 +92,7 @@ jobs:
       - name: Compare with Mischief's exports
         env:
           PSNR_TOLERANCE: "1"
-        run: sh apps/kurrawong/compare-samples.sh --check build/kurrawong.app/Contents/MacOS/kurrawong
+        run: sh apps/wascawy/compare-samples.sh --check build/wascawy.app/Contents/MacOS/wascawy
       - name: Upload GPU exports and diffs
         if: failure()
         uses: actions/upload-artifact@v4

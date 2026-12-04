@@ -1,4 +1,4 @@
-//! Reads .art files and writes them back out with Kurrawong's writer, to
+//! Reads .art files and writes them back out with Wascawy's writer, to
 //! check that Mischief opens files we produce.
 //!
 //!   cargo run -p art-format --example art-rewrite -- OUT_DIR file.art [more.art ...]

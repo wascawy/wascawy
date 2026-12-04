@@ -1,7 +1,7 @@
 //! Renders an .art file and compares it with an image exported from
 //! Mischief at zoom 1 (export pixels = canvas units, origin at canvas 0,0).
 //!
-//!   cargo run --release -p kurrawong-engine --example art-compare -- \
+//!   cargo run --release -p wascawy-engine --example art-compare -- \
 //!       samples/brushes.art samples/brushes.png [out-dir] [--no-fit] [--no-quantize] [--show-hidden]
 //!
 //! `--show-hidden` makes hidden layers visible, for exports taken before a
@@ -12,10 +12,10 @@
 
 use std::path::PathBuf;
 
-use kurrawong_engine::compare::{heatmap, stats};
-use kurrawong_engine::image::Image;
-use kurrawong_engine::render::{RenderOptions, layer_to_output, render};
-use kurrawong_engine::replay::replay;
+use wascawy_engine::compare::{heatmap, stats};
+use wascawy_engine::image::Image;
+use wascawy_engine::render::{RenderOptions, layer_to_output, render};
+use wascawy_engine::replay::replay;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();

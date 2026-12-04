@@ -9,14 +9,14 @@
 //! the file in the editor and times what a user does: opening, drawing a
 //! stroke (live updates and the end-of-stroke rebuild), undo, and copying
 //! the scene for the render thread. GPU frame times are measured by the app:
-//! `kurrawong --benchmark file.art`.
+//! `wascawy --benchmark file.art`.
 
 use std::time::{Duration, Instant};
 
 use art_format::{Action, ActionKind, PenSettings, Rgb};
-use kurrawong_engine::affine::Affine;
-use kurrawong_engine::editor::{Editor, empty_document, encode_stroke};
 use pen_core::Sample;
+use wascawy_engine::affine::Affine;
+use wascawy_engine::editor::{Editor, empty_document, encode_stroke};
 
 /// Small deterministic generator (xorshift), so runs are repeatable.
 struct Rng(u64);
@@ -58,7 +58,7 @@ fn generate(out: &str, strokes: usize, seed: u64) {
     let actions = &mut art.document.actions;
     actions.push(Action {
         layer: 0,
-        kind: ActionKind::PenTransform { matrix: kurrawong_engine::editor::to_matrix(&Affine::IDENTITY), zoom: 1.0 },
+        kind: ActionKind::PenTransform { matrix: wascawy_engine::editor::to_matrix(&Affine::IDENTITY), zoom: 1.0 },
     });
     actions.push(Action { layer: 0, kind: ActionKind::PenEraser(false) });
     let mut points = 0;
@@ -84,7 +84,7 @@ fn generate(out: &str, strokes: usize, seed: u64) {
         }
     }
     // A view that shows the whole area in a 1500 × 1000 window.
-    art.document.view_matrix = kurrawong_engine::editor::to_matrix(&Affine { a: 0.25, b: 0.0, c: 0.0, d: 0.25, tx: 0.0, ty: 0.0 });
+    art.document.view_matrix = wascawy_engine::editor::to_matrix(&Affine { a: 0.25, b: 0.0, c: 0.0, d: 0.25, tx: 0.0, ty: 0.0 });
     art.document.view_zoom = 0.25;
     let bytes = art_format::write(&art);
     std::fs::write(out, &bytes).expect("write");

@@ -1,6 +1,6 @@
 .pragma library
 // Keeping panels from running into each other. Mischief only keeps each
-// panel inside the window (GUIPanel::setPos); Kurrawong also shrinks two
+// panel inside the window (GUIPanel::setPos); Wascawy also shrinks two
 // panels docked to opposite edges (top and bottom, or left and right)
 // together, just enough that they don't overlap, when the window is too
 // small for both (never below `minScale`).
