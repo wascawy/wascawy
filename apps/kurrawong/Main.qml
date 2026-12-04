@@ -282,6 +282,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+J"; onActivated: app.goToPin(0) }
     // Kurrawong's earlier key for Reset Canvas View.
     Shortcut { sequence: "Ctrl+0"; onActivated: canvas.resetView() }
+    // Zoom in / out, like Mischief's + and − (= is + without Shift).
+    Shortcut { sequences: ["+", "="]; onActivated: canvas.zoomStep(true) }
+    Shortcut { sequence: "-"; onActivated: canvas.zoomStep(false) }
 
     // Menu commands. Their shortcuts are registered by the Actions
     // themselves, so they work whether or not a menu bar is shown.
@@ -294,7 +297,10 @@ ApplicationWindow {
     Action { id: saveAsAction; text: "Save As…"; shortcut: StandardKey.SaveAs; onTriggered: saveDialog.open() }
     Action { id: undoAction; text: "Undo"; shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
     Action { id: redoAction; text: "Redo"; shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
+    Action { id: clearCanvasAction; text: "Clear Canvas"; onTriggered: canvas.clearCanvas() }
     Action { id: resetViewAction; text: "Reset Canvas View"; shortcut: "Ctrl+R"; onTriggered: canvas.resetView() }
+    Action { id: flipCanvasHAction; text: "Flip Canvas Horizontally"; shortcut: "Ctrl+F"; onTriggered: canvas.flipCanvas(true) }
+    Action { id: flipCanvasVAction; text: "Flip Canvas Vertically"; shortcut: "Ctrl+U"; onTriggered: canvas.flipCanvas(false) }
     Action {
         id: cutAction; text: "Cut"; shortcut: StandardKey.Cut
         enabled: canvas.selection.length > 0 && !canvas.movingSelection
@@ -322,6 +328,8 @@ ApplicationWindow {
         && canvas.layers[canvas.layers.length - 1].index === canvas.activeLayer
     Action { id: newLayerAction; text: "New Layer"; shortcut: "Ctrl+Shift+N"; onTriggered: canvas.addLayer() }
     Action { id: deleteLayerAction; text: "Delete Layer"; enabled: canvas.layers.length > 1; onTriggered: canvas.deleteActiveLayer() }
+    Action { id: flipLayerHAction; text: "Flip Layer Horizontally"; shortcut: "Ctrl+Shift+F"; onTriggered: canvas.flipLayer(true) }
+    Action { id: flipLayerVAction; text: "Flip Layer Vertically"; shortcut: "Ctrl+Shift+U"; onTriggered: canvas.flipLayer(false) }
     Action { id: layerUpAction; text: "Move Layer Up"; shortcut: "Ctrl+]"; enabled: !app.activeIsTop; onTriggered: canvas.moveActiveLayer(true) }
     Action { id: layerDownAction; text: "Move Layer Down"; shortcut: "Ctrl+["; enabled: !app.activeIsBottom; onTriggered: canvas.moveActiveLayer(false) }
     Action {
@@ -433,7 +441,11 @@ ApplicationWindow {
             SystemMenuItem { action: undoAction }
             SystemMenuItem { action: redoAction }
             Fusion.MenuSeparator {}
+            SystemMenuItem { action: clearCanvasAction }
+            Fusion.MenuSeparator {}
             SystemMenuItem { action: resetViewAction }
+            SystemMenuItem { action: flipCanvasHAction }
+            SystemMenuItem { action: flipCanvasVAction }
             Fusion.MenuSeparator {}
             SystemMenuItem { action: deselectAction }
             SystemMenuItem { action: cutAction }
@@ -445,6 +457,9 @@ ApplicationWindow {
             title: "Layers"
             SystemMenuItem { action: newLayerAction }
             SystemMenuItem { action: deleteLayerAction }
+            Fusion.MenuSeparator {}
+            SystemMenuItem { action: flipLayerHAction }
+            SystemMenuItem { action: flipLayerVAction }
             Fusion.MenuSeparator {}
             SystemMenuItem { action: layerUpAction }
             SystemMenuItem { action: layerDownAction }

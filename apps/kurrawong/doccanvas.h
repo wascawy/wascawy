@@ -101,6 +101,10 @@ public:
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
     Q_INVOKABLE void resetView();
+    // Mischief's Flip Canvas: mirrors the view about the window centre.
+    Q_INVOKABLE void flipCanvas(bool horizontally);
+    // Mischief's + / − keys: zoom ×1.5 or ×⅔ about the window centre.
+    Q_INVOKABLE void zoomStep(bool in);
     Q_INVOKABLE void addLayer();
     Q_INVOKABLE void setLayerVisible(int layer, bool visible);
     Q_INVOKABLE void setLayerOpacity(int layer, qreal opacity);
@@ -109,6 +113,9 @@ public:
     Q_INVOKABLE void moveActiveLayer(bool up);
     Q_INVOKABLE void deleteActiveLayer();
     Q_INVOKABLE void clearActiveLayer();
+    Q_INVOKABLE void clearCanvas();
+    // Mischief's Flip Layer: mirrors the active layer about the window centre.
+    Q_INVOKABLE void flipLayer(bool horizontally);
     Q_INVOKABLE void mergeActiveLayerDown();
     // Selections, as in Mischief: cut and copy need a selection on a
     // visible layer; paste puts the copy on a new layer, centred, and
@@ -189,6 +196,8 @@ private:
     QPointF toOutput(QPointF itemPos) const;
     QPointF outputCentre() const;
     void zoomAt(QPointF itemPos, double factor);
+    // `xf` (output pixels) about the window centre: T(c) · xf · T(−c).
+    Affine2 aboutCentre(const Affine2 &xf) const;
     void panBy(QPointF itemDelta);
     void setStatus(const QString &s);
     void setEditor(rust::Box<kw::Editor> editor, const QString &name);

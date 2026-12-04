@@ -35,13 +35,17 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   delivers the pen as a mouse) or left mouse button. Middle button or
   Space + drag pans; two-finger scroll pans; pinch or Cmd/Ctrl + scroll
   zooms. Keys follow Mischief's shortcut sheet: B brush, E eraser, I colour
-  picker, U shapes, M selection, Z zoom, H pan, R rotate, Tab hides the
-  interface; pins: P new, L next, J previous, Cmd+L last, Cmd+J first.
+  picker, U shapes, M selection, Z zoom, H pan, R rotate, + / − zoom in
+  and out, Tab hides the interface; pins: P new, L next, J previous,
+  Cmd+L last, Cmd+J first.
 - Menus follow Mischief's (see `docs/re-notes.md`, "Menus and
   shortcuts"; Cmd is Ctrl on Linux): File (New, Open, Save, Save As; Quit
-  on Linux), Edit (Undo, Redo, Reset Canvas View Cmd+R (Cmd+0 also works),
-  Deselect, Cut, Copy, Paste, Transform Selection Cmd+T), Layers (New Layer Shift+Cmd+N, Delete
-  Layer, Move Layer Up/Down Cmd+]/[, Merge Layer Down Shift+Cmd+E), Window
+  on Linux), Edit (Undo, Redo, Clear Canvas, Reset Canvas View Cmd+R
+  (Cmd+0 also works), Flip Canvas Horizontally/Vertically Cmd+F/U,
+  Deselect, Cut, Copy, Paste, Transform Selection Cmd+T), Layers (New
+  Layer Shift+Cmd+N, Delete Layer, Flip Layer Horizontally/Vertically
+  Shift+Cmd+F/U, Move Layer Up/Down Cmd+]/[, Merge Layer Down
+  Shift+Cmd+E), Window
   (Hide Interface, Panel Size) and Help (About; in the application menu on
   macOS). New, Open and Quit offer to save unsaved changes first.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
