@@ -2,12 +2,14 @@ import QtQuick
 import "theme.js" as T
 import "icons.js" as Icons
 
-// The tool strip: view tools, brush and eraser, (shape and selection tools
-// to come), undo and redo.
+// The tool strip: the menu button (off macOS), view tools, brush and
+// eraser, colour picker, shapes and selection, undo and redo.
 KPanel {
     id: strip
     required property var app
     required property var canvas
+    // The menu opens beside this (see Main.qml, openMainMenu).
+    readonly property Item menuButton: menuTool
     cornerSide: "none"
 
     component Sep: Item {
@@ -28,6 +30,13 @@ KPanel {
         topPadding: 4
         bottomPadding: 6
         spacing: 0
+        Tool {
+            id: menuTool
+            visible: app.useMenuButton
+            icon: Icons.menu; tip: "Menu (F10)"
+            onClicked: app.openMainMenu(menuTool)
+        }
+        Sep { visible: app.useMenuButton }
         Tool { icon: Icons.zoom; tip: "Zoom: drag up or down"; checked: canvas.mode === 1; onClicked: canvas.mode = 1 }
         Tool { icon: Icons.pan; tip: "Pan (or hold Space)"; checked: canvas.mode === 2; onClicked: canvas.mode = 2 }
         Tool { icon: Icons.rotate; tip: "Rotate the view"; checked: canvas.mode === 3; onClicked: canvas.mode = 3 }

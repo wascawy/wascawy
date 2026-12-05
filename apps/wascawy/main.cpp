@@ -387,6 +387,10 @@ int main(int argc, char *argv[])
         std::printf("dev mode: reloading panels from %s\n", qPrintable(devPath));
     engine.rootContext()->setContextProperty(QStringLiteral("devQmlDir"), devPath);
     engine.rootContext()->setContextProperty(QStringLiteral("devReload"), devReload);
+    // WASCAWY_MENU_BUTTON=1: the menu button instead of macOS's menu bar,
+    // to try the Linux/Windows menus on a Mac.
+    engine.rootContext()->setContextProperty(QStringLiteral("forceMenuButton"),
+                                             qEnvironmentVariableIntValue("WASCAWY_MENU_BUTTON") != 0);
     engine.rootContext()->setContextProperty(
         QStringLiteral("initialFile"),
         !rest.isEmpty() ? QUrl::fromLocalFile(rest[0]) : QUrl());

@@ -43,7 +43,12 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Brush keys: `[` or X smaller, `]` or C larger (1 px), 1–9 and 0 set
   the opacity to 10–90% and 100%; A fits all pins in the window.
 - Menus follow Mischief's (see `docs/re-notes.md`, "Menus and
-  shortcuts"; Cmd is Ctrl on Linux): File (New, Open, Open Recent (five
+  shortcuts"; Cmd is Ctrl on Linux). macOS shows them in its menu bar;
+  on Linux and Windows they open from a menu button, as in GNOME apps,
+  which suits tablets: the top button of the tool strip, F10, or, while
+  the tool strip is hidden, a button in the top right corner (it stays,
+  dimmed, when Tab hides the interface). Panel Size enlarges these menus
+  too. File (New, Open, Open Recent (five
   files), Save, Save As, Save Selection As (every layer's part of the
   selection, in place, as a new drawing), Import Image Cmd+I (a PNG or
   JPEG on a new layer, centred, shrunk to 95% of the window if larger;
@@ -128,6 +133,8 @@ use the macOS path.
 files) under another name, so checks don't change the real ones; on
 macOS they land in `com.wascawy.<name>.plist` (remove it with
 `defaults delete com.wascawy.<name>`).
+`WASCAWY_MENU_BUTTON=1` uses the menu button instead of the menu bar on
+macOS, to check the Linux/Windows menus there.
 
 Checked 2026-12-03 on Linux (Fedora 45 distrobox, Qt 6.11.2, Wayland): builds
 and starts (`--screenshot`). Pen drawing, open/save and `--export` have not
@@ -189,13 +196,13 @@ rebuild. Without the variable the app uses its built-in QML as usual.
 - Dark panels: follow the desktop's light/dark setting in the panels too,
   not just the menus. The panels use fixed light colours from `theme.js`
   (Mischief's panels are always light); a dark set chosen from the system
-  colour scheme (`Qt.styleHints.colorScheme`) would match the menu bar,
-  which already follows it on Linux (Fusion style).
-- Global menus: on desktops with a top menu bar (Plasma's Global Menu
-  widget, Unity), show the menus there instead of in the window. The Qt
-  Quick Controls MenuBar is only native on macOS; `Qt.labs.platform`'s
-  MenuBar exports to a D-Bus global menu when one is running. Check at
-  start-up whether the platform theme can create a native menu bar and use
-  the labs one if so. Its items register their own shortcuts, which would
-  clash with the window-level Actions (ambiguous shortcuts fire neither),
-  so only one of them should own the keys. Needs testing on Plasma.
+  colour scheme (`Qt.styleHints.colorScheme`) would match the menus,
+  which already follow it on Linux (Fusion style).
+- Global menus (maybe): Plasma's Global Menu widget could show the menus
+  at the top of the screen instead of the menu button. `Qt.labs.platform`'s
+  MenuBar exports to a D-Bus global menu when one is running, but its items
+  register their own shortcuts, which would clash with the window-level
+  Actions (ambiguous shortcuts fire neither). Needs testing on Plasma.
+- A drill-down menu for phones (a submenu slides in over the menu with a
+  back arrow, as GTK's popover menus do), if Qt's non-cascading submenus
+  feel clumsy there.

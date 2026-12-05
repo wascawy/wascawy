@@ -1315,6 +1315,15 @@ bool DocCanvas::handleWindowTablet(QTabletEvent *e)
         // Leave presses on panels (items marked `blocksPen`) to them.
         if (!contains(local))
             return false;
+        // Leave them to an open popup (a menu or dialog) too: Qt Quick
+        // Controls' overlay, a child of the window's root item, is only
+        // visible while one is open. A press outside a menu then just
+        // closes it.
+        if (QQuickWindow *w = window()) {
+            for (QQuickItem *c : w->contentItem()->childItems())
+                if (c->isVisible() && c->inherits("QQuickOverlay"))
+                    return false;
+        }
         for (QQuickItem *item = window() ? window()->contentItem() : nullptr; item;) {
             if (item != this && item->property("blocksPen").toBool())
                 return false;

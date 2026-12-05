@@ -7,6 +7,8 @@
 #include <QFile>
 #include <QJSEngine>
 #include <QOffscreenSurface>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -260,6 +262,37 @@ private slots:
         ref->end_stroke();
         QCOMPARE(geometryDiff(ed(), *ref), 0.0);
         m_canvas->undo();
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    // A pen tap draws, except while a popup (the menu) is open: then it's
+    // the popup's, and a tap outside it only closes it.
+    void penTapsGoToAnOpenPopup()
+    {
+        QPointingDevice pen(QStringLiteral("test pen"), 1, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+                            QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+        auto tap = [&](QPointF p) {
+            const QPointF g = m_win->mapToGlobal(p);
+            QTabletEvent down(QEvent::TabletPress, &pen, p, g, 0.8, 0, 0, 0, 0, 0, {}, Qt::LeftButton, Qt::LeftButton);
+            QCoreApplication::sendEvent(m_win, &down);
+            QTabletEvent up(QEvent::TabletRelease, &pen, p, g, 0, 0, 0, 0, 0, 0, {}, Qt::LeftButton, Qt::NoButton);
+            QCoreApplication::sendEvent(m_win, &up);
+        };
+        tap(QPointF(100, 100));
+        QVERIFY(m_canvas->canUndo());
+        m_canvas->undo();
+
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport QtQuick.Controls.Basic\nPopup { x: 50; y: 50; width: 100; height: 100 }",
+                          QUrl());
+        std::unique_ptr<QObject> popup(component.create());
+        QVERIFY2(popup, qPrintable(component.errorString()));
+        popup->setProperty("parent", QVariant::fromValue(m_win->contentItem()));
+        QMetaObject::invokeMethod(popup.get(), "open");
+        QTRY_VERIFY(popup->property("opened").toBool());
+        tap(QPointF(100, 100)); // on the popup
+        tap(QPointF(300, 250)); // outside it
         QVERIFY(!m_canvas->canUndo());
     }
 

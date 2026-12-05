@@ -260,6 +260,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        installMenus()
         try {
             if (settings.brushes) brushSlots = JSON.parse(settings.brushes)
             if (settings.erasers) eraserSlots = JSON.parse(settings.erasers)
@@ -486,14 +487,26 @@ ApplicationWindow {
     Action { id: helpAction; text: "Wascawy Help"; shortcut: StandardKey.HelpContents; onTriggered: Qt.openUrlExternally(app.helpUrl) }
     Action { id: shortcutsAction; text: "Shortcut Keys"; onTriggered: shortcutSheet.open() }
 
-    // Native menu bar on macOS (Qt 6.8+); drawn in the window elsewhere,
-    // since Qt has no native menu bar on Linux or Windows (Qt.labs.platform's
-    // MenuBar showed nothing on GNOME). There it uses the Fusion style with
-    // the desktop's colours (SystemPalette, so it follows light/dark). The
-    // palette is set on the bar and on each menu: the window's palette comes
-    // from the Basic style (pure black in dark mode), and menus are popups
-    // that don't inherit the bar's. Text colours are set per state so
+    // The menus: the native menu bar on macOS (Qt 6.8+). Elsewhere (Qt has
+    // no native menu bar on Linux or Windows, and none at all on phones and
+    // tablets) the same menus open from a menu button, as GNOME apps do:
+    // the tool strip's top button, F10, or a corner button while the tool
+    // strip is hidden (Panels.qml). WASCAWY_MENU_BUTTON=1 shows the button
+    // on macOS too, for testing. They use the Fusion style with the
+    // desktop's colours (SystemPalette, so they follow light/dark). The
+    // palette is set on each menu: the window's palette comes from the
+    // Basic style (pure black in dark mode), and menus are popups that
+    // don't inherit their parent's. Text colours are set per state so
     // disabled items are greyed out.
+    readonly property bool useMenuButton: !macOS || forceMenuButton
+    // Panel Size enlarges the button's menus too, for fingers.
+    readonly property real menuScale: useMenuButton ? uiScale : 1
+    readonly property font menuFont: {
+        const f = Qt.application.font
+        return f.pixelSize > 0
+            ? Qt.font({ family: f.family, pixelSize: Math.round(f.pixelSize * menuScale) })
+            : Qt.font({ family: f.family, pointSize: f.pointSize * menuScale })
+    }
     SystemPalette { id: systemPalette }
     SystemPalette { id: disabledPalette; colorGroup: SystemPalette.Disabled }
     component SystemMenuBar: Fusion.MenuBar {
@@ -516,9 +529,11 @@ ApplicationWindow {
     component SystemMenu: Fusion.Menu {
         id: systemMenu
         padding: 4
+        // Only for the button's menus: macOS's native menus keep theirs.
+        Binding on font { when: app.useMenuButton; value: app.menuFont }
         delegate: SystemMenuItem {} // for items made from Actions
         background: Rectangle {
-            implicitWidth: 200
+            implicitWidth: 200 * app.menuScale
             implicitHeight: 20
             radius: 6
             color: systemMenu.palette.base
@@ -551,124 +566,161 @@ ApplicationWindow {
     component SystemMenuItem: Fusion.MenuItem {
         id: systemMenuItem
         background: Rectangle {
-            implicitWidth: 200
-            implicitHeight: 20
+            implicitWidth: 200 * app.menuScale
+            implicitHeight: 20 * app.menuScale
             radius: 4
             color: systemMenuItem.palette.highlight
             visible: systemMenuItem.down || systemMenuItem.highlighted
         }
     }
-    menuBar: SystemMenuBar {
+    menuBar: SystemMenuBar { id: systemMenuBar; visible: !app.useMenuButton }
+    // The menu button's menu: the five menus as submenus. Submenus cascade
+    // on desktops and open over the menu on phones and tablets (Qt's
+    // default for each platform).
+    SystemMenu {
+        id: mainMenu
+        property real closedAt: 0
+        onClosed: closedAt = Date.now()
+    }
+    function installMenus() {
+        for (const m of [fileMenu, editMenu, layersMenu, windowMenu, helpMenu]) {
+            if (app.useMenuButton)
+                mainMenu.addMenu(m)
+            else
+                systemMenuBar.addMenu(m)
+        }
+    }
+    // Opens the menu beside `button` (or the current menu button), on the
+    // side away from the window edge it's nearest.
+    function openMainMenu(button) {
+        // A press on the button while the menu is open closes it (a press
+        // outside); the click that follows shouldn't open it again.
+        if (Date.now() - mainMenu.closedAt < 300)
+            return
+        const b = button || (panels.item ? panels.item.menuButton : null)
+        if (!b) {
+            mainMenu.popup()
+            return
+        }
+        const tl = b.mapToItem(app.contentItem, 0, 0)
+        const br = b.mapToItem(app.contentItem, b.width, b.height)
+        const rightSide = tl.x + br.x > app.width
+        mainMenu.popup(rightSide ? tl.x - mainMenu.width - 4 : br.x + 4, tl.y)
+    }
+    Shortcut { sequence: "F10"; enabled: app.useMenuButton; onActivated: app.openMainMenu(null) }
+    SystemMenu {
+        id: fileMenu
+        title: "File"
+        SystemMenuItem { action: newAction }
+        SystemMenuItem { action: openAction }
         SystemMenu {
-            id: fileMenu
-            title: "File"
-            SystemMenuItem { action: newAction }
-            SystemMenuItem { action: openAction }
-            SystemMenu {
-                id: recentMenu
-                title: "Open Recent"
-                enabled: app.recentFiles.length > 0
-                Instantiator {
-                    model: app.recentFiles
-                    delegate: SystemMenuItem {
-                        required property string modelData
-                        text: app.fileLabel(modelData)
-                        onTriggered: app.confirmUnsaved(() => canvas.open(modelData))
-                    }
-                    onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
-                    onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+            id: recentMenu
+            title: "Open Recent"
+            enabled: app.recentFiles.length > 0
+            Instantiator {
+                model: app.recentFiles
+                delegate: SystemMenuItem {
+                    required property string modelData
+                    text: app.fileLabel(modelData)
+                    onTriggered: app.confirmUnsaved(() => canvas.open(modelData))
                 }
-                Fusion.MenuSeparator {}
-                SystemMenuItem { text: "Clear Menu"; onTriggered: app.clearRecent() }
+                onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => recentMenu.removeItem(object)
             }
             Fusion.MenuSeparator {}
-            SystemMenuItem { action: saveAction }
-            SystemMenuItem { action: saveAsAction }
-            SystemMenuItem { action: saveSelectionAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: importAction }
-            SystemMenuItem { action: exportAction }
-            // Quit ends the File menu, except on macOS, which has it in the
-            // application menu. Added here because macOS's native menus
-            // ignore `visible: false` on separators.
-            Component.onCompleted: {
-                if (!app.macOS) {
-                    fileMenu.addItem(menuSeparator.createObject(fileMenu))
-                    fileMenu.addAction(quitAction)
-                }
+            SystemMenuItem { text: "Clear Menu"; onTriggered: app.clearRecent() }
+        }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: saveAction }
+        SystemMenuItem { action: saveAsAction }
+        SystemMenuItem { action: saveSelectionAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: importAction }
+        SystemMenuItem { action: exportAction }
+        // Quit ends the File menu, except on macOS, which has it in the
+        // application menu. Added here because macOS's native menus
+        // ignore `visible: false` on separators.
+        Component.onCompleted: {
+            if (!app.macOS) {
+                fileMenu.addItem(menuSeparator.createObject(fileMenu))
+                fileMenu.addAction(quitAction)
             }
         }
+    }
+    SystemMenu {
+        id: editMenu
+        title: "Edit"
+        SystemMenuItem { action: undoAction }
+        SystemMenuItem { action: redoAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: clearCanvasAction }
+        SystemMenuItem { action: resetViewAction }
+        SystemMenuItem { action: viewAllAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: flipCanvasHAction }
+        SystemMenuItem { action: flipCanvasVAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: deselectAction }
+        SystemMenuItem { action: cutAction }
+        SystemMenuItem { action: copyAction }
+        SystemMenuItem { action: pasteAction }
+        SystemMenuItem { action: transformSelectionAction }
+        Fusion.MenuSeparator {}
         SystemMenu {
-            title: "Edit"
-            SystemMenuItem { action: undoAction }
-            SystemMenuItem { action: redoAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: clearCanvasAction }
-            SystemMenuItem { action: resetViewAction }
-            SystemMenuItem { action: viewAllAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: flipCanvasHAction }
-            SystemMenuItem { action: flipCanvasVAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: deselectAction }
-            SystemMenuItem { action: cutAction }
-            SystemMenuItem { action: copyAction }
-            SystemMenuItem { action: pasteAction }
-            SystemMenuItem { action: transformSelectionAction }
-            Fusion.MenuSeparator {}
-            SystemMenu {
-                title: "Restore Defaults"
-                SystemMenuItem { text: "Brushes"; onTriggered: app.restoreBrushes() }
-                // Wascawy has no paper settings yet.
-                SystemMenuItem { text: "Paper"; enabled: false }
-                SystemMenuItem { text: "Layout"; onTriggered: app.restoreLayout() }
-                SystemMenuItem { text: "All"; onTriggered: app.restoreAll() }
-            }
-            // Mischief's application-menu item; on Linux it ends the Edit
-            // menu, and on macOS Qt moves it to the application menu.
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: preferencesAction }
+            title: "Restore Defaults"
+            SystemMenuItem { text: "Brushes"; onTriggered: app.restoreBrushes() }
+            // Wascawy has no paper settings yet.
+            SystemMenuItem { text: "Paper"; enabled: false }
+            SystemMenuItem { text: "Layout"; onTriggered: app.restoreLayout() }
+            SystemMenuItem { text: "All"; onTriggered: app.restoreAll() }
         }
+        // Mischief's application-menu item; on Linux it ends the Edit
+        // menu, and on macOS Qt moves it to the application menu.
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: preferencesAction }
+    }
+    SystemMenu {
+        id: layersMenu
+        title: "Layers"
+        SystemMenuItem { action: newLayerAction }
+        SystemMenuItem { action: deleteLayerAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: flipLayerHAction }
+        SystemMenuItem { action: flipLayerVAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: layerUpAction }
+        SystemMenuItem { action: layerDownAction }
+        SystemMenuItem { action: mergeDownAction }
+    }
+    SystemMenu {
+        id: windowMenu
+        title: "Window"
+        SystemMenuItem { action: seeThroughAction }
+        SystemMenuItem { action: moreOpaqueAction }
+        SystemMenuItem { action: lessOpaqueAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: interfaceAction }
+        SystemMenuItem { action: restoreLayoutAction }
+        Fusion.MenuSeparator {}
+        SystemMenuItem { action: colorPanelAction }
+        SystemMenuItem { action: brushPanelAction }
+        SystemMenuItem { action: layerPanelAction }
+        SystemMenuItem { action: toolbarAction }
+        Fusion.MenuSeparator {}
         SystemMenu {
-            title: "Layers"
-            SystemMenuItem { action: newLayerAction }
-            SystemMenuItem { action: deleteLayerAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: flipLayerHAction }
-            SystemMenuItem { action: flipLayerVAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: layerUpAction }
-            SystemMenuItem { action: layerDownAction }
-            SystemMenuItem { action: mergeDownAction }
+            title: "Panel Size"
+            Action { text: "Small (like Mischief)"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
+            Action { text: "Medium"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1.5; onTriggered: settings.panelSize = 1.5 }
+            Action { text: "Large"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
         }
-        SystemMenu {
-            title: "Window"
-            SystemMenuItem { action: seeThroughAction }
-            SystemMenuItem { action: moreOpaqueAction }
-            SystemMenuItem { action: lessOpaqueAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: interfaceAction }
-            SystemMenuItem { action: restoreLayoutAction }
-            Fusion.MenuSeparator {}
-            SystemMenuItem { action: colorPanelAction }
-            SystemMenuItem { action: brushPanelAction }
-            SystemMenuItem { action: layerPanelAction }
-            SystemMenuItem { action: toolbarAction }
-            Fusion.MenuSeparator {}
-            SystemMenu {
-                title: "Panel Size"
-                Action { text: "Small (like Mischief)"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
-                Action { text: "Medium"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1.5; onTriggered: settings.panelSize = 1.5 }
-                Action { text: "Large"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
-            }
-        }
-        SystemMenu {
-            title: "Help"
-            SystemMenuItem { action: helpAction }
-            SystemMenuItem { action: shortcutsAction }
-            // On macOS About moves to the application menu.
-            SystemMenuItem { action: aboutAction }
-        }
+    }
+    SystemMenu {
+        id: helpMenu
+        title: "Help"
+        SystemMenuItem { action: helpAction }
+        SystemMenuItem { action: shortcutsAction }
+        // On macOS About moves to the application menu.
+        SystemMenuItem { action: aboutAction }
     }
 
     Component { id: menuSeparator; Fusion.MenuSeparator {} }
@@ -704,7 +756,7 @@ ApplicationWindow {
         buttons: MessageDialog.Ok
     }
 
-    ShortcutSheet { id: shortcutSheet; macOS: app.macOS }
+    ShortcutSheet { id: shortcutSheet; macOS: app.macOS; menuButton: app.useMenuButton }
     property size exportPixels
     PreferencesDialog {
         id: preferencesDialog

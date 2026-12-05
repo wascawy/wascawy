@@ -8,6 +8,8 @@ import "theme.js" as T
 Popup {
     id: sheet
     property bool macOS: false
+    // F10 opens the menu where there's a menu button (see Main.qml).
+    property bool menuButton: false
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
@@ -44,7 +46,7 @@ Popup {
             ["Ctrl+]", "Move up"], ["Ctrl+[", "Move down"], ["Ctrl+Shift+E", "Merge down"]] },
         { title: "File", keys: [
             ["Ctrl+N", "New"], ["Ctrl+O", "Open"], ["Ctrl+S", "Save"], ["Ctrl+Shift+S", "Save as"], ["Ctrl+I", "Import image"],
-            ["Ctrl+E", "Export image"], ["Ctrl+K", "Preferences"]] }
+            ["Ctrl+E", "Export image"], ["Ctrl+K", "Preferences"]].concat(menuButton ? [["F10", "Menu"]] : []) }
     ]
 
     background: Rectangle {

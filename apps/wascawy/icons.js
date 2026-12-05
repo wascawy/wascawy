@@ -42,3 +42,5 @@ var line = "M5 19L19 5"
 var ellipse = "M20 12a8 8 0 1 1-16 0a8 8 0 1 1 16 0"
 var rect = "M5 5h14v14H5z"
 var chevronDown = "M8 10l4 4 4-4"
+// The menu button (Linux, Windows; macOS has its menu bar).
+var menu = "M4 7h16M4 12h16M4 17h16"
