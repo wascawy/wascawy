@@ -222,6 +222,19 @@ private slots:
 
     void init()
     {
+        // Each test starts with the same pen and preferences (a pen left
+        // wide by one test reached into another's empty selection).
+        m_canvas->setTool({{QStringLiteral("kind"), 0},
+                           {QStringLiteral("color"), QColor(Qt::black)},
+                           {QStringLiteral("size"), 20.0},
+                           {QStringLiteral("sizeMin"), 1.0},
+                           {QStringLiteral("opacity"), 1.0},
+                           {QStringLiteral("opacityMin"), 0.0},
+                           {QStringLiteral("noise"), 0.0},
+                           {QStringLiteral("eraser"), false}});
+        m_canvas->setCursorStyle(3);
+        m_canvas->setSmoothing(0);
+        m_canvas->setScaleBrushWithZoom(false);
         m_canvas->setMode(0);
         m_canvas->newDocument();
         m_canvas->setShapeKind(1);
@@ -497,6 +510,262 @@ private slots:
                      && std::abs(paper.blueF() - p.b) < 0.01,
                  qPrintable(paper.name()));
         QCOMPARE(ed().snapshot()->ops().size(), size_t(1)); // picking changes nothing
+    }
+
+    // ---- Space drags ---------------------------------------------------------
+
+    // Space + drag pans, with Cmd/Ctrl zooms, with Shift rotates (the view;
+    // nothing is drawn). With a layer tool chosen they move, scale and
+    // rotate the active layer instead.
+    void spaceDragsTransformTheViewOrTheLayer()
+    {
+        drag(QPoint(80, 150), QPoint(200, 120)); // something on the layer
+        auto spaceDrag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers m) {
+            QTest::keyPress(m_win, Qt::Key_Space);
+            drag(a, b, m);
+            QTest::keyRelease(m_win, Qt::Key_Space);
+        };
+        const bool undoBefore = m_canvas->canUndo();
+        Affine2 v0 = view();
+        spaceDrag(QPoint(200, 150), QPoint(240, 170), {});
+        QVERIFY(!near(view(), v0));
+        QCOMPARE(view().uniformScale(), v0.uniformScale()); // pan only
+        v0 = view();
+        spaceDrag(QPoint(200, 150), QPoint(200, 100), Qt::ControlModifier);
+        QVERIFY2(view().uniformScale() > v0.uniformScale() * 1.3, qPrintable(describe(view()))); // dragged up: zoom in
+        v0 = view();
+        spaceDrag(QPoint(300, 150), QPoint(200, 50), Qt::ShiftModifier);
+        QVERIFY(std::abs(std::atan2(view().b, view().a) - std::atan2(v0.b, v0.a)) > 0.3); // rotated
+        QCOMPARE(m_canvas->canUndo(), undoBefore); // view changes only
+
+        // A layer tool: the layer moves, the view doesn't.
+        m_canvas->setMode(5);
+        v0 = view();
+        Affine2 l0 = layerMatrix(0);
+        spaceDrag(QPoint(200, 150), QPoint(200, 100), Qt::ControlModifier);
+        QVERIFY(near(view(), v0));
+        QVERIFY2(std::abs(layerMatrix(0).uniformScale() - l0.uniformScale()) > 0.1, qPrintable(describe(layerMatrix(0))));
+        l0 = layerMatrix(0);
+        spaceDrag(QPoint(200, 150), QPoint(230, 150), {});
+        QVERIFY(!near(layerMatrix(0), l0));
+        QCOMPARE(layerMatrix(0).uniformScale(), l0.uniformScale());
+        QCOMPARE(m_canvas->mode(), 5); // the tool stays
+    }
+
+    // ---- Export, Save Selection As ----------------------------------------
+
+    // Export renders the window's view: at the window's size it matches the
+    // screen, and twice the size shows the same picture, larger.
+    void exportShowsTheWindowsView()
+    {
+        tiltView();
+        drag(QPoint(100, 100), QPoint(250, 160));
+        QTRY_VERIFY(!m_canvas->m_editor->moving_selection());
+        const QSize size = m_canvas->exportSize();
+        QCOMPARE(size, QSize(qRound(400 * dpr()), qRound(300 * dpr())));
+        const QString png = m_dir.filePath(QStringLiteral("export.png"));
+        const QString jpg = m_dir.filePath(QStringLiteral("export2x.jpg"));
+        QVERIFY(m_canvas->exportImage(QUrl::fromLocalFile(png), size.width(), size.height()));
+        QVERIFY(m_canvas->exportImage(QUrl::fromLocalFile(jpg), size.width() * 2, size.height() * 2));
+        const QImage a = QImage(png).convertToFormat(QImage::Format_RGB32);
+        const QImage b = QImage(jpg).convertToFormat(QImage::Format_RGB32);
+        QCOMPARE(a.size(), size);
+        QCOMPARE(b.size(), size * 2);
+        m_win->update();
+        const QImage screen = m_win->grabWindow().convertToFormat(QImage::Format_RGB32);
+        QCOMPARE(screen.size(), size);
+        const QImage half = b.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        double screenDiff = 0, halfDiff = 0;
+        int ink = 0;
+        for (int y = 0; y < size.height(); ++y)
+            for (int x = 0; x < size.width(); ++x) {
+                const int g = qGray(a.pixel(x, y));
+                ink += g < 128;
+                screenDiff += std::abs(g - qGray(screen.pixel(x, y)));
+                halfDiff += std::abs(g - qGray(half.pixel(x, y)));
+            }
+        const double n = double(size.width()) * size.height();
+        QVERIFY2(ink > 100, "the stroke is in the export");
+        QVERIFY2(screenDiff / n < 0.5, qPrintable(QString::number(screenDiff / n)));
+        QVERIFY2(halfDiff / n < 2, qPrintable(QString::number(halfDiff / n)));
+    }
+
+    // Save Selection As writes every layer's part of the selection, with
+    // the current view, and counts as a recent file; nothing selected
+    // writes nothing.
+    void saveSelectionWritesANewDocument()
+    {
+        tiltView();
+        drag(QPoint(100, 100), QPoint(250, 160));
+        m_canvas->addLayer();
+        drag(QPoint(100, 200), QPoint(250, 220));
+        QSignalSpy used(m_canvas, &DocCanvas::fileUsed);
+        const QString path = m_dir.filePath(QStringLiteral("part.art"));
+        QVERIFY(!m_canvas->saveSelectionAs(QUrl::fromLocalFile(path))); // no selection
+        m_canvas->setSelectionRect(QRectF(out(QPoint(140, 260)), out(QPoint(200, 80))).normalized());
+        QVERIFY(m_canvas->saveSelectionAs(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("part")))));
+        QCOMPARE(used.size(), 1);
+        QCOMPARE(used[0][0].toUrl(), QUrl::fromLocalFile(path)); // .art added
+        auto e = wy::open_editor(path.toStdString());
+        QCOMPARE(e->layer_order().size(), size_t(2));
+        QVERIFY(near(Affine2::from(e->saved_view()), view()));
+        QCOMPARE(e->pins().size(), size_t(0));
+        QVERIFY(!m_canvas->modified() || m_canvas->canUndo()); // the drawing itself is unchanged
+        m_canvas->setSelectionRect(QRectF(out(QPoint(300, 290)), out(QPoint(390, 250))).normalized());
+        QVERIFY(!m_canvas->saveSelectionAs(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("empty.art")))));
+        QVERIFY(!QFile::exists(m_dir.filePath(QStringLiteral("empty.art"))));
+    }
+
+    // ---- Import Image ------------------------------------------------------
+
+    // An imported image lands centred on a new layer with the selection
+    // handles to place it; a click outside ends that and brings the tool back.
+    // ---- Preferences -----------------------------------------------------
+
+    // Freehand curve smoothing levels are Mischief's 4, 8, 16 and 24
+    // curve-fit passes.
+    void smoothingPreferenceSetsThePasses()
+    {
+        m_canvas->setSmoothing(3);
+        // A wobbly line (corners aren't smoothed).
+        std::vector<QPoint> path;
+        for (int i = 0; i <= 40; ++i)
+            path.emplace_back(60 + 6 * i, 150 + (i % 2 ? 3 : -3) + int(20 * std::sin(i * 0.3)));
+        auto drawn = [&](wy::Editor &e) {
+            e.begin_stroke(toXf(view()), float(out(path[0]).x()), float(out(path[0]).y()), 1);
+            for (size_t i = 1; i < path.size(); ++i)
+                e.add_sample(float(out(path[i]).x()), float(out(path[i]).y()), 1);
+            e.end_stroke();
+        };
+        press(path[0]);
+        for (size_t i = 1; i < path.size(); ++i)
+            move(path[i]);
+        release(path.back());
+        auto smoothest = wy::new_editor();
+        smoothest->set_tool(ed().tool());
+        smoothest->set_smoothing(24);
+        drawn(*smoothest);
+        auto defaults = wy::new_editor();
+        defaults->set_tool(ed().tool());
+        drawn(*defaults);
+        // The release repeats the last point, which dedupe drops.
+        QCOMPARE(geometryDiff(ed(), *smoothest), 0.0);
+        QVERIFY(geometryDiff(ed(), *defaults) > 0.1);
+        m_canvas->setSmoothing(0);
+        // A new drawing keeps the preference.
+        m_canvas->setSmoothing(2);
+        m_canvas->newDocument();
+        QCOMPARE(m_canvas->smoothing(), 2);
+        m_canvas->setSmoothing(0);
+    }
+
+    // The cursor preference applies while drawing (brush and shapes); the
+    // other tools keep the arrow.
+    void cursorPreferenceAppliesWhileDrawing()
+    {
+        m_canvas->setCursorStyle(1);
+        QCOMPARE(m_canvas->cursor().shape(), Qt::CrossCursor);
+        m_canvas->setMode(8);
+        QCOMPARE(m_canvas->cursor().shape(), Qt::CrossCursor);
+        m_canvas->setMode(2);
+        QCOMPARE(m_canvas->cursor().shape(), Qt::ArrowCursor);
+        m_canvas->setMode(0);
+        m_canvas->setCursorStyle(2);
+        QCOMPARE(m_canvas->cursor().shape(), Qt::BlankCursor);
+        // Brush size: a circle as wide as the pen (device pixels).
+        m_canvas->setTool({{QStringLiteral("size"), 40.0}});
+        m_canvas->setCursorStyle(0);
+        QCOMPARE(m_canvas->cursor().shape(), Qt::BitmapCursor);
+        const QPixmap ring = m_canvas->cursor().pixmap();
+        QVERIFY(std::abs(ring.width() - (40 + 4 * dpr())) <= 2);
+        m_canvas->setTool({{QStringLiteral("size"), 80.0}});
+        QVERIFY(m_canvas->cursor().pixmap().width() > ring.width() + 30);
+        m_canvas->setCursorStyle(3);
+        QCOMPARE(m_canvas->cursor().shape(), Qt::ArrowCursor);
+        m_canvas->setTool({{QStringLiteral("size"), 20.0}});
+    }
+
+    // Scale Brush Width with Canvas Zoom: the pen's sizes follow the zoom
+    // from when it was turned on, the largest kept within 2–128 px.
+    void brushWidthCanFollowTheZoom()
+    {
+        m_canvas->setTool({{QStringLiteral("size"), 20.0}, {QStringLiteral("sizeMin"), 0.5}});
+        const QPointF c(200, 150);
+        m_canvas->zoomAt(c, 3); // zoom before turning it on doesn't count
+        m_canvas->setScaleBrushWithZoom(true);
+        QCOMPARE(ed().tool().size, 20.0f);
+        m_canvas->zoomAt(c, 2);
+        QVERIFY(std::abs(ed().tool().size - 40) < 1e-3);
+        QVERIFY(std::abs(ed().tool().size_min - 0.5) < 1e-4);
+        m_canvas->zoomAt(c, 5);
+        // 200 px is kept to 128; the smallest (100 px) isn't.
+        QVERIFY(std::abs(ed().tool().size - 128) < 1e-3);
+        QVERIFY(std::abs(ed().tool().size_min - (128.0 - 100.0) / 128.0) < 1e-4);
+        // The brush panel's size is unchanged.
+        QCOMPARE(m_canvas->tool().value(QStringLiteral("size")).toDouble(), 20.0);
+        m_canvas->setScaleBrushWithZoom(false);
+        QCOMPARE(ed().tool().size, 20.0f);
+        m_canvas->zoomAt(c, 0.5);
+        QCOMPARE(ed().tool().size, 20.0f);
+        m_canvas->setTool({{QStringLiteral("sizeMin"), 1.0}});
+    }
+
+    void importedImageIsPlacedWithTheHandles()
+    {
+        tiltView();
+        QImage black(60, 40, QImage::Format_RGB32);
+        black.fill(Qt::black);
+        const QString path = m_dir.filePath(QStringLiteral("black.png"));
+        QVERIFY(black.save(path));
+        auto centre = [&] {
+            const QVariantList c = m_canvas->selection();
+            QPointF sum;
+            for (const QVariant &p : c)
+                sum += p.toPointF();
+            return c.size() == 4 ? sum / 4 : QPointF(-1, -1);
+        };
+        auto inkAt = [&](QPoint p) {
+            const QImage screen = m_win->grabWindow();
+            return qGray(screen.pixel(qRound(p.x() * screen.devicePixelRatio()), qRound(p.y() * screen.devicePixelRatio()))) < 64;
+        };
+
+        m_canvas->importImage(QUrl::fromLocalFile(path));
+        QCOMPARE(m_canvas->layers().size(), 2);
+        QCOMPARE(m_canvas->activeLayer(), 1);
+        QCOMPARE(m_canvas->mode(), 9);
+        QVERIFY(m_canvas->movingSelection());
+        QVERIFY2(QLineF(centre(), QPointF(200, 150)).length() < 0.5, qPrintable(QString::number(centre().x())));
+        const QVariantList corners = m_canvas->selection();
+        QCOMPARE(QLineF(corners[0].toPointF(), corners[1].toPointF()).length(), 60 / dpr()); // its own size, unrotated
+        QTRY_VERIFY(inkAt(QPoint(200, 150)));
+
+        drag(QPoint(200, 150), QPoint(120, 100)); // moved
+        QVERIFY(ed().placing_image());
+        QVERIFY(QLineF(centre(), QPointF(120, 100)).length() < 0.5);
+        QTRY_VERIFY(inkAt(QPoint(120, 100)));
+        QVERIFY(!inkAt(QPoint(200, 150)));
+
+        click(QPoint(350, 260)); // outside: done
+        QVERIFY(!ed().placing_image());
+        QVERIFY(!m_canvas->movingSelection());
+        QCOMPARE(m_canvas->mode(), 0);
+        QCOMPARE(m_canvas->layers().size(), 2);
+        QVERIFY(!inkAt(QPoint(350, 260))); // the click didn't draw
+        QVERIFY(inkAt(QPoint(120, 100)));
+
+        m_canvas->undo(); // one step: the layer and the image
+        QCOMPARE(m_canvas->layers().size(), 1);
+        QTRY_VERIFY(!inkAt(QPoint(120, 100)));
+        m_canvas->redo();
+        QTRY_VERIFY(inkAt(QPoint(120, 100)));
+
+        QFile junk(m_dir.filePath(QStringLiteral("junk.png")));
+        QVERIFY(junk.open(QIODevice::WriteOnly) && junk.write("not an image") > 0);
+        junk.close();
+        m_canvas->importImage(QUrl::fromLocalFile(junk.fileName()));
+        QVERIFY2(m_canvas->status().contains(QStringLiteral("unsupported")), qPrintable(m_canvas->status()));
+        QCOMPARE(m_canvas->layers().size(), 2);
+        QVERIFY(!m_canvas->movingSelection());
     }
 
     // ---- Opening -----------------------------------------------------------
@@ -781,6 +1050,56 @@ private slots:
         m_canvas->zoomStep(false);
         QVERIFY(near(view(), v0));
         QVERIFY(!m_canvas->canUndo()); // view changes aren't edits
+    }
+
+    // View All Strokes fits the drawing's on-screen bounds to the window
+    // and centres it, keeping the rotation; View All Pins does the same
+    // with the points the pins centre.
+    // Reset Canvas View goes to the plain view, as Mischief's does, even
+    // when the drawing was saved with another.
+    void resetViewIgnoresTheSavedView()
+    {
+        m_canvas->m_docView = Affine2::translate(40, 20) * Affine2::rotate(0.11) * Affine2::scale(0.9);
+        m_canvas->m_user = {};
+        tiltView();
+        m_canvas->resetView();
+        const Affine2 v = view();
+        QVERIFY(std::abs(v.a - 1) < 1e-9 && std::abs(v.b) < 1e-9 && std::abs(v.c) < 1e-9 && std::abs(v.d - 1) < 1e-9);
+        QVERIFY(std::abs(v.tx) < 1e-6 && std::abs(v.ty) < 1e-6);
+    }
+
+    void viewAllStrokesAndPins()
+    {
+        tiltView();
+        drag(QPoint(60, 140), QPoint(160, 170));
+        const double angle = std::atan2(view().b, view().a);
+        m_canvas->viewAllStrokes();
+        QVERIFY(std::abs(std::atan2(view().b, view().a) - angle) < 1e-9);
+        const wy::Rgba b = ed().content_bounds(toXf(view()));
+        const QPointF size = out(QPoint(400, 0)), c = m_canvas->outputCentre();
+        QVERIFY(std::abs((b.r + b.b) / 2 - c.x()) < 1e-3 && std::abs((b.g + b.a) / 2 - c.y()) < 1e-3);
+        // One side fills the window, the other fits inside it.
+        const double fx = (b.b - b.r) / size.x(), fy = (b.a - b.g) / size.y();
+        QVERIFY2(std::abs(std::max(fx, fy) - 1) < 1e-3, qPrintable(QStringLiteral("%1 %2").arg(fx).arg(fy)));
+        QVERIFY(!m_canvas->modified() || m_canvas->canUndo()); // only the stroke is an edit
+
+        // Two pins: the box round the points they centre fills the window
+        // one way and is centred.
+        m_canvas->resetView();
+        m_canvas->addPin();
+        m_canvas->panBy(QPointF(120, 50));
+        m_canvas->addPin();
+        m_canvas->zoomStep(true);
+        m_canvas->viewAllPins();
+        double x0 = HUGE_VAL, x1 = -HUGE_VAL, y0 = HUGE_VAL, y1 = -HUGE_VAL;
+        for (const wy::PinInfo &pin : ed().pins()) {
+            const Affine2 p = view() * Affine2::from(pin.matrix).inverse();
+            x0 = std::min(x0, p.tx), x1 = std::max(x1, p.tx);
+            y0 = std::min(y0, p.ty), y1 = std::max(y1, p.ty);
+        }
+        const QString pins = QStringLiteral("%1..%2 %3..%4").arg(x0).arg(x1).arg(y0).arg(y1);
+        QVERIFY2(std::abs((x0 + x1) / 2 - c.x()) < 1e-3 && std::abs((y0 + y1) / 2 - c.y()) < 1e-3, qPrintable(pins));
+        QVERIFY2(std::abs(std::max((x1 - x0) / size.x(), (y1 - y0) / size.y()) - 1) < 1e-3, qPrintable(pins));
     }
 
     // Flip Layer mirrors the active layer as seen on screen, about the

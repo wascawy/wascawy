@@ -53,9 +53,33 @@ impl Editor {
     /// merged layer's, a clear of the whole layer resets it, and partial
     /// cuts are ignored (the bounds can only be too large).
     pub fn layer_bounds(&self) -> Vec<Option<Rect>> {
+        self.layer_bounds_in(&Affine::IDENTITY)
+    }
+
+    /// The bounds of all visible layers' content mapped by
+    /// `canvas_to_output` (`None` if they're empty), for View All Strokes.
+    pub fn content_bounds(&self, canvas_to_output: &Affine) -> Option<Rect> {
+        let d = self.document();
+        let b = self
+            .layer_bounds_in(canvas_to_output)
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| d.layers.get(*i).is_none_or(|l| l.visible))
+            .filter_map(|(_, b)| b)
+            .fold(EMPTY, union);
+        (!is_empty(&b)).then_some(b)
+    }
+
+    /// Like [`Self::layer_bounds`], in the coordinates `outer` maps canvas
+    /// units to (bounds of the mapped content, not of the mapped canvas
+    /// bounds, so a rotated view doesn't enlarge them).
+    fn layer_bounds_in(&self, outer: &Affine) -> Vec<Option<Rect>> {
         let d = self.document();
         let scene = self.scene();
-        let to_canvas = |layer: u32| d.layers.get(layer as usize).map_or(Affine::IDENTITY, |l| Affine::from_matrix(&l.matrix));
+        let to_canvas = |layer: u32| {
+            let l = d.layers.get(layer as usize).map_or(Affine::IDENTITY, |l| Affine::from_matrix(&l.matrix));
+            outer.then_after(&l)
+        };
         let mut bounds = vec![EMPTY; d.layers.len().max(1)];
         let slot = |layer: u32| (layer as usize).min(d.layers.len().max(1) - 1);
         // Inside a paste, ops draw on a scratch layer: what they add counts
@@ -279,5 +303,24 @@ mod tests {
         assert!(e.merge_active_layer_down());
         let merged = e.layer_bounds()[0].unwrap();
         assert!(merged[0] < 150.0 && merged[2] > 2200.0);
+    }
+
+    #[test]
+    fn content_bounds_cover_visible_layers_in_view_coordinates() {
+        let mut e = Editor::new();
+        assert_eq!(e.content_bounds(&Affine::IDENTITY), None);
+        draw(&mut e, 100.0, 100.0); // x 100..300
+        let top = e.add_layer();
+        draw(&mut e, 1000.0, 500.0); // x 1000..1200
+        let all = e.content_bounds(&Affine::IDENTITY).unwrap();
+        assert!(all[0] < 100.0 && all[0] > 80.0 && all[2] > 1200.0 && all[2] < 1220.0, "{all:?}");
+        assert!(all[1] < 100.0 && all[3] > 500.0);
+        // Mapped by the view: doubling it doubles the bounds.
+        let doubled = e.content_bounds(&Affine { a: 2.0, d: 2.0, ..Affine::IDENTITY }).unwrap();
+        assert!((doubled[2] - 2.0 * all[2]).abs() < 1e-3);
+        // Hidden layers don't count.
+        e.set_layer_visible(top, false);
+        let bottom = e.content_bounds(&Affine::IDENTITY).unwrap();
+        assert!(bottom[2] < 400.0, "{bottom:?}");
     }
 }

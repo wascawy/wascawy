@@ -23,7 +23,7 @@ corrosion_add_cxxbridge(wy_bridge CRATE wascawy_ffi FILES lib.rs)
 
 # ---- App --------------------------------------------------------------------
 # The canvas and renderer, shared by the app and its tests.
-set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp)
+set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp exportimage.h exportimage.cpp)
 if(APPLE)
     list(APPEND CANVAS_SOURCES macpen.h macpen.mm macmenu.h macmenu.mm)
 endif()
@@ -60,7 +60,7 @@ qt_add_executable(wascawy MACOSX_BUNDLE main.cpp ${APP_ICON_SOURCES})
 qt_add_qml_module(wascawy
     URI Wascawy
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
-        ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml
+        ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml ShortcutSheet.qml ExportDialog.qml PreferencesDialog.qml
         theme.js icons.js presets.js palettes.js panels.js
     SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp)
 

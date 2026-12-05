@@ -188,7 +188,7 @@ private:
     std::optional<rust::Box<wy::Scene>> m_live;
     rust::Vec<wy::Op> m_liveOps;
     bool m_liveDirty = false;
-    uint64_t m_layersRevision = ~0ull, m_liveRevision = ~0ull;
+    uint64_t m_layersRevision = ~0ull, m_liveRevision = ~0ull, m_imagesRevision = 0;
     std::unique_ptr<QRhiBuffer> m_liveMarker, m_liveChisel, m_livePencil;
 
     // Layer cache: valid for m_cacheView at m_targetSize, with the first

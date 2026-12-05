@@ -48,6 +48,8 @@ Rectangle {
     radius: 7
     border.color: T.panelBorder
     border.width: 1
+    // The canvas's drawing cursor (Preferences) stays off the panels.
+    HoverHandler { cursorShape: Qt.ArrowCursor }
 
     function moveTo(nx, ny) {
         const p = parent

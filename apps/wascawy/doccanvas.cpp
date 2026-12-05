@@ -1,6 +1,7 @@
 #include "doccanvas.h"
 #include "macpen.h"
 #include "thumbnails.h"
+#include "exportimage.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -10,6 +11,12 @@
 #include <QTimer>
 #include <QDateTime>
 #include <QGuiApplication>
+
+#include <QCursor>
+#include <QFile>
+#include <QPainter>
+#include <QPixmap>
+#include <QFileInfo>
 
 #include <algorithm>
 #include <cmath>
@@ -143,6 +150,12 @@ DocCanvas::DocCanvas()
               {QStringLiteral("opacityMin"), 0.0},
               {QStringLiteral("noise"), 0.0},
               {QStringLiteral("eraser"), false}};
+    connect(this, &DocCanvas::modeChanged, this, &DocCanvas::updateCursor);
+    connect(this, &DocCanvas::viewChanged, this, [this] {
+        if (m_scaleBrush)
+            applyTool();
+    });
+    applyTool();
 }
 
 DocCanvas::~DocCanvas()
@@ -256,6 +269,7 @@ void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
     m_thumbTimer->start();
     m_docView = Affine2::from(m_editor->saved_view());
     m_user = {};
+    m_brushZoomFrom = zoom();
     m_drag = Drag::None;
     m_selection = {};
     m_moving = false;
@@ -304,7 +318,7 @@ void DocCanvas::open(const QUrl &url)
         QCoreApplication *app = QCoreApplication::instance();
         if (!app)
             return;
-        QMetaObject::invokeMethod(app, [self, request, name, result] {
+        QMetaObject::invokeMethod(app, [self, request, path, name, result] {
             if (!self || request != self->m_openRequest)
                 return;
             if (!result->editor) {
@@ -314,6 +328,7 @@ void DocCanvas::open(const QUrl &url)
             // Opened files are only overwritten after an explicit Save As.
             self->m_savePath = QUrl();
             self->setEditor(std::move(*result->editor), name);
+            emit self->fileUsed(QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()));
         }, Qt::QueuedConnection);
     }).detach();
 }
@@ -334,6 +349,7 @@ bool DocCanvas::saveAs(const QUrl &url)
     m_modified = false;
     emit savePathChanged();
     emit documentChanged();
+    emit fileUsed(m_savePath);
     setStatus(QString());
     return true;
 }
@@ -521,13 +537,107 @@ void DocCanvas::applyTool()
     t.r = uint8_t(c.red());
     t.g = uint8_t(c.green());
     t.b = uint8_t(c.blue());
-    t.size = float(std::clamp(m_tool.value(QStringLiteral("size")).toDouble(), 0.5, 1000.0));
-    t.size_min = float(std::clamp(m_tool.value(QStringLiteral("sizeMin")).toDouble(), 0.0, 1.0));
+    const auto [size, sensitivity] =
+        scaledPen(std::clamp(m_tool.value(QStringLiteral("size")).toDouble(), 0.5, 1000.0),
+                  std::clamp(m_tool.value(QStringLiteral("sizeMin")).toDouble(), 0.0, 1.0));
+    t.size = float(size);
+    t.size_min = float(sensitivity);
     t.opacity = float(std::clamp(m_tool.value(QStringLiteral("opacity")).toDouble(), 0.0, 1.0));
     t.opacity_min = float(std::clamp(m_tool.value(QStringLiteral("opacityMin")).toDouble(), 0.0, 1.0));
     t.noise = float(m_tool.value(QStringLiteral("noise")).toDouble());
     t.eraser = m_tool.value(QStringLiteral("eraser")).toBool();
     m_editor->set_tool(t);
+    // A new editor (New, Open) starts with the default smoothing.
+    static constexpr uint32_t passes[] = {4, 8, 16, 24};
+    m_editor->set_smoothing(passes[m_smoothing]);
+    updateCursor();
+}
+
+// Mischief's BrushPresets::getBrush with zoom scaling on: both sizes
+// (the largest, and the smallest under light pressure) are multiplied by
+// the zoom, the largest kept within 2–128 and the smallest at most 128.
+std::pair<double, double> DocCanvas::scaledPen(double size, double sensitivity) const
+{
+    if (!m_scaleBrush)
+        return {size, sensitivity};
+    const double z = m_brushZoomFrom > 0 ? zoom() / m_brushZoomFrom : 1.0;
+    const double largest = std::clamp(size * z, 2.0, 128.0);
+    const double smallest = std::min(size * (1 - sensitivity) * z, 128.0);
+    return {largest, std::clamp((largest - smallest) / largest, 0.0, 1.0)};
+}
+
+void DocCanvas::setCursorStyle(int style)
+{
+    style = std::clamp(style, 0, 3);
+    if (style == m_cursorStyle)
+        return;
+    m_cursorStyle = style;
+    updateCursor();
+    emit preferencesChanged();
+}
+
+void DocCanvas::setSmoothing(int level)
+{
+    level = std::clamp(level, 0, 3);
+    if (level == m_smoothing)
+        return;
+    m_smoothing = level;
+    applyTool();
+    emit preferencesChanged();
+}
+
+void DocCanvas::setScaleBrushWithZoom(bool on)
+{
+    if (on == m_scaleBrush)
+        return;
+    m_scaleBrush = on;
+    m_brushZoomFrom = zoom();
+    applyTool();
+    emit preferencesChanged();
+}
+
+// The cursor over the canvas: the preference while drawing (brush, eraser
+// and shapes, as Mischief's _appSetToolCursor), otherwise the arrow.
+void DocCanvas::updateCursor()
+{
+    const bool drawing = m_mode == 0 || m_mode == 8;
+    const int style = drawing ? m_cursorStyle : 3;
+    if (style != 0)
+        m_cursorSize = -1;
+    switch (style) {
+    case 1:
+        setCursor(Qt::CrossCursor);
+        return;
+    case 2:
+        setCursor(Qt::BlankCursor);
+        return;
+    case 3:
+        unsetCursor();
+        return;
+    }
+    // A circle the pen's size: white under black, so it shows on any colour.
+    const double size = scaledPen(std::clamp(m_tool.value(QStringLiteral("size")).toDouble(), 0.5, 1000.0), 0).first;
+    const double d = std::clamp(size, 3.0, 400.0);
+    if (d == m_cursorSize)
+        return;
+    m_cursorSize = d;
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : qApp->devicePixelRatio();
+    const int side = int(std::ceil(d + 4 * dpr)) | 1;
+    QImage img(side, side, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    {
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(Qt::NoBrush);
+        const QPointF centre(side / 2.0, side / 2.0);
+        p.setPen(QPen(QColor(255, 255, 255, 200), 3 * dpr));
+        p.drawEllipse(centre, d / 2, d / 2);
+        p.setPen(QPen(QColor(0, 0, 0, 230), dpr));
+        p.drawEllipse(centre, d / 2, d / 2);
+    }
+    QPixmap pixmap = QPixmap::fromImage(img);
+    pixmap.setDevicePixelRatio(dpr);
+    setCursor(QCursor(pixmap));
 }
 
 void DocCanvas::setMode(int mode)
@@ -560,9 +670,11 @@ void DocCanvas::setView(const Affine2 &v)
     update();
 }
 
+// Mischief's Reset Canvas View: the plain view (no zoom, rotation or
+// pan; _gfxResetCanvasXform), not the view the drawing was saved with.
 void DocCanvas::resetView()
 {
-    m_user = {};
+    m_user = m_docView.inverse();
     emit viewChanged();
     update();
 }
@@ -589,6 +701,48 @@ void DocCanvas::zoomStep(bool in)
     setView(aboutCentre(Affine2::scale(in ? 1.5 : 2.0 / 3.0)) * view());
 }
 
+// Mischief's _appProcessShowScreenRectange: scales `r` (output pixels) to
+// fit the window, without a margin, and centres it, keeping the view's
+// rotation and flips. False if the view's scale ends up out of range
+// (Mischief warns but keeps the view).
+bool DocCanvas::fitOutputRect(const QRectF &r)
+{
+    if (m_moving)
+        finishSelection();
+    const QPointF size = toOutput({width(), 0});
+    if (r.width() <= 0 && r.height() <= 0)
+        return true;
+    if (size.x() <= 0 || size.y() <= 0)
+        return true;
+    const double k = r.width() / size.x() <= r.height() / size.y() ? size.y() / r.height() : size.x() / r.width();
+    const double total = view().uniformScale() * k;
+    const QPointF c = outputCentre();
+    setView(Affine2::translate(c.x(), c.y()) * Affine2::scale(k) * Affine2::translate(-r.center().x(), -r.center().y())
+            * view());
+    return total > 1e-9 && total < 50000;
+}
+
+void DocCanvas::viewAllStrokes()
+{
+    const wy::Rgba b = m_editor->content_bounds(toXf(view()));
+    if (!fitOutputRect(QRectF(QPointF(b.r, b.g), QPointF(b.b, b.a))))
+        flashStatus(QStringLiteral("Maximum zoom reached. Pan around to find strokes or choose a pin."));
+}
+
+void DocCanvas::viewAllPins()
+{
+    // A pin's place is the canvas point it centres in the window.
+    // (QRectF::united skips empty rectangles, so the bounds are kept here.)
+    double x0 = HUGE_VAL, y0 = HUGE_VAL, x1 = -HUGE_VAL, y1 = -HUGE_VAL;
+    for (const wy::PinInfo &pin : m_editor->pins()) {
+        const Affine2 toWindow = view() * Affine2::from(pin.matrix).inverse();
+        x0 = std::min(x0, toWindow.tx), x1 = std::max(x1, toWindow.tx);
+        y0 = std::min(y0, toWindow.ty), y1 = std::max(y1, toWindow.ty);
+    }
+    if (x0 <= x1 && !fitOutputRect(QRectF(QPointF(x0, y0), QPointF(x1, y1))))
+        flashStatus(QStringLiteral("Maximum zoom reached. Pan around to find pins or choose a pin."));
+}
+
 void DocCanvas::zoomAt(QPointF itemPos, double factor)
 {
     const QPointF c = toOutput(itemPos);
@@ -613,7 +767,24 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
         emit pressed();
         m_dragStart = m_dragLast = pos;
         m_dragStartUser = m_user;
-        m_drag = navigate || m_spaceHeld ? Drag::Pan
+        m_layerTool = m_mode;
+        // Space + drag: Mischief's continuous transforms
+        // (_appProcessStartXformShortcut): pan, with Cmd/Ctrl zoom, with
+        // Shift rotate; the active layer instead of the view when a layer
+        // tool is chosen.
+        const bool layerTool = m_mode >= 4 && m_mode <= 6;
+        Drag space = Drag::Pan;
+        if (m_spaceHeld) {
+            const Qt::KeyboardModifiers mods = m_modifiers; // of this press
+            const int kind = mods & Qt::ControlModifier ? 1 : mods & Qt::ShiftModifier ? 3 : 2; // zoom, rotate, pan
+            space = kind == 1 ? Drag::Zoom : kind == 3 ? Drag::Rotate : Drag::Pan;
+            if (layerTool) {
+                space = Drag::Layer;
+                m_layerTool = kind == 1 ? 4 : kind == 3 ? 6 : 5;
+            }
+        }
+        m_drag = navigate                ? Drag::Pan
+                 : m_spaceHeld           ? space
                  : m_mode == 1           ? Drag::Zoom
                  : m_mode == 2           ? Drag::Pan
                  : m_mode == 3           ? Drag::Rotate
@@ -872,7 +1043,9 @@ DocCanvas::Handle DocCanvas::handleAt(QPointF o, QPointF *corner) const
         const QPointF d = local - QPointF(sign.x() * w, sign.y() * h);
         const double dist = std::hypot(d.x(), d.y());
         const bool outside = std::abs(local.x()) > w || std::abs(local.y()) > h;
-        if (dist <= grab || (outside && dist <= turn)) {
+        // Images are placed by moving and scaling only (Mischief stores an
+        // angle for them, but its units aren't known).
+        if (dist <= grab || (outside && dist <= turn && !m_placing)) {
             *corner = sign;
             return dist <= grab ? Handle::Scale : Handle::Rotate;
         }
@@ -888,6 +1061,11 @@ void DocCanvas::selectPointer(Phase phase, QPointF pos)
     if (phase == Phase::Press) {
         QPointF corner;
         const Handle h = handleAt(o, &corner);
+        if (h == Handle::Outside && m_placing) { // done placing the image
+            finishSelection();
+            m_drag = Drag::None;
+            return;
+        }
         if (h == Handle::Outside) { // a new selection
             finishSelection();
             m_drag = Drag::Select;
@@ -952,7 +1130,10 @@ void DocCanvas::selectPointer(Phase phase, QPointF pos)
     const double sx = b.size.width() / m_box0.size.width(), sy = b.size.height() / m_box0.size.height();
     const Affine2 xf = Affine2::translate(b.centre.x(), b.centre.y()) * Affine2::rotate(b.angle)
                        * Affine2{sx, 0, 0, sy, 0, 0} * Affine2::translate(-m_box0.centre.x(), -m_box0.centre.y());
-    m_editor->set_selection_transform(toXf(xf), float((sx + sy) / 2));
+    if (m_placing)
+        m_editor->place_image(float(b.centre.x()), float(b.centre.y()), float(b.size.width()), float(b.size.height()));
+    else
+        m_editor->set_selection_transform(toXf(xf), float((sx + sy) / 2));
     emit selectionChanged();
     if (phase == Phase::Release)
         edited();
@@ -985,7 +1166,16 @@ void DocCanvas::finishSelection()
 {
     if (m_moving) {
         m_moving = false;
-        m_editor->end_selection_transform();
+        if (m_placing) {
+            m_placing = false;
+            m_editor->finish_placing();
+            if (m_mode != m_modeBeforePlacing) { // back to the tool before
+                m_mode = m_modeBeforePlacing;
+                emit modeChanged();
+            }
+        } else {
+            m_editor->end_selection_transform();
+        }
         edited();
     }
     if (m_drag == Drag::Selection || m_drag == Drag::Select)
@@ -1062,7 +1252,7 @@ void DocCanvas::pick(QPointF pos)
 Affine2 DocCanvas::layerDrag(QPointF pos, double *zoomScale) const
 {
     const QPointF c = outputCentre(), a = toOutput(m_dragStart), b = toOutput(pos);
-    switch (m_mode) {
+    switch (m_layerTool) {
     case 4: {
         const double k = std::pow(1.01, m_dragStart.y() - pos.y());
         *zoomScale = k;
@@ -1246,4 +1436,110 @@ void DocCanvas::keyReleaseEvent(QKeyEvent *e)
         return;
     }
     QQuickRhiItem::keyReleaseEvent(e);
+}
+
+namespace {
+QString localPath(const QUrl &url)
+{
+    return url.isLocalFile() ? url.toLocalFile() : url.toString();
+}
+} // namespace
+
+bool DocCanvas::saveSelectionAs(const QUrl &url)
+{
+    if (m_selection.isEmpty() || m_moving)
+        return false;
+    QString path = localPath(url);
+    if (!path.endsWith(QLatin1String(".art"), Qt::CaseInsensitive))
+        path += QLatin1String(".art");
+    try {
+        if (!m_editor->save_selection(path.toStdString(), toXf(view()), rectOf(m_selection))) {
+            flashStatus(QStringLiteral("Nothing is in the selection"));
+            return false;
+        }
+    } catch (const rust::Error &e) {
+        setStatus(QStringLiteral("Couldn't save: ") + QString::fromUtf8(e.what()));
+        return false;
+    }
+    emit fileUsed(QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()));
+    // Mischief: "Saving selection does not save pins. Sorry."
+    if (!m_editor->pins().empty())
+        flashStatus(QStringLiteral("Saved without pins: they aren't saved with a selection"));
+    return true;
+}
+
+QSize DocCanvas::exportSize() const
+{
+    const QPointF s = toOutput({width(), 0});
+    return QSize(qRound(s.x()), qRound(s.y()));
+}
+
+bool DocCanvas::exportImage(const QUrl &url, int w, int h)
+{
+    if (m_moving)
+        finishSelection();
+    const QSize window = exportSize();
+    if (w <= 0 || h <= 0 || window.isEmpty())
+        return false;
+    QString path = localPath(url);
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix != QLatin1String("png") && suffix != QLatin1String("jpg") && suffix != QLatin1String("jpeg"))
+        path += QLatin1String(".png");
+    QString error;
+    const Affine2 v = Affine2::scale(double(w) / window.width()) * view();
+    QImage img = renderSceneImage(m_editor->snapshot(), &v, QSize(w, h), &error);
+    if (img.isNull()) {
+        setStatus(QStringLiteral("Couldn't export: ") + error);
+        return false;
+    }
+    // Quality 95 for JPEG; PNG keeps Qt's default compression (its
+    // "quality" is the inverse of compression). The paper is opaque, so
+    // JPEG's lack of alpha doesn't matter.
+    const bool jpeg = QFileInfo(path).suffix().toLower() != QLatin1String("png");
+    if (!img.save(path, nullptr, jpeg ? 95 : -1)) {
+        setStatus(QStringLiteral("Couldn't write ") + path);
+        return false;
+    }
+    flashStatus(QStringLiteral("Exported %1").arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+void DocCanvas::importImage(const QUrl &url)
+{
+    const QString path = localPath(url);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        setStatus(QStringLiteral("Couldn't open ") + QFileInfo(path).fileName());
+        return;
+    }
+    if (file.size() > 140000000) { // Mischief's limit
+        flashStatus(QStringLiteral("The image file is too large!"));
+        return;
+    }
+    const QByteArray data = file.readAll();
+    finishPolyline(true);
+    finishSelection();
+    // Centred in the window (shrunk to 95% of it if larger), like Mischief.
+    const QSize window = exportSize();
+    wy::Rgba at{};
+    try {
+        at = m_editor->import_image(toXf(view()),
+                                    rust::Slice<const uint8_t>(reinterpret_cast<const uint8_t *>(data.constData()),
+                                                               size_t(data.size())),
+                                    float(window.width()), float(window.height()));
+    } catch (const rust::Error &e) {
+        flashStatus(QString::fromUtf8(e.what()));
+        return;
+    }
+    // Placed with the selection handles (Mischief's place-image mode).
+    m_modeBeforePlacing = m_mode;
+    if (m_mode != 9) {
+        m_mode = 9;
+        emit modeChanged();
+    }
+    m_placing = m_moving = true;
+    m_box0 = m_box = Box{QPointF(at.r, at.g), QSizeF(at.b, at.a), 0};
+    m_selection = QRectF(at.r - at.b / 2, at.g - at.a / 2, at.b, at.a);
+    emit selectionChanged();
+    edited();
 }

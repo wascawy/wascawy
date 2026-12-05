@@ -63,6 +63,17 @@ class DocCanvas : public QQuickRhiItem
     // Whether the selection is being moved (its handles show).
     Q_PROPERTY(bool movingSelection READ movingSelection NOTIFY selectionChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY selectionChanged)
+    // Preferences, as in Mischief's dialog. Cursor while drawing (brush and
+    // shapes): 0 brush size (a circle the pen's size), 1 crosshair, 2 none,
+    // 3 system arrow.
+    Q_PROPERTY(int cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY preferencesChanged)
+    // Freehand curve smoothing: 0 default, 1 smooth, 2 smoother, 3 smoothest
+    // (4, 8, 16 or 24 curve-fit passes, as Mischief's gfxSetCanvasAttrs).
+    Q_PROPERTY(int smoothing READ smoothing WRITE setSmoothing NOTIFY preferencesChanged)
+    // Scale brush width with canvas zoom: the pen's sizes follow the zoom
+    // from when this was turned on (or the drawing opened), kept within
+    // 2–128 px (Mischief's BrushPresets::getBrush).
+    Q_PROPERTY(bool scaleBrushWithZoom READ scaleBrushWithZoom WRITE setScaleBrushWithZoom NOTIFY preferencesChanged)
 
 public:
     DocCanvas();
@@ -89,6 +100,12 @@ public:
     QVariantList selection() const;
     bool movingSelection() const { return m_moving; }
     bool canPaste() const;
+    int cursorStyle() const { return m_cursorStyle; }
+    void setCursorStyle(int style);
+    int smoothing() const { return m_smoothing; }
+    void setSmoothing(int level);
+    bool scaleBrushWithZoom() const { return m_scaleBrush; }
+    void setScaleBrushWithZoom(bool on);
 
     int thumbRevision() const { return m_thumbRevision; }
     // image://thumb URL of a layer's thumbnail (changes when it does).
@@ -105,6 +122,12 @@ public:
     Q_INVOKABLE void flipCanvas(bool horizontally);
     // Mischief's + / − keys: zoom ×1.5 or ×⅔ about the window centre.
     Q_INVOKABLE void zoomStep(bool in);
+    // Mischief's View All Strokes: fits the visible layers' drawing to the
+    // window, keeping the rotation.
+    Q_INVOKABLE void viewAllStrokes();
+    // Mischief's A key: fits the pins' places (the points they centre) to
+    // the window.
+    Q_INVOKABLE void viewAllPins();
     Q_INVOKABLE void addLayer();
     Q_INVOKABLE void setLayerVisible(int layer, bool visible);
     Q_INVOKABLE void setLayerOpacity(int layer, qreal opacity);
@@ -128,6 +151,18 @@ public:
     // a press inside it does, so its handles show (Mischief:
     // appProcessInitXformSelection). Does nothing without a selection.
     Q_INVOKABLE void transformSelection();
+    // File ▸ Save Selection As: what every layer has inside the selection,
+    // in place, as a new document (Mischief's _gfxSaveCanvasRegion).
+    Q_INVOKABLE bool saveSelectionAs(const QUrl &url);
+    // File ▸ Export: the window's size in pixels (the export's default), and
+    // the current view rendered at `width` × `height` (the window's view
+    // scaled by width ÷ window width) to a PNG or JPEG file.
+    Q_INVOKABLE QSize exportSize() const;
+    Q_INVOKABLE bool exportImage(const QUrl &url, int width, int height);
+    // File ▸ Import Image: a PNG or JPEG on a new layer, centred, with the
+    // selection handles to move and scale it (Mischief's place-image mode)
+    // until a click outside, Return or Escape.
+    Q_INVOKABLE void importImage(const QUrl &url);
     Q_INVOKABLE void goToPin(int index);
     Q_INVOKABLE void addPin();
     Q_INVOKABLE void removePin(int index);
@@ -145,6 +180,9 @@ signals:
     void modeChanged();
     void viewChanged();
     void pressed();
+    // A file was opened or saved (for Open Recent).
+    void fileUsed(const QUrl &url);
+    void preferencesChanged();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
@@ -196,12 +234,17 @@ private:
     QPointF toOutput(QPointF itemPos) const;
     QPointF outputCentre() const;
     void zoomAt(QPointF itemPos, double factor);
+    bool fitOutputRect(const QRectF &r);
     // `xf` (output pixels) about the window centre: T(c) · xf · T(−c).
     Affine2 aboutCentre(const Affine2 &xf) const;
     void panBy(QPointF itemDelta);
     void setStatus(const QString &s);
     void setEditor(rust::Box<wy::Editor> editor, const QString &name);
     void applyTool();
+    // The pen's sizes after Scale Brush Width with Canvas Zoom: size (px)
+    // and pressure sensitivity.
+    std::pair<double, double> scaledPen(double size, double sensitivity) const;
+    void updateCursor();
     void flashStatus(const QString &s);
     // Renders thumbnails of layers that changed, on a worker thread.
     void updateThumbnails();
@@ -229,6 +272,7 @@ private:
 
     Drag m_drag = Drag::None;
     Affine2 m_layerPreview; // while dragging a layer tool
+    int m_layerTool = 0;    // the layer drag's tool (4 scale, 5 move, 6 rotate)
     int m_shapeKind = 1;
     QPointF m_shapeAnchor;              // output pixels
     std::vector<float> m_polyPoints;    // x, y, pressure; dragging moves the last
@@ -239,6 +283,13 @@ private:
     // Selection, output pixels (y up); empty if none.
     QRectF m_selection;
     bool m_moving = false;      // moving it (the editor holds the cut and paste)
+    bool m_placing = false;     // ...or an imported image (m_moving is set too)
+    int m_modeBeforePlacing = 0;
+    int m_cursorStyle = 3;
+    int m_smoothing = 0;
+    bool m_scaleBrush = false;
+    double m_brushZoomFrom = 1; // the zoom the pen's sizes are relative to
+    double m_cursorSize = -1;   // the brush-size cursor's diameter (device px)
     Box m_box0, m_box, m_boxAtPress;
     Handle m_handle = Handle::Outside;
     QPointF m_handleCorner;     // the dragged corner, as signs (±1, ±1)

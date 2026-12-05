@@ -10,10 +10,10 @@ Item {
     required property var app
     required property var canvas
 
-    ColorPanel { id: colorPanel; app: layer.app; fit: 0.5; visible: app.panelsVisible; squeeze: layer.squeeze(0) }
-    BrushPanel { id: brushPanel; app: layer.app; fit: 0.5; dockBottom: true; visible: app.panelsVisible; squeeze: layer.squeeze(1) }
-    ToolStrip { id: toolStrip; app: layer.app; canvas: layer.canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible; squeeze: layer.squeeze(2) }
-    LayersPanel { id: layersPanel; app: layer.app; canvas: layer.canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible; squeeze: layer.squeeze(3) }
+    ColorPanel { id: colorPanel; app: layer.app; fit: 0.5; visible: app.panelsVisible && app.showColorPanel; squeeze: layer.squeeze(0) }
+    BrushPanel { id: brushPanel; app: layer.app; fit: 0.5; dockBottom: true; visible: app.panelsVisible && app.showBrushPanel; squeeze: layer.squeeze(1) }
+    ToolStrip { id: toolStrip; app: layer.app; canvas: layer.canvas; fit: 0.7; dockRight: true; visible: app.panelsVisible && app.showToolbar; squeeze: layer.squeeze(2) }
+    LayersPanel { id: layersPanel; app: layer.app; canvas: layer.canvas; fit: 0.667; dockRight: true; dockBottom: true; expanded: true; visible: app.panelsVisible && app.showLayerPanel; squeeze: layer.squeeze(3) }
 
     // Panels that would run into each other shrink to fit (panels.js).
     readonly property var panelInfo: [colorPanel, brushPanel, toolStrip, layersPanel].map(p => ({
@@ -27,7 +27,7 @@ Item {
     Rectangle {
         id: flyout
         property bool blocksPen: true
-        visible: app.flyoutAnchor !== null && app.panelsVisible && !brushPanel.expanded
+        visible: app.flyoutAnchor !== null && brushPanel.visible && !brushPanel.expanded
         readonly property point at: app.flyoutAnchor
             ? app.flyoutAnchor.mapToItem(layer, app.flyoutAnchor.width, 0) : Qt.point(0, 0)
         scale: brushPanel.scale

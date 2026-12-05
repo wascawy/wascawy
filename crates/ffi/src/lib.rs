@@ -122,6 +122,10 @@ mod ffi {
         fn open_editor(path: &str) -> Result<Box<Editor>>;
         /// Writes the document, saving `view` (canvas → output pixels).
         fn save(self: &mut Editor, path: &str, view: Xf) -> Result<()>;
+        /// Save Selection As: writes what every layer has inside `rect`
+        /// (output pixels, y up, for `view`) as a new document, with `view`
+        /// as its view. False (nothing written) if nothing is selected.
+        fn save_selection(self: &Editor, path: &str, view: Xf, rect: Rgba) -> Result<bool>;
         /// The view saved in the document.
         fn saved_view(self: &Editor) -> Xf;
         /// Bumped when the document's scene changes / when the live stroke does.
@@ -186,6 +190,9 @@ mod ffi {
         fn clear_active_layer(self: &mut Editor) -> bool;
         fn clear_canvas(self: &mut Editor) -> bool;
         fn merge_active_layer_down(self: &mut Editor) -> bool;
+        /// The visible layers' content in output pixels for the view:
+        /// x0, y0, x1, y1 as r, g, b, a (all 0 if there's none).
+        fn content_bounds(self: &Editor, view: Xf) -> Rgba;
         /// Selections: `rect` is x, y, w, h in output pixels (y up) for
         /// the view. Copy and cut are false for a hidden layer or an empty
         /// selection.
@@ -202,6 +209,17 @@ mod ffi {
         fn set_selection_transform(self: &mut Editor, xf: Xf, zoom: f32);
         fn end_selection_transform(self: &mut Editor) -> bool;
         fn moving_selection(self: &Editor) -> bool;
+        /// Imports a PNG or JPEG file's bytes onto a new layer, centred in
+        /// a window of `width` × `height` output pixels (shrunk to fit
+        /// 95% of it). Returns the placed centre and size (x, y, w, h in
+        /// output pixels); errors carry the message to show.
+        fn import_image(self: &mut Editor, view: Xf, data: &[u8], width: f32, height: f32) -> Result<Rgba>;
+        /// Moves or scales the image being placed (centre and size).
+        fn place_image(self: &mut Editor, cx: f32, cy: f32, w: f32, h: f32);
+        fn finish_placing(self: &mut Editor);
+        fn placing_image(self: &Editor) -> bool;
+        /// Bumped whenever the embedded images change.
+        fn images_revision(self: &Editor) -> u64;
         fn pins(self: &Editor) -> Vec<PinInfo>;
         fn add_pin(self: &mut Editor, name: &str, matrix: Xf) -> bool;
         fn remove_pin(self: &mut Editor, index: usize);
@@ -304,6 +322,14 @@ fn new_editor() -> Box<Editor> {
     Box::new(Editor(editor::Editor::new()))
 }
 
+/// Writes to a temporary file first so a failed save can't truncate an
+/// existing drawing.
+fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let tmp = format!("{path}.wascawy-tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("{path}: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
+}
+
 fn open_editor(path: &str) -> Result<Box<Editor>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     editor::Editor::from_bytes(&bytes).map(|e| Box::new(Editor(e))).map_err(|e| format!("{path}: {e}"))
@@ -311,12 +337,13 @@ fn open_editor(path: &str) -> Result<Box<Editor>, String> {
 
 impl Editor {
     fn save(&mut self, path: &str, view: ffi::Xf) -> Result<(), String> {
-        let bytes = self.0.to_bytes(&affine(&view));
-        // Write to a temporary file first so a failed save can't truncate
-        // an existing drawing.
-        let tmp = format!("{path}.wascawy-tmp");
-        std::fs::write(&tmp, bytes).map_err(|e| format!("{path}: {e}"))?;
-        std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
+        write_file(path, &self.0.to_bytes(&affine(&view)))
+    }
+    fn save_selection(&self, path: &str, view: ffi::Xf, rect: ffi::Rgba) -> Result<bool, String> {
+        let view = affine(&view);
+        let Some(mut doc) = self.0.selection_document(&view, [rect.r, rect.g, rect.b, rect.a]) else { return Ok(false) };
+        write_file(path, &doc.to_bytes(&view))?;
+        Ok(true)
     }
     fn saved_view(&self) -> ffi::Xf {
         xf(&Affine::from_matrix(&self.0.document().view_matrix))
@@ -470,6 +497,10 @@ impl Editor {
     fn merge_active_layer_down(&mut self) -> bool {
         self.0.merge_active_layer_down()
     }
+    fn content_bounds(&self, view: ffi::Xf) -> ffi::Rgba {
+        let [r, g, b, a] = self.0.content_bounds(&affine(&view)).map_or([0.0; 4], |b| b.map(|v| v as f32));
+        ffi::Rgba { r, g, b, a }
+    }
     fn copy_selection(&mut self, view: ffi::Xf, rect: ffi::Rgba) -> bool {
         self.0.copy_selection(&affine(&view), [rect.r, rect.g, rect.b, rect.a])
     }
@@ -496,6 +527,27 @@ impl Editor {
     }
     fn moving_selection(&self) -> bool {
         self.0.moving_selection()
+    }
+    fn import_image(&mut self, view: ffi::Xf, data: &[u8], width: f32, height: f32) -> Result<ffi::Rgba, String> {
+        use wascawy_engine::editor::ImportError;
+        match self.0.import_image(&affine(&view), data.to_vec(), (width, height)) {
+            Ok([r, g, b, a]) => Ok(ffi::Rgba { r, g, b, a }),
+            // Mischief's messages.
+            Err(ImportError::TooManyLayers) => Err("The number of available layers has been exceeded".into()),
+            Err(ImportError::Unsupported) => Err("An unsupported image file has been selected".into()),
+        }
+    }
+    fn place_image(&mut self, cx: f32, cy: f32, w: f32, h: f32) {
+        self.0.place_image((cx, cy), (w, h))
+    }
+    fn finish_placing(&mut self) {
+        self.0.finish_placing()
+    }
+    fn placing_image(&self) -> bool {
+        self.0.placing_image()
+    }
+    fn images_revision(&self) -> u64 {
+        self.0.images_revision()
     }
     fn pins(&self) -> Vec<ffi::PinInfo> {
         self.0.pins().iter().map(|p| ffi::PinInfo { name: p.name.clone(), matrix: xf(&Affine::from_matrix(&p.matrix)) }).collect()

@@ -33,21 +33,42 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   (saved views).
 - Input: pen (window tablet events, plus the macOS native fallback when Qt
   delivers the pen as a mouse) or left mouse button. Middle button or
-  Space + drag pans; two-finger scroll pans; pinch or Cmd/Ctrl + scroll
+  Space + drag pans (Space + Cmd/Ctrl + drag zooms, Space + Shift + drag
+  rotates; with a layer tool chosen they move, scale or rotate the
+  layer); two-finger scroll pans; pinch or Cmd/Ctrl + scroll
   zooms. Keys follow Mischief's shortcut sheet: B brush, E eraser, I colour
   picker, U shapes, M selection, Z zoom, H pan, R rotate, + / − zoom in
   and out, Tab hides the interface; pins: P new, L next, J previous,
   Cmd+L last, Cmd+J first.
+- Brush keys: `[` or X smaller, `]` or C larger (1 px), 1–9 and 0 set
+  the opacity to 10–90% and 100%; A fits all pins in the window.
 - Menus follow Mischief's (see `docs/re-notes.md`, "Menus and
-  shortcuts"; Cmd is Ctrl on Linux): File (New, Open, Save, Save As; Quit
-  on Linux), Edit (Undo, Redo, Clear Canvas, Reset Canvas View Cmd+R
-  (Cmd+0 also works), Flip Canvas Horizontally/Vertically Cmd+F/U,
-  Deselect, Cut, Copy, Paste, Transform Selection Cmd+T), Layers (New
-  Layer Shift+Cmd+N, Delete Layer, Flip Layer Horizontally/Vertically
-  Shift+Cmd+F/U, Move Layer Up/Down Cmd+]/[, Merge Layer Down
-  Shift+Cmd+E), Window
-  (Hide Interface, Panel Size) and Help (About; in the application menu on
-  macOS). New, Open and Quit offer to save unsaved changes first.
+  shortcuts"; Cmd is Ctrl on Linux): File (New, Open, Open Recent (five
+  files), Save, Save As, Save Selection As (every layer's part of the
+  selection, in place, as a new drawing), Import Image Cmd+I (a PNG or
+  JPEG on a new layer, centred, shrunk to 95% of the window if larger;
+  drag it or its corners, then click outside or press Return), Export
+  Image Cmd+E (the
+  current view as PNG or JPEG, sized in pixels or inches at a
+  resolution); Quit on Linux), Edit (Undo, Redo, Clear Canvas,
+  Reset Canvas View Cmd+R (the plain view: no zoom, rotation or pan, as
+  Mischief; Cmd+0 also works), View All Strokes
+  Shift+Cmd+R, Flip Canvas Horizontally/Vertically Cmd+F/U, Deselect,
+  Cut, Copy, Paste, Transform Selection Cmd+T, Restore Defaults ▸
+  Brushes, Layout, All), Layers (New Layer Shift+Cmd+N, Delete Layer,
+  Flip Layer Horizontally/Vertically Shift+Cmd+F/U, Move Layer Up/Down
+  Cmd+]/[, Merge Layer Down Shift+Cmd+E), Window (Activate Window Opacity
+  Cmd+W, a see-through window for tracing, with > / < to change it;
+  Hide Interface, Restore Layout, Color/Brush/Layer Panel and Toolbar toggles, Panel
+  Size) and Help (Wascawy Help opens this README, Shortcut Keys shows a
+  sheet of keys, About; About is in the application menu on macOS).
+  Preferences (Cmd+K; application menu on macOS, end of Edit on Linux):
+  the cursor while drawing (brush size circle, crosshair, none or the
+  system arrow), freehand curve smoothing (Default, Smooth, Smoother,
+  Smoothest: 4, 8, 16 or 24 curve-fit passes, as Mischief), and Scale
+  Brush Width with Canvas Zoom (the pen's sizes follow the zoom from when
+  it was turned on or the drawing opened, within 2–128 px). New,
+  Open and Quit offer to save unsaved changes first.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never
   overwritten until you choose Save As.
@@ -56,7 +77,7 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   Panels stay inside the window, and two panels that would run into each
   other (one above the other, or side by side) shrink together just
   enough to fit, down to half size, when the window is small.
-- Brush slots, swatches, the colour and panel size are kept in the app's preferences
+- Brush slots, swatches, the colour, panel size and Preferences are kept in the app's settings
   (Qt `Settings`).
 
 Checked 2026-12-02 on macOS: drawing with Apple Pencil via Sidecar and
@@ -103,6 +124,10 @@ on macOS and `target/wascawy-build/wascawy` on Linux; the commands below
 use the macOS path.
 
 `--screenshot out.png [file.art]` saves an image of the window after start-up.
+`WASCAWY_SETTINGS=<name>` keeps the settings (brushes, panels, recent
+files) under another name, so checks don't change the real ones; on
+macOS they land in `com.wascawy.<name>.plist` (remove it with
+`defaults delete com.wascawy.<name>`).
 
 Checked 2026-12-03 on Linux (Fedora 45 distrobox, Qt 6.11.2, Wayland): builds
 and starts (`--screenshot`). Pen drawing, open/save and `--export` have not

@@ -21,6 +21,15 @@ ApplicationWindow {
     visible: true
     color: "white"
     title: canvas.documentName + (canvas.modified ? " — Edited" : "")
+    // Window ▸ Activate Window Opacity: a see-through window for tracing
+    // what's behind it (Mischief: setAlphaValue:, 0.4 to 1 in steps of
+    // 0.05). Not every desktop supports it (Wayland doesn't).
+    property bool seeThrough: false
+    opacity: seeThrough ? layout.windowOpacity : 1
+    function stepWindowOpacity(delta) {
+        if (seeThrough)
+            layout.windowOpacity = Math.round(Math.max(0.4, Math.min(1, layout.windowOpacity + delta)) * 20) / 20
+    }
 
     // ---- Pen state: six brush and six eraser slots, one shared colour ----
     property var brushSlots: Presets.brushes.slice()
@@ -36,6 +45,11 @@ ApplicationWindow {
     property int activePalette: 0
     readonly property var swatches: palettes[Math.min(activePalette, palettes.length - 1)].colors
     property bool panelsVisible: true
+    // Window ▸ Color Panel, Brush Panel, Layer Panel, Toolbar.
+    readonly property bool showColorPanel: layout.colorPanel
+    readonly property bool showBrushPanel: layout.brushPanel
+    readonly property bool showLayerPanel: layout.layerPanel
+    readonly property bool showToolbar: layout.toolbar
     // Panel size: 1 matches Mischief; 1.5 and 2 are larger.
     property real uiScale: settings.panelSize
     readonly property var slots: erasing ? eraserSlots : brushSlots
@@ -161,6 +175,90 @@ ApplicationWindow {
         property string color: "#000000"
         property real panelSize: 1
     }
+    // Panel visibility (Window menu), kept between runs.
+    Settings {
+        id: layout
+        category: "layout"
+        property bool colorPanel: true
+        property bool brushPanel: true
+        property bool layerPanel: true
+        property bool toolbar: true
+        // The see-through window's opacity (Mischief's default isn't known).
+        property real windowOpacity: 0.7
+    }
+    // Preferences (Cmd+K), kept between runs; see PreferencesDialog.qml.
+    Settings {
+        id: prefs
+        category: "preferences"
+        property int cursor: 3 // system arrow, Mischief's default
+        property int smoothing: 0
+        property bool scaleBrushWithZoom: false
+    }
+    // File ▸ Open Recent: up to five files, most recent first.
+    Settings {
+        id: recent
+        category: "files"
+        property string recent: "[]"
+    }
+    readonly property int maxRecent: 5
+    property var recentFiles: {
+        try {
+            const list = JSON.parse(recent.recent)
+            return Array.isArray(list) ? list.filter(f => typeof f === "string") : []
+        } catch (e) {
+            return []
+        }
+    }
+    function noteRecent(url) {
+        const u = url.toString()
+        if (u === "")
+            return
+        recent.recent = JSON.stringify([u].concat(recentFiles.filter(f => f !== u)).slice(0, maxRecent))
+    }
+    function clearRecent() {
+        recent.recent = "[]"
+    }
+    function fileLabel(u) {
+        const s = decodeURIComponent(u.toString())
+        return s.substring(s.lastIndexOf("/") + 1)
+    }
+
+    // Edit ▸ Restore Defaults (Mischief's PreferenceMgr::reset).
+    function restoreBrushes() {
+        brushSlots = Presets.brushes.slice()
+        eraserSlots = Presets.erasers.slice()
+        brushIndex = 0
+        eraserIndex = 0
+        settings.brushes = ""
+        settings.erasers = ""
+    }
+    // Window ▸ Restore Layout: interface on, every panel shown, back in
+    // its corner at its default form (reloading the panels resets them).
+    function restoreLayout() {
+        panelsVisible = true
+        layout.colorPanel = true
+        layout.brushPanel = true
+        layout.layerPanel = true
+        layout.toolbar = true
+        reloadPanels()
+    }
+    // All: brushes and layout, plus the pen (black brush) and tool. The
+    // palettes are the user's own colours, so they stay.
+    function restoreAll() {
+        restoreBrushes()
+        restoreLayout()
+        erasing = false
+        penColor = "black"
+        canvas.mode = 0
+    }
+
+    // Brush keys from Mischief's shortcut sheet: [ / X and ] / C change
+    // the width by a pixel (_hotkeyDecrease/IncreasePenWidth), 1–9 and 0
+    // set the opacity to 10–90% and 100% (_hotkeyPenOpacity0..9).
+    function stepBrushSize(delta) {
+        setMaxSize(Math.max(1, Math.min(200, Math.round(slot.size) + delta)))
+    }
+
     Component.onCompleted: {
         try {
             if (settings.brushes) brushSlots = JSON.parse(settings.brushes)
@@ -179,6 +277,9 @@ ApplicationWindow {
         id: canvas
         anchors.fill: parent
         focus: true
+        cursorStyle: prefs.cursor
+        smoothing: prefs.smoothing
+        scaleBrushWithZoom: prefs.scaleBrushWithZoom
         onColorPicked: c => { app.penColor = c; app.erasing = false }
         tool: ({
             kind: app.slot.kind,
@@ -191,6 +292,7 @@ ApplicationWindow {
             eraser: app.erasing
         })
         onPressed: app.flyoutAnchor = null
+        onFileUsed: url => app.noteRecent(url)
         Component.onCompleted: if (initialFile.toString() !== "") open(initialFile)
     }
 
@@ -251,14 +353,18 @@ ApplicationWindow {
         anchors.fill: parent
         Component.onCompleted: setSource(app.panelsUrl(), { app: app, canvas: canvas })
     }
+    function reloadPanels() {
+        flyoutAnchor = null
+        panels.source = ""
+        if (devReload)
+            devReload.clearCache()
+        panels.setSource(panelsUrl(), { app: app, canvas: canvas })
+    }
     Connections {
         target: devReload
         enabled: devReload !== null
         function onChanged() {
-            app.flyoutAnchor = null
-            panels.source = ""
-            devReload.clearCache()
-            panels.setSource(app.panelsUrl(), { app: app, canvas: canvas })
+            app.reloadPanels()
             console.info("panels reloaded")
         }
     }
@@ -285,20 +391,43 @@ ApplicationWindow {
     // Zoom in / out, like Mischief's + and − (= is + without Shift).
     Shortcut { sequences: ["+", "="]; onActivated: canvas.zoomStep(true) }
     Shortcut { sequence: "-"; onActivated: canvas.zoomStep(false) }
+    Shortcut { sequence: "A"; onActivated: canvas.viewAllPins() }
+    Shortcut { sequences: ["[", "X"]; onActivated: app.stepBrushSize(-1) }
+    Shortcut { sequences: ["]", "C"]; onActivated: app.stepBrushSize(1) }
+    Repeater {
+        model: 10
+        Item {
+            required property int index
+            Shortcut { sequence: String(index); onActivated: app.updateSlot({ opacity: index === 0 ? 1 : index / 10 }) }
+        }
+    }
 
     // Menu commands. Their shortcuts are registered by the Actions
     // themselves, so they work whether or not a menu bar is shown.
     readonly property bool macOS: Qt.platform.os === "osx"
     Action { id: aboutAction; text: "About Wascawy"; onTriggered: aboutDialog.open() }
+    // On macOS Qt moves this to the application menu (by its text).
+    Action {
+        id: preferencesAction; text: "Preferences…"; shortcut: "Ctrl+K"
+        onTriggered: preferencesDialog.show(prefs.cursor, prefs.smoothing, prefs.scaleBrushWithZoom)
+    }
     Action { id: quitAction; text: "Quit"; shortcut: StandardKey.Quit; onTriggered: app.quit() }
     Action { id: newAction; text: "New"; shortcut: StandardKey.New; onTriggered: app.confirmUnsaved(() => canvas.newDocument()) }
     Action { id: openAction; text: "Open…"; shortcut: StandardKey.Open; onTriggered: app.confirmUnsaved(() => openDialog.open()) }
     Action { id: saveAction; text: "Save"; shortcut: StandardKey.Save; onTriggered: app.save() }
     Action { id: saveAsAction; text: "Save As…"; shortcut: StandardKey.SaveAs; onTriggered: saveDialog.open() }
+    Action {
+        id: saveSelectionAction; text: "Save Selection As…"
+        enabled: canvas.selection.length > 0 && !canvas.movingSelection
+        onTriggered: saveSelectionDialog.open()
+    }
+    Action { id: importAction; text: "Import Image…"; shortcut: "Ctrl+I"; onTriggered: importDialog.open() }
+    Action { id: exportAction; text: "Export Image…"; shortcut: "Ctrl+E"; onTriggered: exportDialog.show(canvas.exportSize()) }
     Action { id: undoAction; text: "Undo"; shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
     Action { id: redoAction; text: "Redo"; shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
     Action { id: clearCanvasAction; text: "Clear Canvas"; onTriggered: canvas.clearCanvas() }
     Action { id: resetViewAction; text: "Reset Canvas View"; shortcut: "Ctrl+R"; onTriggered: canvas.resetView() }
+    Action { id: viewAllAction; text: "View All Strokes"; shortcut: "Ctrl+Shift+R"; onTriggered: canvas.viewAllStrokes() }
     Action { id: flipCanvasHAction; text: "Flip Canvas Horizontally"; shortcut: "Ctrl+F"; onTriggered: canvas.flipCanvas(true) }
     Action { id: flipCanvasVAction; text: "Flip Canvas Vertically"; shortcut: "Ctrl+U"; onTriggered: canvas.flipCanvas(false) }
     Action {
@@ -344,6 +473,18 @@ ApplicationWindow {
         onTriggered: app.panelsVisible = !app.panelsVisible
     }
     ActionGroup { id: panelSizeGroup }
+    Action { id: seeThroughAction; text: "Activate Window Opacity"; shortcut: "Ctrl+W"; checkable: true; checked: app.seeThrough; onTriggered: app.seeThrough = checked }
+    Action { id: moreOpaqueAction; text: "Increase Window Opacity"; shortcut: ">"; enabled: app.seeThrough; onTriggered: app.stepWindowOpacity(0.05) }
+    Action { id: lessOpaqueAction; text: "Decrease Window Opacity"; shortcut: "<"; enabled: app.seeThrough; onTriggered: app.stepWindowOpacity(-0.05) }
+    Action { id: restoreLayoutAction; text: "Restore Layout"; onTriggered: app.restoreLayout() }
+    Action { id: colorPanelAction; text: "Color Panel"; checkable: true; checked: app.showColorPanel; onTriggered: layout.colorPanel = checked }
+    Action { id: brushPanelAction; text: "Brush Panel"; checkable: true; checked: app.showBrushPanel; onTriggered: layout.brushPanel = checked }
+    Action { id: layerPanelAction; text: "Layer Panel"; checkable: true; checked: app.showLayerPanel; onTriggered: layout.layerPanel = checked }
+    Action { id: toolbarAction; text: "Toolbar"; checkable: true; checked: app.showToolbar; onTriggered: layout.toolbar = checked }
+    // Help: Wascawy's README stands in for Mischief's help pages.
+    readonly property string helpUrl: "https://github.com/brendony/kurrawong#readme"
+    Action { id: helpAction; text: "Wascawy Help"; shortcut: StandardKey.HelpContents; onTriggered: Qt.openUrlExternally(app.helpUrl) }
+    Action { id: shortcutsAction; text: "Shortcut Keys"; onTriggered: shortcutSheet.open() }
 
     // Native menu bar on macOS (Qt 6.8+); drawn in the window elsewhere,
     // since Qt has no native menu bar on Linux or Windows (Qt.labs.platform's
@@ -423,9 +564,30 @@ ApplicationWindow {
             title: "File"
             SystemMenuItem { action: newAction }
             SystemMenuItem { action: openAction }
+            SystemMenu {
+                id: recentMenu
+                title: "Open Recent"
+                enabled: app.recentFiles.length > 0
+                Instantiator {
+                    model: app.recentFiles
+                    delegate: SystemMenuItem {
+                        required property string modelData
+                        text: app.fileLabel(modelData)
+                        onTriggered: app.confirmUnsaved(() => canvas.open(modelData))
+                    }
+                    onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
+                    onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+                }
+                Fusion.MenuSeparator {}
+                SystemMenuItem { text: "Clear Menu"; onTriggered: app.clearRecent() }
+            }
             Fusion.MenuSeparator {}
             SystemMenuItem { action: saveAction }
             SystemMenuItem { action: saveAsAction }
+            SystemMenuItem { action: saveSelectionAction }
+            Fusion.MenuSeparator {}
+            SystemMenuItem { action: importAction }
+            SystemMenuItem { action: exportAction }
             // Quit ends the File menu, except on macOS, which has it in the
             // application menu. Added here because macOS's native menus
             // ignore `visible: false` on separators.
@@ -443,6 +605,7 @@ ApplicationWindow {
             Fusion.MenuSeparator {}
             SystemMenuItem { action: clearCanvasAction }
             SystemMenuItem { action: resetViewAction }
+            SystemMenuItem { action: viewAllAction }
             Fusion.MenuSeparator {}
             SystemMenuItem { action: flipCanvasHAction }
             SystemMenuItem { action: flipCanvasVAction }
@@ -452,6 +615,19 @@ ApplicationWindow {
             SystemMenuItem { action: copyAction }
             SystemMenuItem { action: pasteAction }
             SystemMenuItem { action: transformSelectionAction }
+            Fusion.MenuSeparator {}
+            SystemMenu {
+                title: "Restore Defaults"
+                SystemMenuItem { text: "Brushes"; onTriggered: app.restoreBrushes() }
+                // Wascawy has no paper settings yet.
+                SystemMenuItem { text: "Paper"; enabled: false }
+                SystemMenuItem { text: "Layout"; onTriggered: app.restoreLayout() }
+                SystemMenuItem { text: "All"; onTriggered: app.restoreAll() }
+            }
+            // Mischief's application-menu item; on Linux it ends the Edit
+            // menu, and on macOS Qt moves it to the application menu.
+            Fusion.MenuSeparator {}
+            SystemMenuItem { action: preferencesAction }
         }
         SystemMenu {
             title: "Layers"
@@ -467,7 +643,17 @@ ApplicationWindow {
         }
         SystemMenu {
             title: "Window"
+            SystemMenuItem { action: seeThroughAction }
+            SystemMenuItem { action: moreOpaqueAction }
+            SystemMenuItem { action: lessOpaqueAction }
+            Fusion.MenuSeparator {}
             SystemMenuItem { action: interfaceAction }
+            SystemMenuItem { action: restoreLayoutAction }
+            Fusion.MenuSeparator {}
+            SystemMenuItem { action: colorPanelAction }
+            SystemMenuItem { action: brushPanelAction }
+            SystemMenuItem { action: layerPanelAction }
+            SystemMenuItem { action: toolbarAction }
             Fusion.MenuSeparator {}
             SystemMenu {
                 title: "Panel Size"
@@ -478,7 +664,9 @@ ApplicationWindow {
         }
         SystemMenu {
             title: "Help"
-            // On macOS this moves to the application menu.
+            SystemMenuItem { action: helpAction }
+            SystemMenuItem { action: shortcutsAction }
+            // On macOS About moves to the application menu.
             SystemMenuItem { action: aboutAction }
         }
     }
@@ -514,6 +702,50 @@ ApplicationWindow {
             + "Mischief is a product of Made With Mischief, Inc. Wascawy is not "
             + "affiliated with it and uses none of its code or assets."
         buttons: MessageDialog.Ok
+    }
+
+    ShortcutSheet { id: shortcutSheet; macOS: app.macOS }
+    property size exportPixels
+    PreferencesDialog {
+        id: preferencesDialog
+        onAccepted: (cursor, smoothing, scale) => {
+            prefs.cursor = cursor
+            prefs.smoothing = smoothing
+            prefs.scaleBrushWithZoom = scale
+        }
+    }
+    ExportDialog {
+        id: exportDialog
+        onAccepted: (w, h) => { app.exportPixels = Qt.size(w, h); exportFileDialog.open() }
+    }
+    // The image's name defaults to the drawing's.
+    function baseName() {
+        const n = canvas.documentName
+        return n.toLowerCase().endsWith(".art") ? n.slice(0, -4) : n
+    }
+    FileDialog {
+        id: exportFileDialog
+        title: "Export Image"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["PNG image (*.png)", "JPEG image (*.jpg *.jpeg)"]
+        defaultSuffix: selectedNameFilter.index === 1 ? "jpg" : "png"
+        currentFile: app.baseName() + ".png"
+        onAccepted: canvas.exportImage(selectedFile, app.exportPixels.width, app.exportPixels.height)
+    }
+    FileDialog {
+        id: saveSelectionDialog
+        title: "Save Selection As"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "art"
+        nameFilters: ["Mischief drawings (*.art)"]
+        onAccepted: canvas.saveSelectionAs(selectedFile)
+    }
+
+    FileDialog {
+        id: importDialog
+        title: "Import Image"
+        nameFilters: ["Images (*.png *.jpg *.jpeg)"]
+        onAccepted: canvas.importImage(selectedFile)
     }
 
     FileDialog {

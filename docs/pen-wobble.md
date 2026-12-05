@@ -50,7 +50,7 @@ and the sideways offset analysed for repeating waves.
 ## Our smoothing doesn't remove it
 
 pen-core's smoothing (Mischief's `CurveFitPointList`, see
-[re-notes.md](re-notes.md); Wascawy uses 3 passes) averages each point
+[re-notes.md](re-notes.md); Wascawy uses 4 passes by default, as Mischief does) averages each point
 with its neighbours, so its reach depends on sample spacing. On a slow
 diagonal samples are about 0.3 px apart, and even 8 passes average over
 about half a pixel. Replaying the ruler log through `pen_core::fit::process`:

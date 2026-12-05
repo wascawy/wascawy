@@ -383,6 +383,13 @@ cases 0 and 15):
   (`_gfxFinalizeSelectionXform`). A press outside the box finishes; if
   matrix 2 is still the identity, both ops are undone.
 
+**Saved view on open** (checked in Mischief 2026-12-05): `_ReadCanvasFromByteStream`
+loads the view matrix (`+0x104`) and zoom (`+0x1c4`); opening keeps them,
+shifted only if the window's viewport origin moved (`_gfxSetCanvasViewport`).
+Wascawy-written files with rotated, zoomed or panned views reopen in
+Mischief at that view (probe files with pastes plus rotation, zoom or
+both). Reset Canvas View sets the identity matrix and zoom 1.
+
 **Action `0x08`** is "add layer": it appears exactly when a layer is
 created. The meaning of its argument is unknown.
 
@@ -417,51 +424,51 @@ move: About to Help, Preferences to Edit, Quit to File.
 | Menu | Item | Key | Wascawy |
 |---|---|---|---|
 | Mischief | About Mischief | | done (Linux: Help ▸ About) |
-| | Preferences… | Cmd+K | large: see below |
+| | Preferences… | Cmd+K | done: cursor, smoothing, brush scaling with zoom (no usage data or splash screen: Wascawy has neither); Linux: Edit ▸ Preferences |
 | | Hide / Hide Others / Show All | Cmd+H / Opt+Cmd+H | done by macOS |
 | | Quit Mischief | Cmd+Q | done (Linux: File ▸ Quit, Ctrl+Q); offers to save unsaved changes, as do New and Open |
 | File | New, Open…, Save | Cmd+N/O/S | done |
-| | Open Recent ▸ (5 files) | | small |
+| | Open Recent ▸ (5 files) | | done (plus Clear Menu) |
 | | Save As… | Shift+Cmd+S | done |
-| | Save Selection As… | | small: the selection as a new document |
-| | Import Image… | Cmd+I | large: placing images (they render, but can't be added) |
-| | Export Image | Cmd+E | small: `--export` exists; needs the size dialog and format choice (below) |
+| | Save Selection As… | | done (hidden layers' parts kept too) |
+| | Import Image… | Cmd+I | done: PNG/JPEG on a new layer, moved and scaled with the selection handles (no rotation) |
+| | Export Image | Cmd+E | done: size dialog, PNG or JPEG; not yet Photoshop or one image per pin |
 | Edit | Undo, Redo | Cmd+Z, Shift+Cmd+Z | done |
 | | Clear Canvas | | done |
-| | Reset Canvas View | Cmd+R | done (Cmd+0 also works) |
-| | View All Strokes | Shift+Cmd+R | small: fit the view to the drawing |
+| | Reset Canvas View | Cmd+R | done: identity view, not the saved one (`_gfxResetCanvasXform`); Cmd+0 also works |
+| | View All Strokes | Shift+Cmd+R | done (visible layers; see below) |
 | | Flip Canvas Horizontally / Vertically | Cmd+F / Cmd+U | done |
 | | Deselect, Cut, Copy, Paste | Cmd+D/X/C/V | done |
 | | Transform Selection (sheet: Free Transform) | Cmd+T | done |
-| | Restore Defaults ▸ Brushes, Paper, Layout, All | | small |
+| | Restore Defaults ▸ Brushes, Paper, Layout, All | | done, except Paper (no paper settings yet; disabled). All keeps the palettes |
 | Layers | New Layer | Shift+Cmd+N | done |
 | | Delete Layer | | done |
 | | Flip Layer Horizontally / Vertically | Shift+Cmd+F / Shift+Cmd+U | done |
 | | Move Layer Up / Down | Cmd+] / Cmd+[ | done |
 | | Merge Layer Down (sheet: Merge Layers) | Shift+Cmd+E (sheet only) | done |
-| Window | Activate Window Opacity (toggle) | Cmd+W | small: a see-through window for tracing (may not work on Wayland) |
-| | Increase / Decrease Window Opacity | > / < | small, with the above |
+| Window | Activate Window Opacity (toggle) | Cmd+W | done (QWindow opacity; starts at 0.7, a guess; Wayland ignores it) |
+| | Increase / Decrease Window Opacity | > / < | done: 0.05 steps, 0.4 to 1, only while on |
 | | Hide Interface | Tab | done |
-| | Restore Layout | | small |
-| | Color / Brush / Layer Panel, Toolbar | | small: per-panel toggles |
-| | Shape and Selection, Window Opacity, Undo/Redo | | small: toggles for Mischief's small tool panels |
-| Help | Mischief Help…, Support Center…, Rate Us | Cmd+? | skip (Wascawy: a link to its README instead) |
+| | Restore Layout | | done |
+| | Color / Brush / Layer Panel, Toolbar | | done (kept between runs) |
+| | Shape and Selection, Window Opacity, Undo/Redo | | skip: Wascawy's toolbar holds these tools |
+| Help | Mischief Help…, Support Center…, Rate Us | Cmd+? | Wascawy Help (Cmd+?) opens the README; the rest skip |
 | | Sample Files… | | skip for now |
-| | Shortcut Keys | | small: Wascawy's own shortcut sheet |
+| | Shortcut Keys | | done: Wascawy's own sheet |
 
 Keys on the shortcut sheet but in no menu:
 
 | Group | Keys | Wascawy |
 |---|---|---|
-| Brush | `[` or X smaller, `]` or C larger | small |
-| Brush | 1–9, 0: opacity 10–100% | small |
+| Brush | `[` or X smaller, `]` or C larger | done: ±1 px (Mischief clamps to 0–128, Wascawy to 1–200) |
+| Brush | 1–9, 0: opacity 10–100% | done |
 | Tools | Z zoom, R rotate, H pan | done |
 | Tools | + / − zoom in / out | done |
 | Tools | Space pan; B, E, I, U, M | done |
 | Pins | P new pin, L next, J previous, Cmd+L last, Cmd+J first | done (L and J stop at the ends; whether Mischief wraps is unknown) |
-| Pins | A view all pins | small |
+| Pins | A view all pins | done (no pin markers are drawn) |
 | Continuous transforms | Space+drag pan | done |
-| | Space+Cmd+drag zoom, Space+Shift+drag rotate (only the active layer when a layer tool is chosen) | small |
+| | Space+Cmd+drag zoom, Space+Shift+drag rotate (only the active layer when a layer tool is chosen) | done (Space+drag also moves the layer with a layer tool) |
 
 Each item has its own handler, `_menu<Name>` (63 in the symbol table):
 `_menuAboutSketch _menuCenterAndScale _menuClearCanvas _menuCopySelection
@@ -512,8 +519,77 @@ so they're added at run time or unused.
   buttons have no "none" state) and, with "scale pen with zoom" on,
   scales the pen. All of these first finish an ongoing transform
   (`ResolveOngoingActions`).
+- **Space drags** (`_hotkeyStartPan/Zoom/Rotate` →
+  `_appProcessStartXformShortcut` 0/1/2): switch to a temporary tool,
+  pan 9, zoom 8, rotate 10, or with a layer tool (11–13) chosen the layer
+  versions (+3), so Space alone moves the layer then; the previous tool
+  comes back afterwards.
 - **Restore Defaults** items call `_appRestorePreference` with 0 (pens),
   2 (paper), 3 (layout; first turning the interface back on if hidden).
+  `PreferenceMgr::reset` runs the reset handlers; layout and all (3, 4)
+  also call `GUIManager::restoreDefaultLayout` (default panel positions,
+  then every panel and tool group shown). All (4) first runs
+  `_appProcessRestoreAllDefaults`: default canvas attributes, default
+  pen and eraser, the brush tool, pen scaling off, all panels shown.
+- **View All Strokes** (`_menuCenterAndScale` →
+  `_appProcessCenterAndScaleArtwork`): takes the strokes' bounding box on
+  screen (`gfxGetCanvasAttrs` flag `0x40000`) and, if it isn't empty,
+  calls `_appProcessShowScreenRectange`: scale = window ÷ box on the
+  tighter side (no margin), scaled about the box centre, which then moves
+  to the window centre; rotation is kept. If the view's scale ends up
+  outside 1e-9..50000 it warns "Maximum point reached. Pan around to find
+  strokes or choose a pin from the list." (the view still changes).
+  Whether hidden layers count is unknown; Wascawy uses visible layers.
+- **A** (`_hotkeyPinMap` → `_appProcessShowPins`): the same fit for the
+  pins' screen bounding box (`_pinGetScreenBoundingBox`), then shows the
+  pin markers (`__appGUIShowPins`).
+- **Brush keys**: `_hotkeyDecrease/IncreasePenWidth` step the pen width
+  by 1, clamped to 0 and 128; `_hotkeyPenOpacity1..9` set 0.1–0.9 and
+  `_hotkeyPenOpacity0` sets 1.0, for the brush or eraser, whichever is
+  active. (`_hotkeyDecrease/IncreasePenOpacity` step by 0.1, min 0.1,
+  but have no key on the sheet.)
+- **Export** (`_appProcessExportImageNew`): the attributes are set up
+  once per run (`_SetDefaultExportImageAttrs`: the window's size, 72
+  pixels/inch, format 2, all pins selected), then the size dialog and
+  save panel (`_OpenExportImageWidget`), then
+  `_appProcessWriteExportImages` with a progress window. Mode 2 writes
+  one image per pin in a range (`genFilePinName`), otherwise one image of
+  the current view. Wascawy renders the current view scaled by the image
+  width ÷ window width (the size keeps the window's shape).
+- **Save Selection As** (`_menuSaveSelectionAs`): refuses an empty
+  selection ("The selection cannot be saved because the selection
+  rectangle is empty"), notes "Saving selection does not save pins.
+  Sorry." if there are pins, asks for a name ("Save Canvas Selection
+  As"), then `_SaveCanvas` with the selection → `_gfxSaveCanvasRegion`:
+  a new canvas with the same canvas attributes; for each layer index it
+  adds a layer, copies the layer attributes (flag 7), copies the
+  selection from that layer and pastes it at (0, 0) (in place). The file
+  is written as container version 0x81 (no pins) and added to Open
+  Recent. Wascawy writes 0x82 with no pins, keeps the display order, and
+  keeps hidden layers' parts (Mischief's copy skips hidden layers).
+- **Import Image** (`_menuImportImage`, `_appGetImportImageFile`,
+  `_appProcessImportImage`): an open panel for .jpg/.jpeg/.png (type by
+  extension: 1 JPEG, 2 PNG; PNG files over 140,000,000 bytes are refused,
+  "The image file is too large!"). Refused with 20 layers ("The number of
+  available layers has been exceeded"). Adds a layer, then a drawing op
+  of type 6 (`_gfxInitDrawing`) with the file's bytes (embedded type 0
+  JPEG, 5 PNG), centred in the window at the image's size, or scaled to
+  95% of the window on the tighter side (truncated to whole pixels),
+  angle 0. Then the place-image mode (tool 14, the previous tool kept):
+  the same centre/size/angle state as the selection transform (tool 15,
+  `_appProcessInitXformSelection`), and `_gfxUpdateDrawing` rewrites the
+  op's centre, size and angle (ops 5–7: rectangle, ellipse, image share
+  that layout, so action `0x07`'s "unknown" field is the angle). Errors
+  ("Image size too large for available CPU/GPU memory", "An unsupported
+  image file has been selected") undo it. In `samples/image.art` the
+  second image was scaled while placing (1170×750 stored at 608×390) and
+  the rotation was done with the layer tools afterwards. Wascawy places
+  by moving and scaling only (the angle's units aren't known), and
+  decides PNG or JPEG by content.
+- **Window Opacity** (`_menuToggleOpacity`): `setOpaque:NO` and
+  `setAlphaValue:` with the saved opacity, or back to opaque at 1.0;
+  Increase/Decrease step it by 0.05 (`_appIncrease/DecreaseWindowOpacity`:
+  max 1.0, min 0.4) only while it's on.
 
 Dialogs:
 
@@ -525,6 +601,19 @@ Dialogs:
 - **Export Document Size** (`SketchImageWidth.nib`): size in pixels (width,
   height) or in inches with a resolution in pixels/inch, then Next; the
   save panel's accessory offers JPEG, PNG or Photoshop (.psd).
+  Handlers (`SketchPreferencesController`): the cursor's tags 1–4 (Brush
+  Size, Crosshair, None, System) become cursor types 15, 2, 0 (cursor off)
+  and 1; `_appSetToolCursor` uses it for tools 1–6 (drawing) and fixed
+  cursors for the others. The brush-size cursor is a circle the pen's
+  width ÷ the backing scale across (`_appSetBrushSizeCursor`). Smoothing
+  levels 0–3 reach `gfxSetCanvasAttrs` (flag 0x10000), which sets the
+  curve-fit passes to 4, 8, 16 or 24. Scale With Zoom on: zoom changes
+  multiply a factor (`+0x4a44`, also set when going to a pin) and
+  `BrushPresets::getBrush` multiplies both widths by it, the largest kept
+  within 2–128 and the smallest at most 128; the brush panel shows the
+  unscaled widths. Turning it off resets the factor to 1 and clamps every
+  preset's widths to 2–128. Defaults: System cursor, Default smoothing,
+  scaling off, splash on.
 - **Global Pen Scale** (`SketchGlobalPenScale.nib`): a slider and value,
   Default, Cancel, OK. Not in any menu; how it's opened is unknown.
 

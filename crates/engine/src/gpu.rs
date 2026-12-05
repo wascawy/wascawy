@@ -158,6 +158,15 @@ pub struct GpuScene {
     pub warnings: Vec<String>,
 }
 
+/// Decodes an embedded image (PNG or JPEG) for the GPU.
+pub fn decode_image(data: &[u8]) -> Option<GpuImage> {
+    crate::image::decode_embedded(data).ok().map(|im| GpuImage {
+        width: im.width as u32,
+        height: im.height as u32,
+        rgba: im.pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect(),
+    })
+}
+
 /// Builds the GPU scene. `px_per_unit` is the output scale used for the
 /// few zoom-dependent geometry choices (chisel nibs on very thin pens);
 /// the saved view's scale is a good default.
@@ -180,11 +189,7 @@ pub fn build(doc: &Document, replay: &Replay, px_per_unit: f64) -> GpuScene {
         scene.order = vec![0];
     }
     for (i, img) in doc.images.iter().enumerate() {
-        let decoded = crate::image::decode_embedded(&img.data).ok().map(|im| GpuImage {
-            width: im.width as u32,
-            height: im.height as u32,
-            rgba: im.pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect(),
-        });
+        let decoded = decode_image(&img.data);
         if decoded.is_none() {
             scene.warnings.push(format!("image {i} couldn't be decoded"));
         }

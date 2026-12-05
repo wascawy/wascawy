@@ -33,6 +33,7 @@
 #include <memory>
 
 #include "brushpreview.h"
+#include "exportimage.h"
 #include "thumbnails.h"
 #include "devreload.h"
 #include "macmenu.h"
@@ -53,56 +54,17 @@ int exportImage(const QString &artPath, const QString &pngPath, QSize size)
     }();
     for (const auto &w : scene->warnings())
         std::fprintf(stderr, "note: %s\n", std::string(w).c_str());
-
-    // The surface must outlive the QRhi: the OpenGL backend makes it
-    // current while tearing down, so it's declared first.
-    std::unique_ptr<QOffscreenSurface> surface;
-    std::unique_ptr<QRhi> rhi;
-#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
-    QRhiMetalInitParams params;
-    rhi.reset(QRhi::create(QRhi::Metal, &params));
-#else
-    QRhiGles2InitParams params;
-    surface.reset(QRhiGles2InitParams::newFallbackSurface());
-    params.fallbackSurface = surface.get();
-    rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
-#endif
-    if (!rhi) {
-        std::fprintf(stderr, "couldn't create a GPU context\n");
+    QString error;
+    const QImage img = renderSceneImage(std::move(scene), nullptr, size, &error);
+    if (img.isNull()) {
+        std::fprintf(stderr, "%s\n", qPrintable(error));
         return 1;
     }
-
-    std::unique_ptr<QRhiTexture> tex(rhi->newTexture(QRhiTexture::RGBA8, size, 1,
-                                                     QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
-    tex->create();
-    std::unique_ptr<QRhiRenderBuffer> ds(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
-    ds->create();
-    QRhiTextureRenderTargetDescription desc{QRhiColorAttachment(tex.get())};
-    desc.setDepthStencilBuffer(ds.get());
-    std::unique_ptr<QRhiTextureRenderTarget> rt(rhi->newTextureRenderTarget(desc));
-    std::unique_ptr<QRhiRenderPassDescriptor> rp(rt->newCompatibleRenderPassDescriptor());
-    rt->setRenderPassDescriptor(rp.get());
-    rt->create();
-
-    SceneRenderer renderer;
-    renderer.setScene(std::move(scene));
-    QRhiReadbackResult result;
-    QRhiCommandBuffer *cb = nullptr;
-    rhi->beginOffscreenFrame(&cb);
-    renderer.render(rhi.get(), cb, rt.get(), renderer.savedView(), &result, tex.get());
-    rhi->endOffscreenFrame();
-    renderer.releaseResources();
-
-    QImage img(reinterpret_cast<const uchar *>(result.data.constData()), result.pixelSize.width(),
-               result.pixelSize.height(), QImage::Format_RGBA8888_Premultiplied);
-    img = img.copy();
-    if (rhi->isYUpInFramebuffer())
-        img.flip(Qt::Vertical);
     if (!img.save(pngPath)) {
         std::fprintf(stderr, "couldn't write %s\n", qPrintable(pngPath));
         return 1;
     }
-    std::printf("wrote %s (%dx%d, %s)\n", qPrintable(pngPath), size.width(), size.height(), rhi->backendName());
+    std::printf("wrote %s (%dx%d)\n", qPrintable(pngPath), size.width(), size.height());
     return 0;
 }
 
@@ -364,9 +326,13 @@ int main(int argc, char *argv[])
     // settings name com.wascawy-app.Wascawy, as it only reverses .com, .org
     // and the like. Settings live in com.wascawy.Wascawy.plist instead.
     QCoreApplication::setOrganizationName(QStringLiteral("Wascawy"));
-    QCoreApplication::setApplicationName(QStringLiteral("Wascawy"));
+    // WASCAWY_SETTINGS=<name> keeps settings under another name (for
+    // checks that shouldn't touch the real preferences or recent files).
+    const QString settingsName = qEnvironmentVariable("WASCAWY_SETTINGS");
+    QCoreApplication::setApplicationName(settingsName.isEmpty() ? QStringLiteral("Wascawy") : settingsName);
     QGuiApplication::setDesktopFileName(QStringLiteral("app.wascawy.Wascawy"));
-    migrateSettings();
+    if (settingsName.isEmpty())
+        migrateSettings();
     macMenuInstall();
 #ifndef Q_OS_MACOS // macOS uses the bundle's wascawy.icns
     QIcon icon;

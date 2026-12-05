@@ -117,7 +117,9 @@ pub struct Editor {
     /// Bumped whenever `scene` changes.
     revision: u64,
     tool: Tool,
-    /// Curve-fit passes applied to new strokes (Mischief's "curve-fit level").
+    /// Curve-fit passes applied to new strokes: 4, 8, 16 or 24 for
+    /// Mischief's curve-fit levels 0–3 (Preferences ▸ Freehand curve
+    /// smoothing; `gfxSetCanvasAttrs`).
     smoothing: u32,
     active_layer: u32,
     live: Option<LiveStroke>,
@@ -138,7 +140,24 @@ pub struct Editor {
     clipboard: Option<Clipboard>,
     /// A selection being moved (see `begin_selection_transform`).
     moving: Option<Moving>,
+    /// An imported image being placed (see `import_image`).
+    placing: Option<Moving>,
+    /// Bumped whenever the document's images change.
+    images_revision: u64,
 }
+
+/// Why an image couldn't be imported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportError {
+    /// Mischief allows 20 layers.
+    TooManyLayers,
+    /// Not a PNG or JPEG that can be decoded.
+    Unsupported,
+}
+
+/// The most layers an import may add to, like Mischief
+/// (`_appProcessImportImage`).
+pub const MAX_LAYERS: usize = 20;
 
 /// A copied selection: what pasting draws, like Mischief's sketch layer.
 #[derive(Debug, Clone)]
@@ -178,6 +197,8 @@ struct Step {
     written: HashMap<u32, Written>,
     /// Sketch layers (pastes add them).
     sketches: usize,
+    /// Embedded images (imports add them).
+    images: usize,
     /// Layer opacity and transforms, for steps that change them (clear,
     /// merge); other steps leave them alone, as opacity changes aren't
     /// undoable.
@@ -192,6 +213,8 @@ struct Redo {
     actions: Vec<Action>,
     layers: Vec<Layer>,
     sketches: Vec<SketchLayer>,
+    images: Vec<art_format::Image>,
+    gpu_images: Vec<Option<gpu::GpuImage>>,
     order: Vec<u32>,
     active_layer: u32,
     props: Option<Vec<LayerProps>>,
@@ -319,7 +342,7 @@ impl Editor {
             scene: GpuScene::default(),
             revision: 0,
             tool,
-            smoothing: 3,
+            smoothing: 4,
             active_layer,
             live: None,
             live_scene: GpuScene::default(),
@@ -333,6 +356,8 @@ impl Editor {
             sync_keep: [0; 5],
             clipboard: None,
             moving: None,
+            placing: None,
+            images_revision: 0,
         };
         editor.rebuild();
         editor
@@ -416,6 +441,7 @@ impl Editor {
             replayer: self.replayer.clone(),
             written: self.written.clone(),
             sketches: d.sketch_layers.len(),
+            images: d.images.len(),
             props: None,
         }
     }
@@ -691,6 +717,49 @@ impl Editor {
         }
     }
 
+    /// Mischief's Save Selection As (`_gfxSaveCanvasRegion`): a new
+    /// document with the same paper and layers (names, visibility,
+    /// opacity, order), each holding what that layer has inside `rect`,
+    /// pasted in place. Hidden layers keep their content too (Mischief's
+    /// copy skips them). Pins aren't kept, as in Mischief. None if no layer
+    /// has anything in the selection.
+    pub fn selection_document(&self, canvas_to_output: &Affine, rect: [f32; 4]) -> Option<Editor> {
+        let src = &self.art.document;
+        let clips: Vec<(u32, Option<Clipboard>)> =
+            src.layer_order.iter().map(|&l| (l, self.layer_selection(l, canvas_to_output, rect))).collect();
+        if clips.iter().all(|(_, c)| c.is_none()) {
+            return None;
+        }
+        let mut doc = empty_document();
+        doc.pins.clear();
+        let d = &mut doc.document;
+        d.paper_texture = src.paper_texture;
+        d.background_color = src.background_color;
+        d.paper_strength = src.paper_strength;
+        // Pasted images refer to the document's images by index.
+        d.images = src.images.clone();
+        let mut out = Editor::from_art(doc);
+        for (i, (layer, clip)) in clips.into_iter().enumerate() {
+            if i > 0 {
+                out.push_layer();
+            }
+            let index = out.active_layer as usize;
+            let from = &src.layers[layer as usize];
+            let to = &mut out.art.document.layers[index];
+            to.name = from.name.clone();
+            to.name_bytes = from.name_bytes.clone();
+            to.visible = from.visible;
+            to.opacity = from.opacity;
+            if clip.is_some() {
+                out.clipboard = clip;
+                out.push_paste(canvas_to_output, &Affine::IDENTITY);
+            }
+        }
+        out.clipboard = None;
+        out.rebuild();
+        Some(out)
+    }
+
     /// Copies, then clears the selection on the active layer (one undo
     /// step), like Mischief's cut.
     pub fn cut_selection(&mut self, canvas_to_output: &Affine, rect: [f32; 4]) -> bool {
@@ -782,14 +851,20 @@ impl Editor {
     /// its drawings since it was last cleared that touch the selection,
     /// each after the pen state it was drawn with, and its cuts and pastes.
     fn selection_contents(&self, canvas_to_output: &Affine, rect: [f32; 4]) -> Option<Clipboard> {
+        self.art.document.layers.get(self.active_layer as usize).filter(|l| l.visible)?;
+        self.layer_selection(self.active_layer, canvas_to_output, rect)
+    }
+
+    /// What `layer` (visible or not) has inside `rect`; see
+    /// [`Self::selection_contents`].
+    fn layer_selection(&self, layer: u32, canvas_to_output: &Affine, rect: [f32; 4]) -> Option<Clipboard> {
         let d = &self.art.document;
-        let layer = self.active_layer;
-        let l = d.layers.get(layer as usize).filter(|l| l.visible)?;
+        let l = d.layers.get(layer as usize)?;
         if rect[2] <= 0.0 || rect[3] <= 0.0 {
             return None;
         }
         // The selection's bounds in layer coordinates.
-        let to_layer = self.input_to_layer(canvas_to_output);
+        let to_layer = self.input_to_layer_of(layer, canvas_to_output);
         let [x, y, w, h] = rect.map(f64::from);
         let sel = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &(px, py)| {
             let (qx, qy, _) = to_layer.apply((px, py, 0.0));
@@ -906,6 +981,91 @@ impl Editor {
         let (content, warnings) = replay_sketch(d, sk.layer, &sk.actions, matrix);
         self.scene.warnings.extend(warnings);
         self.sketch.insert(sk.layer, content);
+    }
+
+    // ---- Imported images ----------------------------------------------------
+    //
+    // Mischief's Import Image (`_appProcessImportImage`): the file is
+    // embedded in the document and drawn on a new layer by action `0x07`,
+    // centred in the window at its own size, or shrunk to fit 95% of the
+    // window. Mischief then lets it be moved and scaled (its place-image
+    // mode, 14), changing that action until it's done.
+
+    /// Imports `data` (a PNG or JPEG file) onto a new layer above the
+    /// active one, centred in a window of `window` output pixels, in the
+    /// view `canvas_to_output` (one undo step). Returns where it was
+    /// placed, `[cx, cy, w, h]` in output pixels; `place_image` moves it.
+    pub fn import_image(&mut self, canvas_to_output: &Affine, data: Vec<u8>, window: (f32, f32)) -> Result<[f32; 4], ImportError> {
+        if self.art.document.layer_order.len() >= MAX_LAYERS {
+            return Err(ImportError::TooManyLayers);
+        }
+        let decoded = gpu::decode_image(&data).ok_or(ImportError::Unsupported)?;
+        let kind = if data.starts_with(&[0x89, b'P', b'N', b'G']) { 5 } else { 0 };
+        let src_size = [decoded.width, decoded.height];
+        let (iw, ih) = (decoded.width as f32, decoded.height as f32);
+        let (ww, wh) = window;
+        let (mut w, mut h) = (iw, ih);
+        if iw > ww * 0.95 || ih > wh * 0.95 {
+            // Mischief's fit (truncated to whole pixels).
+            let k = if ih / wh <= iw / ww { ww * 0.95 / iw } else { wh * 0.95 / ih };
+            (w, h) = ((iw * k).trunc().max(1.0), (ih * k).trunc().max(1.0));
+        }
+        let (cx, cy) = (ww * 0.5, wh * 0.5);
+
+        self.finish_placing();
+        self.checkpoint();
+        let from = self.art.document.actions.len();
+        self.push_layer();
+        self.sync_layers();
+        let image_id = self.art.document.images.len() as u32;
+        self.art.document.images.push(art_format::Image { kind, data });
+        self.scene.images.push(Some(decoded));
+        self.images_revision += 1;
+        // Pen state as for a stroke (the new layer has none yet).
+        let actions = self.pen_actions(&self.input_to_layer(canvas_to_output));
+        self.art.document.actions.extend(actions);
+        self.extend_scene(from);
+        // The scene before the image, to redraw it as it moves.
+        let scene = self.scene.lens();
+        let action = self.art.document.actions.len();
+        let kind = ActionKind::DrawImage { dst_center: [cx, cy], dst_size: [w, h], unknown: 0, src_size, image_id };
+        self.art.document.actions.push(Action { layer: self.active_layer, kind });
+        self.extend_scene(action);
+        self.placing = Some(Moving { action, scene, moved: false });
+        Ok([cx, cy, w, h])
+    }
+
+    /// Moves or scales the image being placed: centre and size in output
+    /// pixels of the view it was imported in.
+    pub fn place_image(&mut self, centre: (f32, f32), size: (f32, f32)) {
+        let Some(m) = &mut self.placing else { return };
+        m.moved = true;
+        let (action, lens) = (m.action, m.scene);
+        if let ActionKind::DrawImage { dst_center, dst_size, .. } = &mut self.art.document.actions[action].kind {
+            *dst_center = [centre.0, centre.1];
+            *dst_size = [size.0.max(1.0), size.1.max(1.0)];
+        }
+        self.scene.truncate(lens);
+        for (keep, len) in self.sync_keep.iter_mut().zip(lens) {
+            *keep = (*keep).min(len);
+        }
+        self.extend_scene(action);
+    }
+
+    /// Ends placing an image (it stays where it is).
+    pub fn finish_placing(&mut self) {
+        self.placing = None;
+    }
+
+    /// Whether an imported image is being placed.
+    pub fn placing_image(&self) -> bool {
+        self.placing.is_some()
+    }
+
+    /// Bumped whenever the document's embedded images change (the
+    /// renderer uploads them again).
+    pub fn images_revision(&self) -> u64 {
+        self.images_revision
     }
 
     // ---- Pins ---------------------------------------------------------------
@@ -1041,7 +1201,11 @@ impl Editor {
 
     /// Input (output pixels, y up) → active layer, for the view.
     fn input_to_layer(&self, canvas_to_output: &Affine) -> Affine {
-        let layer = self.art.document.layers.get(self.active_layer as usize);
+        self.input_to_layer_of(self.active_layer, canvas_to_output)
+    }
+
+    fn input_to_layer_of(&self, layer: u32, canvas_to_output: &Affine) -> Affine {
+        let layer = self.art.document.layers.get(layer as usize);
         let layer_to_output = match layer {
             Some(l) => canvas_to_output.then_after(&Affine::from_matrix(&l.matrix)),
             None => *canvas_to_output,
@@ -1099,7 +1263,13 @@ impl Editor {
             self.set_layer_props(props);
         }
         self.moving = None;
+        self.placing = None;
         let d = &mut self.art.document;
+        let images = d.images.split_off(step.images.min(d.images.len()));
+        let gpu_images = self.scene.images.split_off(step.images.min(self.scene.images.len()));
+        if !images.is_empty() {
+            self.images_revision += 1;
+        }
         let sketches = d.sketch_layers.split_off(step.sketches.min(d.sketch_layers.len()));
         for sk in &sketches {
             self.sketch.remove(&sk.layer);
@@ -1113,6 +1283,8 @@ impl Editor {
             actions: d.actions.split_off(step.actions.min(d.actions.len())),
             layers: d.layers.split_off(step.layers.min(d.layers.len())),
             sketches,
+            images,
+            gpu_images,
             order: std::mem::replace(&mut d.layer_order, step.order),
             active_layer: self.active_layer,
             props: props_after,
@@ -1142,6 +1314,11 @@ impl Editor {
         d.layer_order = r.order;
         d.actions.extend(r.actions);
         d.layers.extend(r.layers);
+        if !r.images.is_empty() {
+            d.images.extend(r.images);
+            self.scene.images.extend(r.gpu_images);
+            self.images_revision += 1;
+        }
         for sk in r.sketches {
             self.add_sketch_content(&sk);
             if let Some(c) = &mut self.clipboard
@@ -1431,6 +1608,73 @@ mod layer_command_tests {
         assert_eq!(s.order, fresh.order);
     }
 
+    /// A `w` × `h` PNG file of one colour.
+    fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w8 = enc.write_header().unwrap();
+        w8.write_image_data(&rgb.repeat((w * h) as usize)).unwrap();
+        w8.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn imported_images_go_on_a_new_layer_and_can_be_placed() {
+        let mut e = Editor::new();
+        draw(&mut e, 40.0);
+        let window = (400.0, 300.0);
+        // At its own size, centred in the window.
+        let at = e.import_image(&Affine::IDENTITY, png(40, 20, [0, 0, 0]), window).unwrap();
+        assert_eq!(at, [200.0, 150.0, 40.0, 20.0]);
+        assert_eq!((e.document().layers.len(), e.active_layer(), e.document().images.len()), (2, 1, 1));
+        assert_eq!(e.document().images[0].kind, 5);
+        assert!(e.placing_image());
+        assert_scene_fresh(&e);
+        assert_eq!(e.scene().images.len(), 1);
+        assert!(ink_at(&mut e, 200, 150) > 0.9);
+        assert!(ink_at(&mut e, 100, 100) < 0.1);
+        // Moved and scaled: the action changes, no new undo step.
+        e.place_image((100.0, 100.0), (80.0, 40.0));
+        assert_scene_fresh(&e);
+        assert!(ink_at(&mut e, 100, 100) > 0.9);
+        assert!(ink_at(&mut e, 135, 100) > 0.9);
+        assert!(ink_at(&mut e, 200, 150) < 0.1);
+        e.finish_placing();
+        assert!(!e.placing_image());
+
+        // Undo takes the layer and the image away; redo brings them back.
+        let revision = e.images_revision();
+        assert!(e.undo());
+        assert_eq!((e.document().layers.len(), e.document().images.len(), e.scene().images.len()), (1, 0, 0));
+        assert!(e.images_revision() > revision);
+        assert!(ink_at(&mut e, 100, 100) < 0.1);
+        assert!(e.redo());
+        assert_eq!((e.document().layers.len(), e.document().images.len(), e.scene().images.len()), (2, 1, 1));
+        assert_scene_fresh(&e);
+        assert!(ink_at(&mut e, 100, 100) > 0.9);
+    }
+
+    #[test]
+    fn large_images_shrink_to_the_window_and_bad_ones_are_refused() {
+        let mut e = Editor::new();
+        // Mischief's fit: 95% of the window on the tighter side.
+        let at = e.import_image(&Affine::IDENTITY, png(1000, 100, [9, 9, 9]), (400.0, 300.0)).unwrap();
+        assert_eq!(at, [200.0, 150.0, 380.0, 38.0]);
+        let at = e.import_image(&Affine::IDENTITY, png(100, 1000, [9, 9, 9]), (400.0, 300.0)).unwrap();
+        assert_eq!(at, [200.0, 150.0, 28.0, 285.0]);
+        let actions = e.document().actions.len();
+        assert_eq!(e.import_image(&Affine::IDENTITY, b"not an image".to_vec(), (400.0, 300.0)), Err(ImportError::Unsupported));
+        while e.document().layer_order.len() < MAX_LAYERS {
+            e.add_layer();
+        }
+        let actions_full = e.document().actions.len();
+        assert!(actions_full > actions);
+        assert_eq!(e.import_image(&Affine::IDENTITY, png(4, 4, [0, 0, 0]), (400.0, 300.0)), Err(ImportError::TooManyLayers));
+        assert_eq!(e.document().actions.len(), actions_full);
+    }
+
     /// The document rendered after saving and reopening, at `view`.
     fn reopened(editor: &mut Editor, view: &Affine) -> Image {
         let bytes = editor.to_bytes(view);
@@ -1475,6 +1719,40 @@ mod layer_command_tests {
         assert_scene_fresh(&e);
         assert!(e.paste(&Affine::IDENTITY, (150.0, 0.0)));
         assert_eq!(e.document().sketch_layers.len(), 1, "pasting again reuses the sketch layer");
+    }
+
+    #[test]
+    fn selection_document_keeps_each_layers_selected_part_in_place() {
+        let mut e = Editor::new();
+        draw(&mut e, 100.0); // layer 0: x 50..350
+        e.add_layer();
+        draw(&mut e, 200.0); // layer 1, hidden below
+        e.set_layer_name(1, "Top");
+        e.set_layer_visible(1, false);
+        e.set_layer_opacity(1, 0.5);
+        e.add_layer(); // empty
+        let ident = Affine::IDENTITY;
+        assert!(e.selection_document(&ident, [600.0, 600.0, 20.0, 20.0]).is_none(), "nothing there");
+        let rect = [150.0, 50.0, 100.0, 200.0];
+        let mut out = e.selection_document(&ident, rect).expect("something selected");
+        let d = out.document();
+        assert_eq!(d.layer_order.len(), 3);
+        let names: Vec<&str> = d.layer_order.iter().map(|&l| d.layers[l as usize].name.as_str()).collect();
+        assert_eq!(names, ["Layer 1", "Top", "Layer 3"]);
+        let top = &d.layers[d.layer_order[1] as usize];
+        assert!(!top.visible && top.opacity == 0.5);
+        assert!(out.pins().is_empty(), "pins aren't kept");
+        // In place and clipped: shown, the bottom layer's stroke is there
+        // inside the selection only.
+        let img = reopened(&mut out, &ident);
+        assert!(dark(&img, 200, 100) > 0.9, "selected part kept");
+        assert!(dark(&img, 100, 100) < 0.01 && dark(&img, 300, 100) < 0.01, "clipped to the selection");
+        // The hidden layer's part is in the file: showing it shows it.
+        let top_index = out.document().layer_order[1];
+        out.set_layer_visible(top_index, true);
+        out.set_layer_opacity(top_index, 1.0);
+        let img = reopened(&mut out, &ident);
+        assert!(dark(&img, 200, 200) > 0.9 && dark(&img, 100, 200) < 0.01);
     }
 
     #[test]

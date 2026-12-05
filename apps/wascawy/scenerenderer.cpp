@@ -273,6 +273,10 @@ void SceneRenderer::setLive(rust::Box<wy::Scene> live)
 void SceneRenderer::syncEditor(wy::Editor &editor, bool newDocument)
 {
     wy::SyncLens keep = editor.take_sync();
+    // An imported (or undone) image: everything again, with the images.
+    if (editor.images_revision() != m_imagesRevision)
+        newDocument = true;
+    m_imagesRevision = editor.images_revision();
     if (newDocument) {
         setDocument(editor.document_snapshot());
         keep = {};
