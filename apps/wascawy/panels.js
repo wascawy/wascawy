@@ -1,4 +1,8 @@
 .pragma library
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Keeping panels from running into each other. Mischief only keeps each
 // panel inside the window (GUIPanel::setPos); Wascawy also shrinks two
 // panels docked to opposite edges (top and bottom, or left and right)

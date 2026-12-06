@@ -28,6 +28,12 @@ until December 2026.)
 - `docs/re-notes.md`: reverse-engineering notes on the original app
 - `docs/pen-wobble.md`: why slow pen strokes wobble on AES pens, and a possible fix
 
+## Licence
+
+Wascawy is licensed under the [Mozilla Public License 2.0](LICENSE)
+(MPL-2.0). Each source file carries the MPL's notice; parts derived from
+other projects keep their own notices (see Credits).
+
 ## Credits
 
 The `.art` decompressor and layout come from m1el's

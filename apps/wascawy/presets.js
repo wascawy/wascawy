@@ -1,4 +1,8 @@
 .pragma library
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Default brush and eraser slots and the preset strokes offered in the
 // brush panel. kind: 0 marker, 1 pencil, 2 chisel. size in screen pixels;
 // sizeMin/opacityMin: pressure sensitivity (0 none .. 1 full).

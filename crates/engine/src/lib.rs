@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Wascawy's drawing engine: replays Mischief documents and renders them.
 //!
 //! For now this holds the CPU reference renderer used to compare against

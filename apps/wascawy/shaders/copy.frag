@@ -1,4 +1,8 @@
 #version 440
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Copies a same-sized layer texture 1:1 (texelFetch at the fragment's own
 // pixel works on every backend), scaled by an opacity.
 layout(location = 0) out vec4 fragColor;

@@ -1,4 +1,8 @@
 .pragma library
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Wascawy's own line icons: SVG path data on a 24 × 24 grid, stroked.
 var zoom = "M16 10a6 6 0 1 1-12 0a6 6 0 1 1 12 0M14.4 14.4L20 20"
 var pan = "M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"

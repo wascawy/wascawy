@@ -4,4 +4,4 @@ members = ["crates/art-format", "crates/engine", "crates/ffi", "crates/pen-core"
 
 [workspace.package]
 edition = "2024"
-license = "MIT"
+license = "MPL-2.0"

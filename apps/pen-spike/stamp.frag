@@ -1,4 +1,7 @@
 #version 440
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // One round stamp: (dx, dy) runs from -1 to 1 across the quad. Coverage is
 // anti-aliased over one screen pixel at the disc edge. Output is

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Compares two same-sized PNGs (e.g. a GPU export against Mischief's).
 //!
 //!   cargo run --release -p wascawy-engine --example png-compare -- ours.png reference.png [diff.png]

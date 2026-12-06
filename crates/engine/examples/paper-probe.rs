@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Experiment: which reading of Mischief's paper rendering matches an
 //! export? Renders bare paper under several variants and compares it with
 //! the export only where there are no strokes. This is how the paper model

@@ -1,4 +1,8 @@
 .pragma library
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Wascawy's panel colours.
 var panel = "#e8e7e3"
 var panelBorder = "#9f9d97"

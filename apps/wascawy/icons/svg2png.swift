@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Renders an SVG to a square PNG with macOS's own SVG support:
 //   swiftc -O -o svg2png svg2png.swift && ./svg2png in.svg out.png SIZE
 import AppKit

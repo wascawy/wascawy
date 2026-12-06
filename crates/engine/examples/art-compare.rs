@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Renders an .art file and compares it with an image exported from
 //! Mischief at zoom 1 (export pixels = canvas units, origin at canvas 0,0).
 //!

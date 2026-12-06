@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
@@ -749,6 +753,7 @@ ApplicationWindow {
         title: "About Wascawy"
         text: "Wascawy " + Qt.application.version
         informativeText: "A drawing app that opens and saves Mischief (.art) files.\n\n"
+            + "Licensed under the Mozilla Public License 2.0.\n\n"
             + "The .art decompressor and layout come from m1el's mischief-re (MIT). "
             + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3).\n\n"
             + "Mischief is a product of Made With Mischief, Inc. Wascawy is not "

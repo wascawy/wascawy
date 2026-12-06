@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! Parser for the `.art` container and the decompressed document.
 //! Layout follows m1el's `artparser.py` (MIT, see NOTICE.md).
 

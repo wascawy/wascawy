@@ -1,4 +1,8 @@
 #version 440
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Mischief's pencil: opacity ramp to 5% inside the edge, noise strongest in
 // the middle, correction against visible stamp circles. No depth.
 layout(location = 0) in vec2 vPos;

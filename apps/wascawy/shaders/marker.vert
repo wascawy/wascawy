@@ -1,4 +1,8 @@
 #version 440
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Marker segment quad, one instance per segment: from point a to b,
 // extended by the brush radius (geom units) along and across the segment,
 // plus anti-aliasing room (pixels, converted with the current zoom).

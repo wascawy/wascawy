@@ -1,4 +1,8 @@
 #!/bin/sh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Regenerates the platform icon files from wascawy.svg (macOS only: it uses
 # macOS's own SVG renderer and iconutil). Run from anywhere:
 #   sh apps/wascawy/icons/make-icons.sh

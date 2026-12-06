@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Tests of the canvas (input → editor commands, opening, thumbnails, the
 // colour picker) and of the GPU renderer's caching. The canvas tests drive
 // a real window with synthetic mouse and key events.

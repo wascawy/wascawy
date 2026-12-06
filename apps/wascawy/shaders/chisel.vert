@@ -1,4 +1,8 @@
 #version 440
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Chisel, one instance per segment: the bounding box of the area swept by
 // the 45° nib from point a to b, extended by the brush radius (geom units)
 // plus anti-aliasing room (pixels, converted with the current zoom).

@@ -1,4 +1,8 @@
 #version 440
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Mischief's marker: distance to the stroke centreline, pressure-scaled
 // radius, ±0.8 px edge filter. Each stroke writes into its own depth band
 // (depth test GREATER) so overlapping parts of one stroke don't double up.

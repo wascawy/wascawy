@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //! CPU reference renderer following Mischief's brush model
 //! (docs/re-notes.md). Slow but deterministic: it is the yardstick the GPU
 //! renderer will be checked against, and is itself checked against images

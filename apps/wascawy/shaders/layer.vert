@@ -1,4 +1,8 @@
 #version 440
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // A cached layer drawn under a transform (while a redraw for a new view
 // is in progress): the unit square is the layer texture, `mvp` maps it to
 // clip space. misc.z is 1 if framebuffer rows run bottom to top.

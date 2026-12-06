@@ -10,6 +10,10 @@ its decompressor is unfinished and its stroke decoder reads the wrong sign
 bit for `dy`. Both the Python and Rust versions also swap the two halves
 of the 10-bit stroke pressure; this crate reads them the other way round.
 
+This crate is distributed under the MPL-2.0 (see `LICENSE` at the top of
+the repository); the ported parts remain subject to the original MIT
+license below, whose notice must be kept.
+
 Original license:
 
 ```

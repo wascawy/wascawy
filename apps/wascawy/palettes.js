@@ -1,4 +1,8 @@
 .pragma library
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Colour palettes, as in Mischief (GUIColorPaletteGroup): up to 8, each 18
 // swatches (2 rows of 9), named "Swatch_N" by default. Pure functions on
 // lists of { name, colors } (colours as "#rrggbb", "" for an empty swatch);
