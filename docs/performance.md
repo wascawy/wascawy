@@ -82,10 +82,8 @@ How it works:
 - The budget (`SceneRenderer::setFrameBudget`, 3 M in the canvas) counts
   vertices drawn, so it tracks vertex cost but not fill cost; zoomed in,
   strokes cover more pixels per vertex.
-- Drawing while a redraw is in progress finishes it at once (the live
-  stroke needs the layers at the current view): on the largest drawings,
-  putting the pen down within a fraction of a second of panning can
-  stall one frame.
+- Drawing while a redraw is in progress used to finish it at once; it
+  no longer does (see "Pen down during a redraw" below).
 - Memory: while navigating, a second set of layer textures exists
   (about 20 MB per layer at Retina size); it's freed when the view
   settles.
@@ -175,6 +173,34 @@ At 50,000 strokes, opening took about 2.0 s on the UI thread:
    new strokes onto the previous thumbnail; simplifying on the GPU canvas
    when zoomed out.
    Decompression (~30 ms per MB of body) remains.
+
+## Pen down during a redraw; frame-time budget (2026-12-05)
+
+On the user's Linux tablet (Intel GPU, OpenGL in a Fedora distrobox), at
+1920 × 1200 and 5,000 strokes, a full redraw took about 500 ms, so
+putting the pen down soon after panning stalled for a second or more, and
+the fixed 3 M budget made each spread-out frame slow too.
+
+- Pen down: the live stroke no longer waits for the redraw. Its layer's
+  shown image (the last complete redraw, or this one if it just
+  completed) is drawn moved to the current view into the live stroke's
+  copy of the layer, and the stroke is drawn on that, so the eraser works
+  too. When the redraw completes, the next frame uses it as usual. The
+  checkpoint is only taken once every document op is drawn.
+  `--benchmark` reports it as "pen down during it + frame": at 50,000
+  strokes on the M1 Max, 5.6 ms instead of about 200 ms. Test:
+  `liveStrokeDuringARedrawDoesntWait` (brush and eraser).
+- Budget: the canvas sizes each spread-out frame by the time between
+  frames (`SceneRenderer::adaptFrameBudget`): above 24 ms it shrinks in
+  proportion, below 18 ms it grows by 1/8, between 20,000 and 3 M
+  (the old fixed value, so fast GPUs behave as before). The time between
+  frames includes waiting for the GPU once it falls behind, which is
+  what makes this work without GPU timestamps.
+- Not checked: whether the tablet's GPU is actually in use (the user
+  didn't want to chase it). 500 ms per full redraw is about 50× slower
+  per pixel than the M1 Max, which suggests software rendering
+  (`llvmpipe`, e.g. `mesa-dri-drivers` missing in the distrobox).
+  `--benchmark` now prints the GPU's name.
 
 ## Adaptively sampled distance fields
 

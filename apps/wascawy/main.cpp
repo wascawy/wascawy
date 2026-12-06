@@ -281,9 +281,33 @@ int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
                 }
         }
     }
+
+    // Putting the pen down while a redraw is spread over frames: the frame
+    // must not wait for the rest of the redraw.
+    double penDown = -1;
+    {
+        const Affine2 moved = Affine2::translate(-40, 25) * last;
+        frame(renderer, moved);
+        if (renderer.redrawing()) {
+            const Affine2 m = moved;
+            const wy::Xf mxf{float(m.a), float(m.b), float(m.c), float(m.d), float(m.tx), float(m.ty)};
+            t0 = Clock::now();
+            const auto p = sample(100);
+            editor->begin_stroke(mxf, p[0], p[1], p[2]);
+            editor->add_sample(p[0] + 20, p[1] + 5, p[2]);
+            renderer.syncEditor(*editor, false);
+            frame(renderer, moved);
+            penDown = ms(Clock::now() - t0);
+            editor->end_stroke();
+            renderer.syncEditor(*editor, false);
+            while (renderer.redrawing())
+                frame(renderer, moved);
+        }
+    }
     renderer.releaseResources();
 
-    std::printf("%s at %dx%d (%s)\n", qPrintable(artPath), size.width(), size.height(), rhi->backendName());
+    std::printf("%s at %dx%d (%s, %s)\n", qPrintable(artPath), size.width(), size.height(), rhi->backendName(),
+                rhi->driverInfo().deviceName.constData());
     std::printf("  open (Rust)                       %8.2f ms\n", open);
     std::printf("  first frame (upload + draw)       %8.2f ms\n", first);
     std::printf("  frame, nothing changed            %8.2f ms (worst %.2f)\n", idle.mean, idle.worst);
@@ -295,6 +319,8 @@ int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
     std::printf("    spread over frames              %8.2f ms (worst %.2f), %d of %d frames up to date\n",
                 panBudget.mean, panBudget.worst, finished, frames);
     std::printf("    then up to date after           %8.2f ms (%d frames)\n", settle, settleFrames);
+    if (penDown >= 0)
+        std::printf("    pen down during it + frame      %8.2f ms\n", penDown);
     if (previewDiff >= 0)
         std::printf("    preview vs finished, inside:    max channel difference %d (pencil grain differs)\n", previewDiff);
     std::printf("  vs drawing everything: max channel difference %d (zoomed in %d, after panning %d)\n", maxDiff,

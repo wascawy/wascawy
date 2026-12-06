@@ -330,6 +330,7 @@ void SceneRenderer::releaseResources()
     m_back.clear();
     m_building = false;
     m_movedPipeline.reset();
+    m_movedLayerPipeline.reset();
     m_scratch = {};
     m_checkpoint.clear();
     m_checkpointHas.clear();
@@ -586,6 +587,8 @@ void SceneRenderer::rebuildBindings()
     m_mergePipeline = makePipeline("quad.vert", "copy.frag", pointLayout, Over, 0, m_layerRp.get(), m_scratch.srb.get());
     m_pastePipeline = makePipeline("fill.vert", "copy.frag", pointLayout, Over, 0, m_layerRp.get(), m_scratch.srb.get());
     m_imagePipeline = makePipeline("image.vert", "image.frag", pointLayout, Over, 0, m_layerRp.get(), m_scratch.srb.get());
+    m_movedLayerPipeline = makePipeline("layer.vert", "layer.frag", pointLayout, NoBlend, 0, m_layerRp.get(),
+                                        m_scratch.srb.get());
 }
 
 void SceneRenderer::ensureCompositePipeline(QRhiRenderPassDescriptor *rp)
@@ -596,6 +599,17 @@ void SceneRenderer::ensureCompositePipeline(QRhiRenderPassDescriptor *rp)
     m_paperPipeline = makePipeline("quad.vert", "paper.frag", pointLayout, NoBlend, 0, rp, m_scratch.srb.get());
     m_movedPipeline = makePipeline("layer.vert", "layer.frag", pointLayout, Over, 0, rp, m_scratch.srb.get());
     m_compositeRp = rp;
+}
+
+size_t SceneRenderer::adaptFrameBudget(size_t budget, qint64 frameNs, size_t max)
+{
+    constexpr size_t kMin = 20'000; // a few strokes
+    constexpr qint64 kSlow = 24'000'000, kFast = 18'000'000;
+    if (frameNs > kSlow)
+        budget = size_t(double(budget) * std::max(0.25, double(kSlow) / double(frameNs) * 0.8));
+    else if (frameNs < kFast)
+        budget = budget + budget / 8;
+    return std::clamp(budget, kMin, max);
 }
 
 size_t SceneRenderer::collect(size_t from, const Affine2 &view, QSize size, size_t budget, std::vector<Item> &out) const
@@ -683,7 +697,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     if (m_cacheValid && m_cacheView == canvasToOutput) {
         mode = Mode::Incremental;
         m_building = false;
-    } else if (m_cacheValid && m_frameBudget && m_liveOps.empty()) {
+    } else if (m_cacheValid && m_frameBudget) {
         if (!m_building) {
             // A new redraw. If it all fits in one frame, it's a full one.
             const size_t end = collect(0, canvasToOutput, size, m_frameBudget, list);
@@ -720,9 +734,11 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         if (!m_back.empty())
             m_back.clear(); // the view has settled
     }
-    if (mode != Mode::Build)
-        for (const wy::Op &op : m_liveOps)
-            list.push_back({&op, SIZE_MAX, 1});
+    // The live stroke is drawn at this frame's view, even while a redraw
+    // is in progress: then on the shown image of its layer, moved to this
+    // view (see below), so putting the pen down never waits for the redraw.
+    for (const wy::Op &op : m_liveOps)
+        list.push_back({&op, SIZE_MAX, 1});
     const Affine2 drawView = mode == Mode::Build ? m_buildView : canvasToOutput;
     std::vector<LayerTarget> &layers = mode == Mode::Build ? m_back : m_targets;
     if (mode == Mode::Build) {
@@ -750,7 +766,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         return mode == Mode::Build ? m_buildCheckpoint : m_checkpointValid && m_checkpointOps == checkpointAt;
     };
 
-    ensureUbo(quint32(list.size() + layerCount + 1));
+    ensureUbo(quint32(list.size() + layerCount + 2));
     ensureCompositePipeline(target->renderPassDescriptor());
 
     const QMatrix4x4 projection = [&] {
@@ -758,9 +774,9 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         m.ortho(0, float(size.width()), 0, float(size.height()), -1, 1);
         return m;
     }();
-    auto layerXf = [&](uint32_t layer) {
+    auto layerXf = [&](uint32_t layer, const Affine2 &view) {
         const uint32_t i = std::min<uint32_t>(layer, uint32_t(layerCount - 1));
-        return i < m_layers.size() ? drawView * Affine2::from(m_layers[i].matrix) : drawView;
+        return i < m_layers.size() ? view * Affine2::from(m_layers[i].matrix) : view;
     };
     QRhiBuffer *markerBuf[2] = {m_geometry[0].buffer.get(), m_liveMarker.get()};
     QRhiBuffer *chiselBuf[2] = {m_geometry[1].buffer.get(), m_liveChisel.get()};
@@ -775,8 +791,9 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     // Uniform slots: one per op drawn this frame, assigning depth bands per
     // pass as the draw loop below groups them (a new pass starts on a layer
     // change, a merge, the switch to the live stroke, or every kMaxBands);
-    // then one per layer for compositing, then the paper.
-    const size_t slotCount = list.size() + layerCount + 1;
+    // then one per layer for compositing, then the paper, then the live
+    // stroke's layer moved to this view (while a redraw is in progress).
+    const size_t slotCount = list.size() + layerCount + 2;
     std::vector<char> ubo(slotCount * m_uboStride, 0);
     {
         int64_t passKey = -1;
@@ -792,7 +809,8 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
                 passKey = key;
                 band = 0;
             }
-            const Affine2 toOut = layerXf(op.layer) * Affine2::from(op.geom_to_layer);
+            const Affine2 toOut = layerXf(op.layer, list[i].source == 1 ? canvasToOutput : drawView)
+                                  * Affine2::from(op.geom_to_layer);
             std::memcpy(un.mvp, (projection * toOut.toMatrix()).constData(), sizeof(un.mvp));
             std::memcpy(un.toOut, toOut.toMatrix().constData(), sizeof(un.toOut));
             const float c[4] = {op.color.r, op.color.g, op.color.b, op.color.a};
@@ -843,6 +861,11 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             paper.paperInfo[3] = float(m_paperTexture->pixelSize().height());
         }
         std::memcpy(ubo.data() + (list.size() + layerCount) * m_uboStride, &paper, sizeof paper);
+        Uniforms movedLayer{};
+        std::memcpy(movedLayer.mvp, (projection * texToOut.toMatrix()).constData(), sizeof(movedLayer.mvp));
+        movedLayer.misc[2] = rhi->isYUpInFramebuffer() ? 1.0f : 0.0f;
+        movedLayer.flags[2] = 1.0f;
+        std::memcpy(ubo.data() + (list.size() + layerCount + 1) * m_uboStride, &movedLayer, sizeof movedLayer);
     }
     u->updateDynamicBuffer(m_ubuf.get(), 0, quint32(ubo.size()), ubo.data());
     cb->resourceUpdate(u);
@@ -927,15 +950,34 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(i) * m_uboStride);
         // Checkpoint before the first op at or after checkpointAt (ops
         // that are off screen aren't in the list).
-        if (checkpointAt < stop && !checkpointTaken() && (source == 1 || list[i].index >= checkpointAt))
+        // (In a redraw, only once every document op is drawn.)
+        const bool docDrawn = mode != Mode::Build || stop == opCount;
+        if (checkpointAt < stop && !checkpointTaken() && ((source == 1 && docDrawn) || list[i].index >= checkpointAt))
             takeCheckpoint(checkpointAt);
-        if (source == 1 && checkpointAt == opCount && !checkpointTaken())
+        if (source == 1 && docDrawn && checkpointAt == opCount && !checkpointTaken())
             takeCheckpoint(checkpointAt);
         if (source == 1 && !liveCopied) {
             endPass();
-            QRhiResourceUpdateBatch *copy = rhi->nextResourceUpdateBatch();
-            copy->copyTexture(m_scratch.texture.get(), layers[liveLayer].texture.get());
-            cb->resourceUpdate(copy);
+            if (mode == Mode::Build) {
+                // Its layer as shown this frame (the last complete redraw,
+                // or this one if it just completed), moved to this view.
+                LayerTarget &shown = (stop < opCount ? m_targets : layers)[liveLayer];
+                cb->beginPass(m_scratch.clearTarget.get(), Qt::transparent, {0.0f, 0});
+                if (shown.texture) {
+                    const QRhiCommandBuffer::DynamicOffset movedOfs(0, quint32(list.size() + layerCount + 1) * m_uboStride);
+                    cb->setViewport(viewport);
+                    cb->setGraphicsPipeline(m_movedLayerPipeline.get());
+                    cb->setShaderResources(shown.smoothSrb.get(), 1, &movedOfs);
+                    const QRhiCommandBuffer::VertexInput unit(m_unitQuad.get(), 0);
+                    cb->setVertexInput(0, 1, &unit);
+                    cb->draw(6);
+                }
+                cb->endPass();
+            } else {
+                QRhiResourceUpdateBatch *copy = rhi->nextResourceUpdateBatch();
+                copy->copyTexture(m_scratch.texture.get(), layers[liveLayer].texture.get());
+                cb->resourceUpdate(copy);
+            }
             liveCopied = true;
         }
         if (op.kind == 4) { // a paste begins: draw into an empty scratch layer
@@ -1068,8 +1110,10 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         if (layer >= layerCount || (layer < m_layers.size() && !m_layers[layer].visible) || !m_targets[layer].texture)
             continue;
         const QRhiCommandBuffer::DynamicOffset ofs(0, quint32(list.size() + layer) * m_uboStride);
-        LayerTarget &src = liveCopied && layer == liveLayer ? m_scratch : m_targets[layer];
-        const bool shift = moved || int(layer) == m_previewLayer;
+        const bool live = liveCopied && layer == liveLayer;
+        LayerTarget &src = live ? m_scratch : m_targets[layer];
+        // The live stroke's copy of its layer is already at this view.
+        const bool shift = (moved && !live) || int(layer) == m_previewLayer;
         cb->setGraphicsPipeline(shift ? m_movedPipeline.get() : m_compositePipeline.get());
         cb->setShaderResources(shift ? src.smoothSrb.get() : src.srb.get(), 1, &ofs);
         cb->setVertexInput(0, 1, shift ? &unitVin : &vin);

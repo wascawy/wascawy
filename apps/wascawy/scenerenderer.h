@@ -98,7 +98,13 @@ public:
     // limit is spread over several frames into a second set of layers,
     // while the layers from the last complete redraw are shown moved to
     // the new view; `redrawing()` is true until it's done (render again).
+    // A live stroke meanwhile is drawn over its layer's shown image.
     void setFrameBudget(size_t cost) { m_frameBudget = cost; }
+    // The next budget, given the last one and how long that frame took
+    // (`frameNs`, from one frame's start to the next): smaller when frames
+    // run slower than about 60 fps, larger again (up to `max`) when they
+    // keep up.
+    static size_t adaptFrameBudget(size_t budget, qint64 frameNs, size_t max);
     bool redrawing() const { return m_redrawing; }
     // Shows `layer` (-1: none) moved by `xf` (output pixels), drawn from its
     // cached image: a cheap preview while a layer transform is dragged.
@@ -250,6 +256,8 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_maxPipelines[3];
     std::unique_ptr<QRhiGraphicsPipeline> m_fillPipeline, m_mergePipeline, m_compositePipeline, m_movedPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_pastePipeline; // a paste's scratch, inside its quad
+    // A layer's image moved to another view, into the live stroke's copy.
+    std::unique_ptr<QRhiGraphicsPipeline> m_movedLayerPipeline;
     QRhiRenderPassDescriptor *m_compositeRp = nullptr;
 
     // Placed images (index = document image) and the paper texture.

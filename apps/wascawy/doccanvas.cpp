@@ -10,6 +10,7 @@
 #include <QTabletEvent>
 #include <QTimer>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 
 #include <QCursor>
@@ -41,11 +42,12 @@ QString str(const rust::String &s)
 class DocCanvasRenderer : public QQuickRhiItemRenderer
 {
 public:
-    // Big redraws (after a view change) are spread over frames of about
-    // this much drawing; see SceneRenderer::setFrameBudget.
+    // Big redraws (after a view change) are spread over frames of at most
+    // this much drawing (see SceneRenderer::setFrameBudget), less on GPUs
+    // that can't draw it in a frame (see SceneRenderer::adaptFrameBudget).
     static constexpr size_t kFrameBudget = 3'000'000;
 
-    DocCanvasRenderer() { m_scene.setFrameBudget(kFrameBudget); }
+    DocCanvasRenderer() { m_scene.setFrameBudget(m_budget); }
 
     void initialize(QRhiCommandBuffer *) override {}
 
@@ -76,7 +78,18 @@ public:
 
     void render(QRhiCommandBuffer *cb) override
     {
+        // While a redraw is spread over frames, the time from one frame to
+        // the next (which waits for the GPU once it falls behind) sizes the
+        // next frame's share.
+        if (m_scene.redrawing() && m_frameClock.isValid()) {
+            m_budget = SceneRenderer::adaptFrameBudget(m_budget, m_frameClock.nsecsElapsed(), kFrameBudget);
+            m_scene.setFrameBudget(m_budget);
+        }
         m_scene.render(rhi(), cb, renderTarget(), m_view);
+        if (m_scene.redrawing())
+            m_frameClock.restart();
+        else
+            m_frameClock.invalidate();
         if (m_pick && colorTexture())
             readPixel(cb, *m_pick);
         // Readbacks complete when the next frame starts, so a pick needs one.
@@ -121,6 +134,8 @@ private:
     }
 
     SceneRenderer m_scene;
+    size_t m_budget = kFrameBudget;
+    QElapsedTimer m_frameClock;
     std::optional<QPoint> m_pick;
     QPointer<DocCanvas> m_canvas;
     std::vector<std::shared_ptr<QRhiReadbackResult>> m_readbacks;

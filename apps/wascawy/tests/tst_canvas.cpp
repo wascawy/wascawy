@@ -1373,6 +1373,87 @@ private slots:
         r.releaseResources();
     }
 
+    // Putting the pen down while a redraw is spread over frames doesn't
+    // finish the redraw first: the stroke is drawn over its layer's shown
+    // image, moved to the new view, and the result matches a full redraw.
+    void liveStrokeDuringARedrawDoesntWait_data()
+    {
+        QTest::addColumn<bool>("eraser");
+        QTest::newRow("brush") << false;
+        QTest::newRow("eraser") << true;
+    }
+    void liveStrokeDuringARedrawDoesntWait()
+    {
+        QFETCH(bool, eraser);
+        Offscreen gpu;
+        const QSize size(320, 240);
+        if (!gpu.create(size))
+            QSKIP("no GPU");
+        auto e = wy::new_editor();
+        const Affine2 v = Affine2::translate(20, 10) * Affine2::scale(0.8);
+        for (int i = 0; i < 30; ++i) {
+            e->set_tool(pen(0, uint8_t(40 + i * 6), 60, uint8_t(200 - i * 5), 14));
+            stroke(*e, v, {10.0 + i * 3, 20.0 + i * 6}, {300.0 - i * 4, 40.0 + i * 5});
+        }
+        e->add_layer(); // the stroke goes on a layer of its own at 70%
+        e->set_tool(pen(0, 250, 180, 0, 30));
+        stroke(*e, v, {30, 200}, {290, 30});
+        e->set_layer_opacity(1, 0.7f);
+
+        SceneRenderer r;
+        r.attach(gpu.rhi.get());
+        r.syncEditor(*e, true);
+        gpu.frame(r, v, false);
+        r.setFrameBudget(2000); // a few strokes a frame
+        const Affine2 v2 = Affine2::translate(12, -8) * v; // whole pixels
+        gpu.frame(r, v2, false);
+        QVERIFY(r.redrawing());
+
+        e->set_tool(pen(0, 20, 20, 20, 24, eraser));
+        e->begin_stroke(toXf(v2), 60, 60, 0.8f);
+        for (int i = 1; i < 30; ++i)
+            e->add_sample(60 + i * 7, 60 + i * 4, 0.8f);
+        r.syncEditor(*e, false);
+        const QByteArray shown = gpu.frame(r, v2);
+        QVERIFY(r.redrawing()); // still spread over frames
+
+        // Away from the edges the pan exposed, it's what a full redraw gives.
+        const QByteArray want = gpu.fresh(*e, v2);
+        QCOMPARE(shown.size(), want.size());
+        int worst = 0;
+        for (int y = 20; y < size.height() - 20; ++y)
+            for (int x = 20 * 4; x < (size.width() - 20) * 4; ++x) {
+                const qsizetype i = qsizetype(y) * size.width() * 4 + x;
+                worst = std::max(worst, std::abs(int(uchar(shown[i])) - int(uchar(want[i]))));
+            }
+        QVERIFY2(worst <= 2, qPrintable(QStringLiteral("while redrawing: differs by %1").arg(worst)));
+
+        while (r.redrawing())
+            gpu.frame(r, v2, false);
+        QVERIFY(Offscreen::maxDiff(gpu.frame(r, v2), gpu.fresh(*e, v2)) <= 1);
+        e->end_stroke();
+        r.syncEditor(*e, false);
+        QVERIFY(Offscreen::maxDiff(gpu.frame(r, v2), gpu.fresh(*e, v2)) <= 1);
+        r.releaseResources();
+    }
+
+    // Spread-out redraws take less per frame when frames run slow, and
+    // more again (up to the limit) when they keep up.
+    void frameBudgetFollowsFrameTimes()
+    {
+        const size_t max = 3'000'000;
+        size_t b = max;
+        b = SceneRenderer::adaptFrameBudget(b, 100'000'000, max); // 100 ms
+        QVERIFY(b < max / 2);
+        for (int i = 0; i < 20; ++i)
+            b = SceneRenderer::adaptFrameBudget(b, 500'000'000, max);
+        QCOMPARE(b, size_t(20'000)); // never below a few strokes
+        QCOMPARE(SceneRenderer::adaptFrameBudget(b, 20'000'000, max), b); // 20 ms: about right
+        for (int i = 0; i < 100; ++i)
+            b = SceneRenderer::adaptFrameBudget(b, 8'000'000, max);
+        QCOMPARE(b, max);
+    }
+
     // Moving a selection again and again adds a hidden sketch layer each
     // time; those get no textures (pastes draw them into their layer).
     void sketchLayersGetNoTextures()
