@@ -5,8 +5,7 @@ strokes) that runs natively on Apple Silicon and Linux, with Windows, iOS
 and Android later.
 
 The name is *rascally* the way a cartoon hunter says it: a nod to
-Mischief. The app ID is `app.wascawy.Wascawy`. (It was called Kurrawong
-until December 2026.)
+Mischief. The app ID is `io.github.wascawy.Wascawy`.
 
 ## Plan
 

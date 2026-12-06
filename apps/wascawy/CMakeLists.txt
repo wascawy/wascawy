@@ -80,7 +80,7 @@ target_link_libraries(wascawy PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPri
 target_compile_definitions(wascawy PRIVATE WASCAWY_VERSION="${PROJECT_VERSION}")
 set_target_properties(wascawy PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME Wascawy
-    MACOSX_BUNDLE_GUI_IDENTIFIER app.wascawy.Wascawy
+    MACOSX_BUNDLE_GUI_IDENTIFIER io.github.wascawy.Wascawy
     MACOSX_BUNDLE_ICON_FILE wascawy.icns
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
@@ -94,13 +94,13 @@ endif()
 if(UNIX AND NOT APPLE)
     include(GNUInstallDirs)
     install(TARGETS wascawy RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    install(FILES app.wascawy.Wascawy.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES io.github.wascawy.Wascawy.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES icons/wascawy.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
-        RENAME app.wascawy.Wascawy.svg)
+        RENAME io.github.wascawy.Wascawy.svg)
     foreach(size 16 32 48 64 128 256 512)
         install(FILES icons/png/wascawy-${size}.png
             DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
-            RENAME app.wascawy.Wascawy.png)
+            RENAME io.github.wascawy.Wascawy.png)
     endforeach()
 endif()
 

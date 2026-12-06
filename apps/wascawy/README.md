@@ -131,8 +131,8 @@ use the macOS path.
 `--screenshot out.png [file.art]` saves an image of the window after start-up.
 `WASCAWY_SETTINGS=<name>` keeps the settings (brushes, panels, recent
 files) under another name, so checks don't change the real ones; on
-macOS they land in `com.wascawy.<name>.plist` (remove it with
-`defaults delete com.wascawy.<name>`).
+macOS they land in `io.github.wascawy.<name>.plist` (remove it with
+`defaults delete io.github.wascawy.<name>`).
 `WASCAWY_MENU_BUTTON=1` uses the menu button instead of the menu bar on
 macOS, to check the Linux/Windows menus there.
 

@@ -21,7 +21,7 @@ committed so other platforms can build without those tools:
 | `png/wascawy-*.png` | Qt's window icon on Linux and Windows, and the hicolor theme sizes installed on Linux |
 
 On Linux, `cmake --install` puts the icon in the hicolor theme as
-`app.wascawy.Wascawy`, next to `app.wascawy.Wascawy.desktop`.
+`io.github.wascawy.Wascawy`, next to `io.github.wascawy.Wascawy.desktop`.
 
 The glyph's layers are groups named `silhouette` (gold, the whole bird),
 `outline` (dark brown, everything inside the gold border), then the fills

@@ -332,8 +332,9 @@ int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
     return std::max({maxDiff, zoomedDiff, settledDiff}) <= maxAllowed ? 0 : 3;
 }
 
-// The app was called Kurrawong until December 2026: the first time
-// Wascawy runs, copy the saved brushes, palettes and colour across.
+// macOS kept settings in com.wascawy.Wascawy.plist until the app ID
+// changed (December 2026; on Linux the file is the same): when there are
+// no settings yet, copy those across.
 void migrateSettings()
 {
     // Without fallbacks, macOS would include the system-wide defaults.
@@ -341,7 +342,7 @@ void migrateSettings()
     settings.setFallbacksEnabled(false);
     if (!settings.allKeys().isEmpty())
         return;
-    QSettings old(QStringLiteral("Kurrawong"), QStringLiteral("Kurrawong"));
+    QSettings old(QStringLiteral("Wascawy"), QStringLiteral("Wascawy"));
     old.setFallbacksEnabled(false);
     for (const QString &key : old.allKeys())
         settings.setValue(key, old.value(key));
@@ -352,15 +353,16 @@ void migrateSettings()
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
-    // No organisation domain: Qt turns "wascawy.app" into the macOS
-    // settings name com.wascawy-app.Wascawy, as it only reverses .com, .org
-    // and the like. Settings live in com.wascawy.Wascawy.plist instead.
+    // The app ID is io.github.wascawy.Wascawy. On macOS, Qt reverses the
+    // organisation domain, so settings live in io.github.wascawy.Wascawy.plist;
+    // elsewhere it uses the organisation name (~/.config/Wascawy/Wascawy.conf).
     QCoreApplication::setOrganizationName(QStringLiteral("Wascawy"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("wascawy.github.io"));
     // WASCAWY_SETTINGS=<name> keeps settings under another name (for
     // checks that shouldn't touch the real preferences or recent files).
     const QString settingsName = qEnvironmentVariable("WASCAWY_SETTINGS");
     QCoreApplication::setApplicationName(settingsName.isEmpty() ? QStringLiteral("Wascawy") : settingsName);
-    QGuiApplication::setDesktopFileName(QStringLiteral("app.wascawy.Wascawy"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("io.github.wascawy.Wascawy"));
     if (settingsName.isEmpty())
         migrateSettings();
     macMenuInstall();
