@@ -1,6 +1,7 @@
 # Wascawy's icon
 
-A currawong's head whose beak is a fountain-pen nib: gold on navy.
+A kookaburra's head whose beak is a fountain-pen nib: gold, brown and cream
+on navy.
 
 | File | Use |
 |---|---|
@@ -22,14 +23,18 @@ committed so other platforms can build without those tools:
 On Linux, `cmake --install` puts the icon in the hicolor theme as
 `app.wascawy.Wascawy`, next to `app.wascawy.Wascawy.desktop`.
 
-The glyph's layers are groups named `silhouette` (gold), `dark` (black),
-`feathers` (navy), `iris`, `light` (beak highlights), `white` (eye
-highlight) and `nib-tip`, so they can be recoloured or edited in a vector
-editor.
+The glyph's layers are groups named `silhouette` (gold, the whole bird),
+`outline` (dark brown, everything inside the gold border), then the fills
+`brown`, `gold`, `cream` and `shade` drawn on it, so they can be recoloured
+or edited in a vector editor. Each fill extends a few pixels under the
+fills drawn after it, so neighbouring fills meet without seams.
 
-They were traced with potrace from a 896 × 1200 JPEG: each colour region
-was blurred and upsampled 4× before tracing, to smooth out JPEG noise.
-These SVGs are the masters now; edit them rather than tracing again.
+They were traced with potrace from a 2048 × 2048 JPEG: each pixel was
+assigned the nearest of the design's colours, the colour regions were
+smoothed (blur, then majority), and each layer traced separately. The
+design's rounded square maps onto Apple's 824 px grid; the foreground is
+scaled so the whole bird fits Android's safe circle. These SVGs are the
+masters now; edit them rather than tracing again.
 
 At 16 px only the beak reads clearly; a simplified small variant (a
-tighter crop, thicker outline, no feathers) would help there.
+tighter crop, thicker outline, fewer feather spikes) would help there.
