@@ -8,4 +8,5 @@ Icon=io.github.wascawy.Wascawy
 Terminal=false
 Categories=Graphics;2DGraphics;RasterGraphics;
 Keywords=draw;sketch;paint;pen;Mischief;
+MimeType=application/x-mischief-art;
 StartupWMClass=wascawy

@@ -27,7 +27,8 @@ corrosion_add_cxxbridge(wy_bridge CRATE wascawy_ffi FILES lib.rs)
 
 # ---- App --------------------------------------------------------------------
 # The canvas and renderer, shared by the app and its tests.
-set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp exportimage.h exportimage.cpp)
+set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp exportimage.h exportimage.cpp
+    fileopener.h fileopener.cpp)
 if(APPLE)
     list(APPEND CANVAS_SOURCES macpen.h macpen.mm macmenu.h macmenu.mm)
 endif()
@@ -83,7 +84,9 @@ set_target_properties(wascawy PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER io.github.wascawy.Wascawy
     MACOSX_BUNDLE_ICON_FILE wascawy.icns
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    # Qt's template plus .art as a document type.
+    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in)
 
 # macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
 if(APPLE)
@@ -95,6 +98,9 @@ if(UNIX AND NOT APPLE)
     include(GNUInstallDirs)
     install(TARGETS wascawy RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES io.github.wascawy.Wascawy.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    # The .art file type. Packages run update-mime-database on install;
+    # after a plain cmake --install, run it on <prefix>/share/mime.
+    install(FILES io.github.wascawy.Wascawy.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages)
     install(FILES icons/wascawy.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME io.github.wascawy.Wascawy.svg)
     foreach(size 16 32 48 64 128 256 512)

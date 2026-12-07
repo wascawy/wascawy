@@ -14,6 +14,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QFileOpenEvent>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -23,6 +24,7 @@
 #include <memory>
 
 #include "doccanvas.h"
+#include "fileopener.h"
 #include "scenerenderer.h"
 #include "thumbnails.h"
 
@@ -267,6 +269,30 @@ private slots:
         QCOMPARE(geometryDiff(ed(), *ref), 0.0);
         m_canvas->undo();
         QVERIFY(!m_canvas->canUndo());
+    }
+
+    // Finder's open requests wait until the window is ready (the latest
+    // one wins), then arrive as they come.
+    void fileOpenEventsWaitUntilReady()
+    {
+        FileOpener opener;
+        qApp->installEventFilter(&opener);
+        QSignalSpy spy(&opener, &FileOpener::requested);
+        const QUrl a = QUrl::fromLocalFile(QStringLiteral("/tmp/a.art"));
+        const QUrl b = QUrl::fromLocalFile(QStringLiteral("/tmp/b.art"));
+        QFileOpenEvent ea(a), eb(b);
+        QCoreApplication::sendEvent(qApp, &ea);
+        QCoreApplication::sendEvent(qApp, &eb);
+        QCOMPARE(spy.count(), 0);
+        opener.setReady();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toUrl(), b);
+        QCoreApplication::sendEvent(qApp, &ea);
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(spy.at(1).at(0).toUrl(), a);
+        opener.setReady();
+        QCOMPARE(spy.count(), 2);
+        qApp->removeEventFilter(&opener);
     }
 
     // A pen tap draws, except while a popup (the menu) is open: then it's

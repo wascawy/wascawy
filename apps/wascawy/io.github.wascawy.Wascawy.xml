@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+The .art file type, so file managers open Mischief drawings with Wascawy.
+shared-mime-info also maps *.art to image/x-jg (AOL's ART images); the
+magic number tells the two apart.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-mischief-art">
+    <comment>Mischief drawing</comment>
+    <generic-icon name="image-x-generic"/>
+    <glob pattern="*.art"/>
+    <magic priority="80">
+      <match type="string" offset="0" value="\xc5\xb3\x8b\xe9"/>
+      <match type="string" offset="0" value="\xc5\xb3\x8b\xe7"/>
+    </magic>
+  </mime-type>
+</mime-info>

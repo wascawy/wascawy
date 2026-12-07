@@ -40,6 +40,7 @@
 #include "exportimage.h"
 #include "thumbnails.h"
 #include "devreload.h"
+#include "fileopener.h"
 #include "macmenu.h"
 #include "macpen.h"
 #include "scenerenderer.h"
@@ -423,6 +424,10 @@ int main(int argc, char *argv[])
     // to try the Linux/Windows menus on a Mac.
     engine.rootContext()->setContextProperty(QStringLiteral("forceMenuButton"),
                                              qEnvironmentVariableIntValue("WASCAWY_MENU_BUTTON") != 0);
+    // Files Finder asks to open (macOS); QML opens them once it's ready.
+    FileOpener fileOpener;
+    app.installEventFilter(&fileOpener);
+    engine.rootContext()->setContextProperty(QStringLiteral("fileOpener"), &fileOpener);
     engine.rootContext()->setContextProperty(
         QStringLiteral("initialFile"),
         !rest.isEmpty() ? QUrl::fromLocalFile(rest[0]) : QUrl());

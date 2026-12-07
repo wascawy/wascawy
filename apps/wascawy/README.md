@@ -124,6 +124,21 @@ distrobox and run the commands there (`distrobox enter <box> -- ...`),
 calling `/usr/bin/cmake` explicitly: the host PATH (e.g. a Homebrew cmake)
 leaks into the container.
 
+### Opening `.art` files from the file manager
+
+- macOS: the bundle declares `.art` as a document type (`Info.plist.in`,
+  Qt's template plus `CFBundleDocumentTypes` and an imported type
+  `io.github.wascawy.mischief-art`). Finder sends files as open events,
+  not arguments; `FileOpener` keeps one that arrives before the window is
+  ready, and later ones go through the unsaved-changes prompt. To make
+  Wascawy the default over Mischief: Get Info on an `.art` file, Open
+  With, Change All.
+- Linux: `cmake --install` adds the MIME type `application/x-mischief-art`
+  (`io.github.wascawy.Wascawy.xml`, told apart from AOL's `image/x-jg`
+  `.art` by the magic number) and `MimeType=` in the desktop file. After
+  a plain install, run `update-mime-database <prefix>/share/mime` and
+  `update-desktop-database <prefix>/share/applications`.
+
 The app binary is `target/wascawy-build/wascawy.app/Contents/MacOS/wascawy`
 on macOS and `target/wascawy-build/wascawy` on Linux; the commands below
 use the macOS path.

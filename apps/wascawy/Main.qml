@@ -298,7 +298,16 @@ ApplicationWindow {
         })
         onPressed: app.flyoutAnchor = null
         onFileUsed: url => app.noteRecent(url)
-        Component.onCompleted: if (initialFile.toString() !== "") open(initialFile)
+        Component.onCompleted: {
+            if (initialFile.toString() !== "")
+                open(initialFile)
+            fileOpener.setReady()
+        }
+    }
+    // Files opened from Finder (double-click, Open With, the Dock icon).
+    Connections {
+        target: fileOpener
+        function onRequested(url) { app.confirmUnsaved(() => canvas.open(url)) }
     }
 
     // The selection's outline (black dashes over white, visible on any
