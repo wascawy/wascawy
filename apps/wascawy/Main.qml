@@ -816,7 +816,10 @@ ApplicationWindow {
 
     FileDialog {
         id: openDialog
-        nameFilters: ["Mischief drawings (*.art)"]
+        // Android's picker filters by MIME type: Qt turns *.art into
+        // application/octet-stream, but Android files .art as image/x-jg,
+        // so every drawing would be greyed out. Offer all files there.
+        nameFilters: Qt.platform.os === "android" ? [] : ["Mischief drawings (*.art)"]
         onAccepted: canvas.open(selectedFile)
     }
     FileDialog {

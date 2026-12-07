@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <memory>
 
+#include "androidback.h"
 #include "brushpreview.h"
 #include "exportimage.h"
 #include "thumbnails.h"
@@ -433,6 +434,7 @@ int main(int argc, char *argv[])
         !rest.isEmpty() ? QUrl::fromLocalFile(rest[0]) : QUrl());
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    androidBackInstall();
     engine.loadFromModule("Wascawy", "Main");
     if (!screenshot.isEmpty()) {
         QTimer::singleShot(2500, &app, [&engine, screenshot] {

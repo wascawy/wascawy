@@ -1,8 +1,8 @@
 # Wascawy
 
 A remake of the Mischief drawing app (infinite canvas, pressure-sensitive
-strokes) that runs natively on Apple Silicon and Linux, with Windows, iOS
-and Android later.
+strokes) that runs natively on Apple Silicon and Linux, Android under way,
+and Windows and iOS later.
 
 The name is *rascally* the way a cartoon hunter says it: a nod to
 Mischief. The app ID is `io.github.wascawy.Wascawy`.

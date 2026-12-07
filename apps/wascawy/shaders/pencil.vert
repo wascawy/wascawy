@@ -21,12 +21,15 @@ layout(std140, binding = 0) uniform U {
     vec4 paper[4]; // paper texture passes: (scale, alpha) pairs
     vec4 paperInfo; // pass count, strength, texture width, height
 };
-// Quad corner for each of the six vertices (two triangles 0 1 2, 0 2 3).
-const int kCorner[6] = int[6](0, 1, 2, 0, 2, 3);
-const vec2 kSign[4] = vec2[4](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+// The quad's corner for each of its six vertices (triangles 0 1 2 and
+// 0 2 3) and the corner's signs. Worked out rather than looked up in
+// constant arrays: Adreno's GLES compiler (Boox Nova3, Android 10)
+// crashes on constant arrays indexed by the vertex index.
+int corner(int v) { return v < 3 ? v : (v == 3 ? 0 : v - 2); }
+vec2 cornerSign(int c) { return vec2((c == 1 || c == 2) ? 1.0 : -1.0, c >= 2 ? 1.0 : -1.0); }
 void main()
 {
-    vec2 p = stamp.xy + kSign[kCorner[gl_VertexIndex]] * stamp.w;
+    vec2 p = stamp.xy + cornerSign(corner(gl_VertexIndex)) * stamp.w;
     vPos = p;
     vCentre = stamp.xy;
     vPr = stamp.zw;

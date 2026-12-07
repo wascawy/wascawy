@@ -41,4 +41,5 @@ for size, data in zip(sizes, images):
     offset += len(data)
 open("wascawy.ico", "wb").write(out + b"".join(images))
 PY
+python3 svg2vector.py ../android/res
 echo "wrote wascawy.icns, wascawy.ico and png/"

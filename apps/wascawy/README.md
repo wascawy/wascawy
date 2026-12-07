@@ -157,6 +157,59 @@ Checked 2026-12-03 on Linux (Fedora 45 distrobox, Qt 6.11.2, Wayland): builds
 and starts (`--screenshot`). Pen drawing, open/save and `--export` have not
 been checked on Linux yet.
 
+### Android
+
+`android-build.sh` builds an arm64 APK signed with a development key (made
+on first use as `samples/android-dev.keystore`), and with `--install` or
+`--run` installs it on the device `adb` sees:
+
+```sh
+sh apps/wascawy/android-build.sh --run
+```
+
+It needs:
+
+- Qt for Android at **the same version as the host Qt** (Homebrew's, by
+  default): `aqt install-qt all_os android 6.12.1 android_arm64_v8a -O ~/Qt
+  -m qtshadertools qtimageformats` (aqtinstall; Qt ≥ 6.8 lists Android
+  under `all_os`). After a `brew upgrade qt`, install the matching version
+  and point `QT_ANDROID` at it.
+- The Android SDK (Android Studio's SDK Manager) with **NDK 30.0.16248370**,
+  the one Qt 6.12 was built with, plus Platform-Tools and a platform.
+- rustup with `rustup target add aarch64-linux-android` (and
+  `x86_64-linux-android` for an x86_64 emulator).
+- A JDK: Android Studio's bundled one is used if `JAVA_HOME` isn't set.
+
+`QT_ANDROID`, `QT_HOST_PATH`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_ROOT`,
+`BUILD_DIR` and `WASCAWY_KEYSTORE` override the defaults (macOS paths;
+`~/Android/Sdk` on Linux).
+
+Android-specific parts:
+
+- `android/res/`: the adaptive launcher icon, generated from the icon
+  SVGs by `icons/svg2vector.py` (see `icons/README.md`).
+- `androidback.cpp`: Back closes an open menu or dialog; with none open
+  the app goes to the background instead of quitting, keeping the
+  drawing.
+- Files: the system file picker returns `content://` URIs, so the app
+  reads and writes files with Qt (`QFile`/`QSaveFile`) and the Rust engine
+  only sees bytes. Open offers all files on Android, since the picker
+  filters by MIME type and Android files `.art` as `image/x-jg`.
+- The cxx crate's C++ is compiled by the `cc` crate, which gives clang an
+  Android target without an API level; NDK r30 rejects that, so
+  `CMakeLists.txt` passes `--target=aarch64-linux-android28` itself.
+- Size: the APK is ~68 MB, ~25 MB compressed (native libraries are stored
+  uncompressed so they load straight from it). About 12 MB is Quick
+  Controls styles nobody uses (Material, Universal, Imagine, FluentWinUI3),
+  pulled in by QtQuick.Dialogs; only a hand-kept
+  `QT_ANDROID_DEPLOYMENT_DEPENDENCIES` list could drop them.
+
+Checked 2026-12-07 on the API 37 arm64 emulator: draws (mouse, and Apple
+Pencil pressure through Sidecar), opens and saves through the file
+picker, Back, rotation, launcher icon. Not yet on a real device.
+`adb shell input swipe` doesn't draw (taps work); the emulator window
+needs the system's focus for mouse drags.
+
 ## Tests
 
 ```sh

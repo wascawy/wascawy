@@ -24,6 +24,15 @@ FetchContent_MakeAvailable(Corrosion)
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 corrosion_import_crate(MANIFEST_PATH ${REPO_ROOT}/Cargo.toml CRATES wascawy-ffi)
 corrosion_add_cxxbridge(wy_bridge CRATE wascawy_ffi FILES lib.rs)
+# Android: the cc crate (building cxx's C++ in cargo) passes clang an
+# unversioned --target, which the NDK rejects; append the API level.
+if(ANDROID)
+    string(REPLACE "-" "_" _rust_target_var "${Rust_CARGO_TARGET_CACHED}")
+    set(_android_target "--target=${Rust_CARGO_TARGET_CACHED}${ANDROID_PLATFORM_LEVEL}")
+    corrosion_set_env_vars(wascawy_ffi
+        "CFLAGS_${_rust_target_var}=${_android_target}"
+        "CXXFLAGS_${_rust_target_var}=${_android_target}")
+endif()
 
 # ---- App --------------------------------------------------------------------
 # The canvas and renderer, shared by the app and its tests.
@@ -60,7 +69,12 @@ elseif(WIN32)
     set(APP_ICON_SOURCES wascawy.rc)
 endif()
 
-qt_add_executable(wascawy MACOSX_BUNDLE main.cpp ${APP_ICON_SOURCES})
+set(PLATFORM_SOURCES)
+if(ANDROID)
+    set(PLATFORM_SOURCES androidback.h androidback.cpp)
+endif()
+
+qt_add_executable(wascawy MACOSX_BUNDLE main.cpp ${APP_ICON_SOURCES} ${PLATFORM_SOURCES})
 
 qt_add_qml_module(wascawy
     URI Wascawy
@@ -93,6 +107,23 @@ if(APPLE)
     target_link_libraries(wascawy PRIVATE "-framework AppKit")
 endif()
 
+# Android: the package name is the app ID.
+if(ANDROID)
+    set_target_properties(wascawy PROPERTIES
+        QT_ANDROID_PACKAGE_NAME io.github.wascawy.Wascawy
+        QT_ANDROID_APP_NAME Wascawy
+        QT_ANDROID_VERSION_NAME ${PROJECT_VERSION}
+        # android/res: the adaptive launcher icon (icons/svg2vector.py).
+        QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
+        QT_ANDROID_APP_ICON "@mipmap/ic_launcher")
+    # Only the plugins it uses: Export writes PNG (built in) and JPEG, the
+    # panels' icons are SVG; imported images are decoded in Rust. No QML
+    # debugging, TLS or network status.
+    qt_import_plugins(wascawy
+        INCLUDE_BY_TYPE imageformats Qt6::QJpegPlugin Qt6::QSvgPlugin
+        EXCLUDE_BY_TYPE qmltooling tls networkinformation)
+endif()
+
 # ---- Install (Linux): binary, .desktop file, MIME type, metainfo and icons ---
 if(UNIX AND NOT APPLE)
     include(GNUInstallDirs)
@@ -114,7 +145,12 @@ endif()
 
 # ---- Tests ------------------------------------------------------------------
 # ctest --test-dir target/wascawy-build
-option(WASCAWY_TESTS "Build the canvas and renderer tests" ON)
+if(ANDROID)
+    set(WASCAWY_TESTS_DEFAULT OFF)
+else()
+    set(WASCAWY_TESTS_DEFAULT ON)
+endif()
+option(WASCAWY_TESTS "Build the canvas and renderer tests" ${WASCAWY_TESTS_DEFAULT})
 if(WASCAWY_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)

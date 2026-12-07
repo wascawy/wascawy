@@ -22,6 +22,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QFileInfo>
+#include <QSaveFile>
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +40,57 @@ wy::Xf toXf(const Affine2 &a)
 QString str(const rust::String &s)
 {
     return QString::fromUtf8(s.data(), qsizetype(s.size()));
+}
+
+// Files are read and written with QFile, not in Rust: on Android the file
+// dialogs return content:// URIs, which only Qt can open.
+QString localPath(const QUrl &url)
+{
+    return url.isLocalFile() ? url.toLocalFile() : url.toString();
+}
+
+// The URL for a path from localPath (Open Recent, the save path).
+QUrl fileUrl(const QString &path)
+{
+    const QUrl url(path);
+    if (url.scheme() == QLatin1String("content"))
+        return url;
+    return QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath());
+}
+
+// Adds the extension to plain files; a content:// URI is a document the
+// file dialog already created, so it's left as it is.
+QString withSuffix(const QUrl &url, const QString &path, QLatin1String suffix)
+{
+    if (!url.isLocalFile() || path.endsWith(suffix, Qt::CaseInsensitive))
+        return path;
+    return path + suffix;
+}
+
+std::optional<QByteArray> readFile(const QString &path, QString *error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = QFileInfo(path).fileName() + QStringLiteral(": ") + file.errorString();
+        return std::nullopt;
+    }
+    return file.readAll();
+}
+
+// Writes to a temporary file first, so a failed save can't truncate an
+// existing drawing (where the storage allows it: content:// URIs are
+// written directly).
+bool writeFile(const QString &path, const rust::Vec<uint8_t> &bytes, QString *error)
+{
+    QSaveFile file(path);
+    file.setDirectWriteFallback(true);
+    if (!file.open(QIODevice::WriteOnly)
+        || file.write(reinterpret_cast<const char *>(bytes.data()), qint64(bytes.size())) != qint64(bytes.size())
+        || !file.commit()) {
+        *error = QFileInfo(path).fileName() + QStringLiteral(": ") + file.errorString();
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -318,8 +370,8 @@ void DocCanvas::newDocument()
 // document is swapped in when it's ready. Only the latest request counts.
 void DocCanvas::open(const QUrl &url)
 {
-    const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
-    const QString name = url.fileName();
+    const QString path = localPath(url);
+    const QString name = QFileInfo(path).fileName();
     const quint64 request = ++m_openRequest;
     setStatus(QStringLiteral("Opening %1…").arg(name));
     QPointer<DocCanvas> self(this);
@@ -330,9 +382,15 @@ void DocCanvas::open(const QUrl &url)
         };
         auto result = std::make_shared<Result>();
         try {
-            result->editor.emplace(wy::open_editor(path.toStdString()));
+            QString error;
+            if (const std::optional<QByteArray> data = readFile(path, &error)) {
+                result->editor.emplace(wy::editor_from_bytes(rust::Slice<const uint8_t>(
+                    reinterpret_cast<const uint8_t *>(data->constData()), size_t(data->size()))));
+            } else {
+                result->error = error;
+            }
         } catch (const rust::Error &e) {
-            result->error = QString::fromUtf8(e.what());
+            result->error = name + QStringLiteral(": ") + QString::fromUtf8(e.what());
         }
         QCoreApplication *app = QCoreApplication::instance();
         if (!app)
@@ -347,24 +405,21 @@ void DocCanvas::open(const QUrl &url)
             // Opened files are only overwritten after an explicit Save As.
             self->m_savePath = QUrl();
             self->setEditor(std::move(*result->editor), name);
-            emit self->fileUsed(QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()));
+            emit self->fileUsed(fileUrl(path));
         }, Qt::QueuedConnection);
     }).detach();
 }
 
 bool DocCanvas::saveAs(const QUrl &url)
 {
-    QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
-    if (!path.endsWith(QLatin1String(".art"), Qt::CaseInsensitive))
-        path += QLatin1String(".art");
-    try {
-        m_editor->save(path.toStdString(), toXf(view()));
-    } catch (const rust::Error &e) {
-        setStatus(QStringLiteral("Couldn't save: ") + QString::fromUtf8(e.what()));
+    const QString path = withSuffix(url, localPath(url), QLatin1String(".art"));
+    QString error;
+    if (!writeFile(path, m_editor->save_bytes(toXf(view())), &error)) {
+        setStatus(QStringLiteral("Couldn't save: ") + error);
         return false;
     }
-    m_savePath = QUrl::fromLocalFile(path);
-    m_name = m_savePath.fileName();
+    m_savePath = fileUrl(path);
+    m_name = QFileInfo(path).fileName();
     m_modified = false;
     emit savePathChanged();
     emit documentChanged();
@@ -1466,30 +1521,22 @@ void DocCanvas::keyReleaseEvent(QKeyEvent *e)
     QQuickRhiItem::keyReleaseEvent(e);
 }
 
-namespace {
-QString localPath(const QUrl &url)
-{
-    return url.isLocalFile() ? url.toLocalFile() : url.toString();
-}
-} // namespace
-
 bool DocCanvas::saveSelectionAs(const QUrl &url)
 {
     if (m_selection.isEmpty() || m_moving)
         return false;
-    QString path = localPath(url);
-    if (!path.endsWith(QLatin1String(".art"), Qt::CaseInsensitive))
-        path += QLatin1String(".art");
-    try {
-        if (!m_editor->save_selection(path.toStdString(), toXf(view()), rectOf(m_selection))) {
-            flashStatus(QStringLiteral("Nothing is in the selection"));
-            return false;
-        }
-    } catch (const rust::Error &e) {
-        setStatus(QStringLiteral("Couldn't save: ") + QString::fromUtf8(e.what()));
+    const QString path = withSuffix(url, localPath(url), QLatin1String(".art"));
+    const rust::Vec<uint8_t> bytes = m_editor->selection_bytes(toXf(view()), rectOf(m_selection));
+    if (bytes.empty()) {
+        flashStatus(QStringLiteral("Nothing is in the selection"));
         return false;
     }
-    emit fileUsed(QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()));
+    QString error;
+    if (!writeFile(path, bytes, &error)) {
+        setStatus(QStringLiteral("Couldn't save: ") + error);
+        return false;
+    }
+    emit fileUsed(fileUrl(path));
     // Mischief: "Saving selection does not save pins. Sorry."
     if (!m_editor->pins().empty())
         flashStatus(QStringLiteral("Saved without pins: they aren't saved with a selection"));
@@ -1510,8 +1557,10 @@ bool DocCanvas::exportImage(const QUrl &url, int w, int h)
     if (w <= 0 || h <= 0 || window.isEmpty())
         return false;
     QString path = localPath(url);
+    // QFileInfo gives a content:// URI's display name, so its suffix too.
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix != QLatin1String("png") && suffix != QLatin1String("jpg") && suffix != QLatin1String("jpeg"))
+    const bool jpeg = suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg");
+    if (!jpeg && suffix != QLatin1String("png") && url.isLocalFile())
         path += QLatin1String(".png");
     QString error;
     const Affine2 v = Affine2::scale(double(w) / window.width()) * view();
@@ -1523,8 +1572,7 @@ bool DocCanvas::exportImage(const QUrl &url, int w, int h)
     // Quality 95 for JPEG; PNG keeps Qt's default compression (its
     // "quality" is the inverse of compression). The paper is opaque, so
     // JPEG's lack of alpha doesn't matter.
-    const bool jpeg = QFileInfo(path).suffix().toLower() != QLatin1String("png");
-    if (!img.save(path, nullptr, jpeg ? 95 : -1)) {
+    if (!img.save(path, jpeg ? "JPEG" : "PNG", jpeg ? 95 : -1)) {
         setStatus(QStringLiteral("Couldn't write ") + path);
         return false;
     }

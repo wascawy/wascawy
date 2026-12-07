@@ -124,12 +124,15 @@ mod ffi {
         type Editor;
         fn new_editor() -> Box<Editor>;
         fn open_editor(path: &str) -> Result<Box<Editor>>;
-        /// Writes the document, saving `view` (canvas → output pixels).
-        fn save(self: &mut Editor, path: &str, view: Xf) -> Result<()>;
-        /// Save Selection As: writes what every layer has inside `rect`
-        /// (output pixels, y up, for `view`) as a new document, with `view`
-        /// as its view. False (nothing written) if nothing is selected.
-        fn save_selection(self: &Editor, path: &str, view: Xf, rect: Rgba) -> Result<bool>;
+        /// An editor for an .art file's contents. The app reads and writes
+        /// files itself (Qt handles Android's content:// URIs).
+        fn editor_from_bytes(bytes: &[u8]) -> Result<Box<Editor>>;
+        /// The document as an .art file, saving `view` (canvas → output pixels).
+        fn save_bytes(self: &mut Editor, view: Xf) -> Vec<u8>;
+        /// Save Selection As: what every layer has inside `rect` (output
+        /// pixels, y up, for `view`) as a new .art file, with `view` as its
+        /// view. Empty if nothing is selected.
+        fn selection_bytes(self: &Editor, view: Xf, rect: Rgba) -> Vec<u8>;
         /// The view saved in the document.
         fn saved_view(self: &Editor) -> Xf;
         /// Bumped when the document's scene changes / when the live stroke does.
@@ -326,28 +329,25 @@ fn new_editor() -> Box<Editor> {
     Box::new(Editor(editor::Editor::new()))
 }
 
-/// Writes to a temporary file first so a failed save can't truncate an
-/// existing drawing.
-fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
-    let tmp = format!("{path}.wascawy-tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| format!("{path}: {e}"))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
-}
-
 fn open_editor(path: &str) -> Result<Box<Editor>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    editor::Editor::from_bytes(&bytes).map(|e| Box::new(Editor(e))).map_err(|e| format!("{path}: {e}"))
+    editor_from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))
+}
+
+fn editor_from_bytes(bytes: &[u8]) -> Result<Box<Editor>, String> {
+    editor::Editor::from_bytes(bytes).map(|e| Box::new(Editor(e))).map_err(|e| e.to_string())
 }
 
 impl Editor {
-    fn save(&mut self, path: &str, view: ffi::Xf) -> Result<(), String> {
-        write_file(path, &self.0.to_bytes(&affine(&view)))
+    fn save_bytes(&mut self, view: ffi::Xf) -> Vec<u8> {
+        self.0.to_bytes(&affine(&view))
     }
-    fn save_selection(&self, path: &str, view: ffi::Xf, rect: ffi::Rgba) -> Result<bool, String> {
+    fn selection_bytes(&self, view: ffi::Xf, rect: ffi::Rgba) -> Vec<u8> {
         let view = affine(&view);
-        let Some(mut doc) = self.0.selection_document(&view, [rect.r, rect.g, rect.b, rect.a]) else { return Ok(false) };
-        write_file(path, &doc.to_bytes(&view))?;
-        Ok(true)
+        match self.0.selection_document(&view, [rect.r, rect.g, rect.b, rect.a]) {
+            Some(mut doc) => doc.to_bytes(&view),
+            None => Vec::new(),
+        }
     }
     fn saved_view(&self) -> ffi::Xf {
         xf(&Affine::from_matrix(&self.0.document().view_matrix))
