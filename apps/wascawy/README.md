@@ -159,6 +159,52 @@ Checked 2026-12-03 on Linux (Fedora 45 distrobox, Qt 6.11.2, Wayland): builds
 and starts (`--screenshot`). Pen drawing, open/save and `--export` have not
 been checked on Linux yet.
 
+### macOS packages
+
+`mac-package.sh` builds the release: a universal (arm64 + x86_64)
+`Wascawy.app` with Qt bundled, `Wascawy-<version>.dmg` (drag to
+Applications; the download) and `Wascawy-<version>.pkg` (installs into
+`/Applications`; the form the Mac App Store takes), in
+`target/mac-release/dist`:
+
+```sh
+sh apps/wascawy/mac-package.sh            # Developer ID entitlements
+sh apps/wascawy/mac-package.sh --sandbox  # App Sandbox (Mac App Store)
+```
+
+It needs:
+
+- **Qt's own macOS build**, not Homebrew's (which is arm64-only and built
+  for the running macOS): `aqt install-qt mac desktop 6.12.1 clang_64 -m
+  qtshadertools -O ~/Qt`. Qt 6.12 runs on macOS 14.4 and later, so the app
+  does too.
+- rustup with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+  Corrosion builds the Rust library for one target, so the script builds
+  once per architecture and merges the executables with `lipo`
+  (`MAC_ARCHS=arm64` for an Apple-silicon-only build).
+
+`macdeployqt` bundles Qt with `-appstore-compliant`; its errors about
+`libmimerapi.dylib` and the skipped SQL plugins are harmless (Wascawy
+doesn't use SQL).
+
+Signing is ad hoc unless `MAC_SIGN_IDENTITY` is set: fine on your own
+Macs, but Gatekeeper warns on others. With a Developer ID:
+
+- `MAC_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)"` signs the
+  app and the .dmg with the hardened runtime (left off for ad hoc
+  signatures, which have no team, so the runtime wouldn't load Qt's
+  frameworks).
+- `MAC_INSTALLER_IDENTITY="Developer ID Installer: Name (TEAMID)"` signs
+  the .pkg.
+- `NOTARY_PROFILE=<profile>` notarises and staples the .dmg and .pkg
+  (make the profile once with `xcrun notarytool store-credentials`).
+
+The entitlements are in `macos/`: `Wascawy.entitlements` (none needed so
+far) and `Wascawy-sandbox.entitlements` (the App Sandbox with access to
+files the user picks). For the Mac App Store the app also needs Apple
+Distribution / Mac Installer Distribution identities, a provisioning
+profile, and, for Open Recent across launches, security-scoped bookmarks.
+
 ### Android
 
 `android-build.sh` builds an arm64 APK signed with a development key (made
