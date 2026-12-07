@@ -5,7 +5,11 @@
 cmake_minimum_required(VERSION 3.22)
 # The app version, shown in About and the macOS bundle.
 project(wascawy VERSION 0.1.0 LANGUAGES CXX)
-if(APPLE)
+# APPLE covers iOS too; MACOS is the Mac only.
+if(APPLE AND NOT IOS)
+    set(MACOS ON)
+endif()
+if(MACOS)
     enable_language(OBJCXX)
 endif()
 
@@ -38,7 +42,7 @@ endif()
 # The canvas and renderer, shared by the app and its tests.
 set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp exportimage.h exportimage.cpp
     fileopener.h fileopener.cpp)
-if(APPLE)
+if(MACOS)
     list(APPEND CANVAS_SOURCES macpen.h macpen.mm macmenu.h macmenu.mm)
 endif()
 
@@ -62,7 +66,7 @@ endfunction()
 # The icon: macOS bundle icon, Windows resource, PNGs for Qt's window icon.
 # Regenerate them from icons/wascawy.svg with icons/make-icons.sh.
 set(APP_ICON_SOURCES)
-if(APPLE)
+if(MACOS)
     set(APP_ICON_SOURCES icons/wascawy.icns)
     set_source_files_properties(icons/wascawy.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 elseif(WIN32)
@@ -96,14 +100,34 @@ target_compile_definitions(wascawy PRIVATE WASCAWY_VERSION="${PROJECT_VERSION}")
 set_target_properties(wascawy PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME Wascawy
     MACOSX_BUNDLE_GUI_IDENTIFIER io.github.wascawy.Wascawy
-    MACOSX_BUNDLE_ICON_FILE wascawy.icns
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
-    # Qt's template plus .art as a document type.
-    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in)
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+if(MACOS)
+    set_target_properties(wascawy PROPERTIES
+        MACOSX_BUNDLE_ICON_FILE wascawy.icns
+        # Qt's template plus .art as a document type.
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in)
+endif()
+
+# iPadOS: iPad only for now. Signing is Xcode's automatic signing with the
+# team in WASCAWY_IOS_TEAM (a free personal team will do for your own
+# iPad); the simulator needs none.
+if(IOS)
+    set(WASCAWY_IOS_TEAM "" CACHE STRING "Apple development team ID for signing")
+    set_target_properties(wascawy PROPERTIES
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER io.github.wascawy.Wascawy
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 2
+        XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
+        XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${WASCAWY_IOS_TEAM}"
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in
+        # The icon, from the asset catalog (icons/make-icons.sh).
+        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+    target_sources(wascawy PRIVATE ios/Assets.xcassets)
+    set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endif()
 
 # macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
-if(APPLE)
+if(MACOS)
     target_link_libraries(wascawy PRIVATE "-framework AppKit")
 endif()
 
@@ -145,7 +169,7 @@ endif()
 
 # ---- Tests ------------------------------------------------------------------
 # ctest --test-dir target/wascawy-build
-if(ANDROID)
+if(ANDROID OR IOS)
     set(WASCAWY_TESTS_DEFAULT OFF)
 else()
     set(WASCAWY_TESTS_DEFAULT ON)
@@ -159,7 +183,7 @@ if(WASCAWY_TESTS)
     target_compile_definitions(tst_canvas PRIVATE WASCAWY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     wascawy_add_shaders(tst_canvas)
     target_link_libraries(tst_canvas PRIVATE Qt6::Quick Qt6::Qml Qt6::GuiPrivate Qt6::Test wy_bridge)
-    if(APPLE)
+    if(MACOS)
         target_link_libraries(tst_canvas PRIVATE "-framework AppKit")
     endif()
     add_test(NAME canvas COMMAND tst_canvas)

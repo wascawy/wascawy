@@ -83,7 +83,8 @@ first=$1
 # A fresh copy each time: macdeployqt adds to a bundle, never removes.
 dist=$build/dist
 app=$dist/Wascawy.app
-rm -rf "$dist"
+# (Twice: a Finder window on the folder can write .DS_Store back mid-delete.)
+rm -rf "$dist" 2>/dev/null || { sleep 1; rm -rf "$dist"; }
 mkdir -p "$dist"
 cp -R "$build/$first/wascawy.app" "$app"
 exe=Contents/MacOS/wascawy

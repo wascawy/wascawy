@@ -7,8 +7,10 @@
 import AppKit
 
 let args = CommandLine.arguments
-guard args.count == 4, let size = Int(args[3]), let image = NSImage(contentsOfFile: args[1]) else {
-    FileHandle.standardError.write("usage: svg2png in.svg out.png SIZE\n".data(using: .utf8)!)
+// "opaque" drops the alpha channel (iOS app icons must have none).
+let opaque = args.count == 5 && args[4] == "opaque"
+guard args.count == 4 || opaque, let size = Int(args[3]), let image = NSImage(contentsOfFile: args[1]) else {
+    FileHandle.standardError.write("usage: svg2png in.svg out.png SIZE [opaque]\n".data(using: .utf8)!)
     exit(2)
 }
 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
@@ -20,4 +22,13 @@ NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 NSGraphicsContext.current?.imageInterpolation = .high
 image.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
 NSGraphicsContext.restoreGraphicsState()
-try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
+var out = rep
+if opaque {
+    // Redrawn into a bitmap without alpha (AppKit can't draw into one).
+    let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    ctx.draw(rep.cgImage!, in: CGRect(x: 0, y: 0, width: size, height: size))
+    out = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+}
+try! out.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))

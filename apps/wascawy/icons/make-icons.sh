@@ -42,4 +42,17 @@ for size, data in zip(sizes, images):
 open("wascawy.ico", "wb").write(out + b"".join(images))
 PY
 python3 svg2vector.py ../android/res
-echo "wrote wascawy.icns, wascawy.ico and png/"
+# iOS/iPadOS: the asset catalog's one 1024 px icon, square and opaque
+# (iPadOS rounds it): the macOS tile's background filling the square, the
+# silhouette at the size it has on that tile.
+python3 - wascawy.svg "$tmp/wascawy-ios.svg" <<'PY'
+import re, sys
+svg = open(sys.argv[1]).read()
+tile = re.search(r'<rect x="(\d+)" y="\d+" width="(\d+)"[^>]*fill="([^"]+)"/>', svg)
+inset, width, fill = int(tile[1]), int(tile[2]), tile[3]
+svg = svg.replace(tile[0], f'<rect width="1024" height="1024" fill="{fill}"/>', 1)
+svg = re.sub(r'scale\(([\d.]+)\)', lambda m: f"scale({float(m[1]) * 1024 / width:.4f})", svg, count=1)
+open(sys.argv[2], "w").write(svg)
+PY
+"$tmp/svg2png" "$tmp/wascawy-ios.svg" ../ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png 1024 opaque
+echo "wrote wascawy.icns, wascawy.ico, png/, the Android icon and the iOS AppIcon.png"

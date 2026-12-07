@@ -9,7 +9,9 @@
 // removed: dictation and the character palette have documented switches,
 // the other two are taken out each time a menu opens.
 
-#ifdef __APPLE__
+#include <QtGlobal>
+
+#ifdef Q_OS_MACOS
 void macMenuInstall();
 #else
 inline void macMenuInstall() {}

@@ -20,6 +20,7 @@ committed so other platforms can build without those tools:
 | `wascawy.ico` | The Windows executable icon (`../wascawy.rc`) |
 | `png/wascawy-*.png` | Qt's window icon on Linux and Windows, and the hicolor theme sizes installed on Linux |
 | `../android/res/` | Android's adaptive launcher icon: the foreground and monochrome SVGs as vector drawables, the background colour (`svg2vector.py`, which runs anywhere: `python3 svg2vector.py ../android/res`) |
+| `../ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png` | The iOS/iPadOS icon: 1024 px, square and opaque (iPadOS rounds it), the macOS tile's background filling the square |
 
 On Linux, `cmake --install` puts the icon in the hicolor theme as
 `io.github.wascawy.Wascawy`, next to `io.github.wascawy.Wascawy.desktop`.

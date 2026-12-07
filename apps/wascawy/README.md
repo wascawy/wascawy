@@ -201,9 +201,46 @@ Macs, but Gatekeeper warns on others. With a Developer ID:
 
 The entitlements are in `macos/`: `Wascawy.entitlements` (none needed so
 far) and `Wascawy-sandbox.entitlements` (the App Sandbox with access to
-files the user picks). For the Mac App Store the app also needs Apple
-Distribution / Mac Installer Distribution identities, a provisioning
-profile, and, for Open Recent across launches, security-scoped bookmarks.
+files the user picks, and app-scoped bookmarks: Qt 6.11+ saves one for
+each file a dialog or Finder hands over, so Open Recent reopens them
+after a restart, here and on iPadOS). For the Mac App Store the app also
+needs Apple Distribution / Mac Installer Distribution identities and a
+provisioning profile.
+
+### iPadOS
+
+`ios-build.sh` builds the app for the iPad simulator, or with `--device`
+for an iPad, and with `--run` installs and starts it:
+
+```sh
+sh apps/wascawy/ios-build.sh --run                 # iPad simulator
+WASCAWY_IOS_TEAM=<team ID> sh apps/wascawy/ios-build.sh --device --run
+```
+
+It needs:
+
+- Xcode, selected with `xcode-select`, and its iOS platform
+  (`xcodebuild -downloadPlatform iOS`) for the simulator.
+- Qt for iOS at the same version as Qt for macOS (the host Qt):
+  `~/Qt/6.12.1/ios` (devices) and `~/Qt/6.12.1/ios_simulator_arm64`.
+  Qt 6.12 ships these as separate packages, which aqtinstall 3.3 doesn't
+  know yet; Qt's online installer has them, or fetch the qtbase,
+  qtdeclarative, qtsvg and qtshadertools archives listed in
+  `https://download.qt.io/online/qtsdkrepository/mac_x64/ios/qt6_6121/qt6_6121_{device,simulator_arm64}/Updates.xml`
+  and unpack each set into its folder.
+- rustup with `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+
+For an iPad: sign into Xcode with an Apple account (Settings > Apple
+Accounts; a free personal team is enough for your own iPad, with builds
+that expire after 7 days), pass its team ID as `WASCAWY_IOS_TEAM`, and
+pair the iPad with Developer Mode on. For the simulator, `--run` also
+opens its window: Xcode 27's Device Hub (Open Developer Tool > Device
+Hub), or Simulator in earlier Xcodes. `IOS_DEVICE` and `IOS_SIMULATOR`
+choose a device or simulator by name or UDID.
+
+The build is iPad only (`TARGETED_DEVICE_FAMILY` 2) with its own
+`ios/Info.plist.in`; in `CMakeLists.txt`, `MACOS` marks the Mac-only
+parts (`APPLE` includes iOS).
 
 ### Android
 

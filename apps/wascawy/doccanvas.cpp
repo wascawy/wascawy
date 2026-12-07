@@ -80,15 +80,27 @@ std::optional<QByteArray> readFile(const QString &path, QString *error)
 }
 
 // Writes to a temporary file first, so a failed save can't truncate an
-// existing drawing (where the storage allows it: content:// URIs are
-// written directly).
+// existing drawing, where the storage allows it. Otherwise the file is
+// written directly: content:// URIs on Android, and files the system's
+// picker grants on iOS (and in the macOS sandbox), where access covers the
+// file but not its folder. QSaveFile's own fallback only covers EACCES;
+// the sandbox refuses the temporary file with EPERM.
 bool writeFile(const QString &path, const rust::Vec<uint8_t> &bytes, QString *error)
 {
+    const auto data = reinterpret_cast<const char *>(bytes.data());
+    const auto size = qint64(bytes.size());
     QSaveFile file(path);
     file.setDirectWriteFallback(true);
-    if (!file.open(QIODevice::WriteOnly)
-        || file.write(reinterpret_cast<const char *>(bytes.data()), qint64(bytes.size())) != qint64(bytes.size())
-        || !file.commit()) {
+    if (file.open(QIODevice::WriteOnly)) {
+        if (file.write(data, size) == size && file.commit())
+            return true;
+        *error = QFileInfo(path).fileName() + QStringLiteral(": ") + file.errorString();
+        return false;
+    }
+    QFile direct(path);
+    if (!direct.open(QIODevice::WriteOnly | QIODevice::Truncate) || direct.write(data, size) != size
+        || !direct.flush()) {
+        // The first error says more (why there's no temporary file).
         *error = QFileInfo(path).fileName() + QStringLiteral(": ") + file.errorString();
         return false;
     }
