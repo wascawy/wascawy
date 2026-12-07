@@ -16,6 +16,8 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QLineF>
+#include <QtMath>
 
 #include <QCursor>
 #include <QFile>
@@ -205,6 +207,7 @@ DocCanvas::DocCanvas()
     : m_editor(wy::new_editor())
 {
     setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton);
+    setAcceptTouchEvents(true);
     setFlag(ItemAcceptsInputMethod, false);
     setFocus(true);
     m_name = QStringLiteral("Untitled");
@@ -1468,6 +1471,130 @@ void DocCanvas::mouseReleaseEvent(QMouseEvent *e)
 {
     m_modifiers = e->modifiers();
     pointer(Phase::Release, e->position(), mousePressure(e));
+}
+
+// One finger is the mouse (pressure 1). A second finger drops what the
+// first started and the two pan, zoom and rotate: the canvas point under
+// their centre stays under it, scaled by how far they've spread and, once
+// they've turned past kTouchRotateThreshold, turned with them. Lifting one
+// ends the gesture; nothing more happens until all are up. Touches during
+// a pen stroke (a resting palm) are taken and ignored.
+namespace {
+// How far two fingers turn before the view rotates with them (radians).
+constexpr double kTouchRotateThreshold = qDegreesToRadians(8.0);
+} // namespace
+
+void DocCanvas::touchEvent(QTouchEvent *e)
+{
+    e->accept();
+    if (m_tabletStroke && m_touchId < 0 && !m_pinching)
+        return;
+    QList<const QEventPoint *> down;
+    if (e->type() != QEvent::TouchEnd)
+        for (const QEventPoint &p : e->points())
+            if (p.state() != QEventPoint::Released)
+                down.append(&p);
+
+    if (down.size() >= 2) {
+        if (m_touchId >= 0) {
+            abandonDrag();
+            m_touchId = -1;
+        }
+        const QPointF a = down[0]->position(), b = down[1]->position();
+        const std::array<int, 2> ids{down[0]->id(), down[1]->id()};
+        const double spread = std::max(QLineF(a, b).length(), 1.0);
+        const QPointF d = toOutput(b) - toOutput(a); // y up, as the view's angles
+        const double angle = std::atan2(d.y(), d.x());
+        if (!m_pinching || ids != m_pinchIds) { // (re)start from here
+            m_pinching = m_touchSpent = true;
+            m_pinchIds = ids;
+            m_pinchCentre0 = (a + b) / 2;
+            m_pinchSpread0 = spread;
+            m_pinchAngle0 = angle;
+            m_pinchRotating = false;
+            m_pinchUser0 = m_user;
+            return;
+        }
+        // Rotation waits until the fingers have turned past a threshold, so
+        // pinches and pans stay level, then follows from there (no jump).
+        double turn = std::remainder(angle - m_pinchAngle0, 2 * M_PI);
+        if (!m_pinchRotating && std::abs(turn) >= kTouchRotateThreshold) {
+            m_pinchRotating = true;
+            m_pinchAngle0 += std::copysign(kTouchRotateThreshold, turn);
+            turn = std::remainder(angle - m_pinchAngle0, 2 * M_PI);
+        }
+        const QPointF c = toOutput((a + b) / 2), c0 = toOutput(m_pinchCentre0);
+        m_user = Affine2::translate(c.x(), c.y()) * Affine2::rotate(m_pinchRotating ? turn : 0.0)
+                 * Affine2::scale(spread / m_pinchSpread0) * Affine2::translate(-c0.x(), -c0.y()) * m_pinchUser0;
+        emit viewChanged();
+        update();
+        return;
+    }
+    m_pinching = false;
+    if (down.isEmpty() && m_touchSpent) {
+        resetTouch();
+        return;
+    }
+    if (m_touchSpent)
+        return;
+    for (const QEventPoint &p : e->points()) {
+        m_modifiers = e->modifiers();
+        if (m_touchId < 0 && p.state() == QEventPoint::Pressed) {
+            m_touchId = p.id();
+            forceActiveFocus();
+            pointer(Phase::Press, p.position(), 1.0);
+        } else if (p.id() == m_touchId) {
+            const bool up = p.state() == QEventPoint::Released || e->type() == QEvent::TouchEnd;
+            pointer(up ? Phase::Release : Phase::Move, p.position(), 1.0);
+            if (up)
+                m_touchId = -1;
+        }
+    }
+}
+
+// Touches taken away (the system claimed them, a popup opened).
+void DocCanvas::touchUngrabEvent()
+{
+    if (m_touchId >= 0)
+        abandonDrag();
+    resetTouch();
+}
+
+void DocCanvas::resetTouch()
+{
+    m_touchId = -1;
+    m_pinching = m_touchSpent = false;
+    m_pinchIds = {-1, -1};
+}
+
+void DocCanvas::abandonDrag()
+{
+    switch (m_drag) {
+    case Drag::Draw:
+        m_editor->cancel_stroke();
+        break;
+    case Drag::Shape:
+        if (m_shapeKind >= 3 && m_polyPoints.size() >= 3) // the point this press added
+            m_polyPoints.resize(m_polyPoints.size() - 3);
+        if (m_shapeKind >= 3 && !m_polyPoints.empty()) {
+            const auto [kind, values] = shapeNow(m_dragLast, 1);
+            m_editor->set_live_shape(toXf(view()), kind, rust::Slice<const float>(values.data(), values.size()));
+        } else {
+            m_editor->clear_live_shape();
+        }
+        break;
+    case Drag::Layer:
+        m_layerPreview = {};
+        break;
+    case Drag::Select:
+    case Drag::Selection:
+        selectPointer(Phase::Release, m_dragLast); // keeps what the drag got to
+        break;
+    default:
+        break;
+    }
+    m_drag = Drag::None;
+    update();
 }
 
 void DocCanvas::keyPressEvent(QKeyEvent *e)

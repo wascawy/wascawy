@@ -36,7 +36,9 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   Space + drag pans (Space + Cmd/Ctrl + drag zooms, Space + Shift + drag
   rotates; with a layer tool chosen they move, scale or rotate the
   layer); two-finger scroll pans; pinch or Cmd/Ctrl + scroll
-  zooms. Keys follow Mischief's shortcut sheet: B brush, E eraser, I colour
+  zooms. On touch screens one finger draws like the mouse and two fingers
+  pan, pinch-zoom and, once they've turned 8°, rotate (a second finger drops what the first started;
+  touches during a pen stroke are ignored). Keys follow Mischief's shortcut sheet: B brush, E eraser, I colour
   picker, U shapes, M selection, Z zoom, H pan, R rotate, + / − zoom in
   and out, Tab hides the interface; pins: P new, L next, J previous,
   Cmd+L last, Cmd+J first.

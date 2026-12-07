@@ -10,7 +10,9 @@
 //
 // Input: in draw mode the pen or left button draws; in zoom, pan and rotate
 // modes it changes the view. Middle button or Space + drag always pans,
-// two-finger scroll pans, pinch or Ctrl/Cmd + scroll zooms.
+// two-finger scroll pans, pinch or Ctrl/Cmd + scroll zooms. On touch
+// screens one finger acts as the mouse; two fingers pan, pinch-zoom and,
+// once they've turned a few degrees, rotate.
 
 #include <QPointF>
 #include <QPointer>
@@ -197,6 +199,8 @@ protected:
     void mousePressEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
+    void touchEvent(QTouchEvent *e) override;
+    void touchUngrabEvent() override;
     void keyPressEvent(QKeyEvent *e) override;
     void keyReleaseEvent(QKeyEvent *e) override;
 
@@ -256,6 +260,10 @@ private:
     // Pen or mouse: `navigate` forces panning (middle button, Space).
     void pointer(Phase phase, QPointF itemPos, qreal pressure, bool navigate = false);
     bool handleWindowTablet(QTabletEvent *e);
+    // Drops the pointer drag under way (a stroke, shape or layer preview)
+    // without adding anything, as when a second finger lands.
+    void abandonDrag();
+    void resetTouch();
 
     rust::Box<wy::Editor> m_editor;
     quint64 m_editorGeneration = 0; // changes with each new/opened document
@@ -300,6 +308,17 @@ private:
     QPointF m_dragStart, m_dragLast;
     Affine2 m_dragStartUser;
     bool m_tabletStroke = false;
+    // Touch: the finger acting as the mouse, if any; the two-finger
+    // gesture's fingers and its start (centre, spread, angle, view).
+    int m_touchId = -1;
+    bool m_pinching = false;
+    bool m_touchSpent = false; // a gesture happened; wait for all fingers up
+    std::array<int, 2> m_pinchIds{-1, -1};
+    QPointF m_pinchCentre0;
+    double m_pinchSpread0 = 1;
+    double m_pinchAngle0 = 0;   // moves on by the threshold once rotating
+    bool m_pinchRotating = false;
+    Affine2 m_pinchUser0;
     bool m_spaceHeld = false;
     Qt::KeyboardModifiers m_modifiers; // of the latest pointer event
     QPointer<QObject> m_filteredWindow;

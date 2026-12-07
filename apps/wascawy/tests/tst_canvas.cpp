@@ -190,6 +190,11 @@ class TestCanvas : public QObject
             move(a + (b - a) * i / 4, m);
         release(b, m);
     }
+    static QPointingDevice *touchDevice()
+    {
+        static QPointingDevice *d = QTest::createTouchDevice();
+        return d;
+    }
     void click(QPoint p)
     {
         press(p);
@@ -1118,6 +1123,91 @@ private slots:
     // View All Strokes fits the drawing's on-screen bounds to the window
     // and centres it, keeping the rotation; View All Pins does the same
     // with the points the pins centre.
+    // Touch: one finger draws; a second finger drops that stroke and the
+    // two pan and zoom about their centre; after a gesture the finger left
+    // down does nothing.
+    void oneFingerDraws()
+    {
+        QPointingDevice *touch = touchDevice();
+        QTest::touchEvent(m_win, touch).press(0, QPoint(100, 100));
+        for (int i = 1; i <= 4; ++i)
+            QTest::touchEvent(m_win, touch).move(0, QPoint(100 + 30 * i, 100 + 10 * i));
+        QTest::touchEvent(m_win, touch).release(0, QPoint(220, 140));
+        QVERIFY(m_canvas->canUndo());
+    }
+
+    void twoFingersPanAndZoom()
+    {
+        QPointingDevice *touch = touchDevice();
+        tiltView();
+        const Affine2 v0 = view();
+        const QPoint a(100, 100), b(200, 150), a1(60, 120), b1(260, 220);
+        QTest::touchEvent(m_win, touch).press(0, a);
+        QTest::touchEvent(m_win, touch).move(0, a + QPoint(5, 0)); // the first finger starts a stroke
+        // (QTest's stationary() gives a held finger a bogus position, so
+        // held fingers are sent as moves to where they are.)
+        QTest::touchEvent(m_win, touch).move(0, a + QPoint(5, 0)).press(1, b);
+        QVERIFY(near(view(), v0));
+        QTest::touchEvent(m_win, touch).move(0, a1).move(1, b1);
+        const QPointF c0 = m_canvas->toOutput(QPointF(a + QPoint(5, 0) + b) / 2);
+        const QPointF c1 = m_canvas->toOutput(QPointF(a1 + b1) / 2);
+        const double k = QLineF(a1, b1).length() / QLineF(a + QPoint(5, 0), b).length();
+        const Affine2 want = Affine2::translate(c1.x(), c1.y()) * Affine2::scale(k) * Affine2::translate(-c0.x(), -c0.y()) * v0;
+        // (Qt Quick delivers touch moves with the next frame.)
+        QTRY_VERIFY2(near(view(), want), qPrintable(describe(view())));
+        // Lift one; the other moving doesn't draw or pan.
+        QTest::touchEvent(m_win, touch).move(0, a1).release(1, b1);
+        QTest::touchEvent(m_win, touch).move(0, QPoint(30, 30));
+        QTest::touchEvent(m_win, touch).release(0, QPoint(30, 30));
+        QVERIFY(near(view(), want));
+        QVERIFY(!m_canvas->canUndo());
+        // Fingers work again afterwards.
+        QTest::touchEvent(m_win, touch).press(0, QPoint(100, 100));
+        QTest::touchEvent(m_win, touch).move(0, QPoint(180, 120));
+        QTest::touchEvent(m_win, touch).release(0, QPoint(200, 130));
+        QVERIFY(m_canvas->canUndo());
+    }
+
+    // Two fingers turning: nothing below the threshold (8°), then the view
+    // follows the turn beyond it, without jumping.
+    void twoFingersRotatePastAThreshold()
+    {
+        QPointingDevice *touch = touchDevice();
+        const Affine2 v0 = view();
+        const QPointF centre(200, 150);
+        auto at = [&](double degrees, double side) {
+            const double r = qDegreesToRadians(degrees);
+            return (centre + side * 100 * QPointF(std::cos(r), std::sin(r))).toPoint();
+        };
+        auto viewAngle = [](const Affine2 &v) { return qRadiansToDegrees(std::atan2(v.b, v.a)); };
+        QTest::touchEvent(m_win, touch).press(0, at(0, -1));
+        QTest::touchEvent(m_win, touch).move(0, at(0, -1)).press(1, at(0, 1));
+        QTest::touchEvent(m_win, touch).move(0, at(5, -1)).move(1, at(5, 1));
+        QTRY_VERIFY(!near(view(), v0, 1e-9)); // the event arrived (a tiny zoom from rounding)
+        QVERIFY(std::abs(viewAngle(view()) - viewAngle(v0)) < 1e-9);
+        // 30° on screen (clockwise, y down) is −30° in output pixels (y up);
+        // the first 8° are taken by the threshold.
+        QTest::touchEvent(m_win, touch).move(0, at(30, -1)).move(1, at(30, 1));
+        const QPoint a = at(30, -1), b = at(30, 1);
+        const double turned = -qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()));
+        QTRY_VERIFY2(std::abs(viewAngle(view()) - viewAngle(v0) - (turned + 8)) < 1e-6,
+                     qPrintable(QString::number(viewAngle(view()))));
+        QTest::touchEvent(m_win, touch).release(0, a).release(1, b);
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    // A second finger landing during a shape drag drops the shape.
+    void secondFingerDropsAShape()
+    {
+        QPointingDevice *touch = touchDevice();
+        m_canvas->setMode(8);
+        QTest::touchEvent(m_win, touch).press(0, QPoint(100, 100));
+        QTest::touchEvent(m_win, touch).move(0, QPoint(160, 140));
+        QTest::touchEvent(m_win, touch).move(0, QPoint(160, 140)).press(1, QPoint(250, 200));
+        QTest::touchEvent(m_win, touch).release(0, QPoint(160, 140)).release(1, QPoint(250, 200));
+        QVERIFY(!m_canvas->canUndo());
+    }
+
     // Reset Canvas View goes to the plain view, as Mischief's does, even
     // when the drawing was saved with another.
     void resetViewIgnoresTheSavedView()
