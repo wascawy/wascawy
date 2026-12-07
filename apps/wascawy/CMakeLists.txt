@@ -93,7 +93,7 @@ if(APPLE)
     target_link_libraries(wascawy PRIVATE "-framework AppKit")
 endif()
 
-# ---- Install (Linux): the binary, .desktop file and icons --------------------
+# ---- Install (Linux): binary, .desktop file, MIME type, metainfo and icons ---
 if(UNIX AND NOT APPLE)
     include(GNUInstallDirs)
     install(TARGETS wascawy RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -101,6 +101,8 @@ if(UNIX AND NOT APPLE)
     # The .art file type. Packages run update-mime-database on install;
     # after a plain cmake --install, run it on <prefix>/share/mime.
     install(FILES io.github.wascawy.Wascawy.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages)
+    # AppStream metadata (software centres, Flathub).
+    install(FILES io.github.wascawy.Wascawy.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
     install(FILES icons/wascawy.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME io.github.wascawy.Wascawy.svg)
     foreach(size 16 32 48 64 128 256 512)

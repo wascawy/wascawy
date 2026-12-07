@@ -23,6 +23,7 @@ Mischief. The app ID is `io.github.wascawy.Wascawy`.
 - `crates/ffi`: C++ bridge for the app (`cxx`)
 - `crates/art-format`: reader and writer for Mischief `.art` files
   (`cargo run -p art-format --example art-dump -- file.art`)
+- `packaging/flatpak`: the Linux Flatpak (manifest, offline crate sources)
 - `docs/art-format.md`: what is known about the file format
 - `docs/re-notes.md`: reverse-engineering notes on the original app
 - `docs/pen-wobble.md`: why slow pen strokes wobble on AES pens, and a possible fix

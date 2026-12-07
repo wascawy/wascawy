@@ -4,3 +4,8 @@
 # personal drawings and generated stress files. Shareable samples go in
 # testdata/.
 /samples/
+# flatpak-builder output (packaging/flatpak/README.md)
+/.flatpak-builder/
+/build-dir/
+/repo/
+/*.flatpak

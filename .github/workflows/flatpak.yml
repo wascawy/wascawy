@@ -1,0 +1,64 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Builds the Flatpak bundle and uploads it as an artifact. Runs when the
+# packaging or the build changes, and on demand
+# (`gh workflow run flatpak.yml --ref <branch>`).
+name: Flatpak
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/flatpak.yml
+      - packaging/flatpak/**
+      - Cargo.lock
+      - apps/wascawy/CMakeLists.txt
+      - apps/wascawy/io.github.wascawy.Wascawy.*
+  pull_request:
+    paths:
+      - .github/workflows/flatpak.yml
+      - packaging/flatpak/**
+      - Cargo.lock
+      - apps/wascawy/CMakeLists.txt
+      - apps/wascawy/io.github.wascawy.Wascawy.*
+  workflow_dispatch:
+
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flatpak:
+    name: Flatpak bundle
+    runs-on: ubuntu-latest
+    # The KDE 6.11 runtime and SDK, matching the manifest.
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo-sources.json matches Cargo.lock
+        run: |
+          cp packaging/flatpak/cargo-sources.json /tmp/committed.json
+          python3 packaging/flatpak/cargo-sources.py
+          cmp /tmp/committed.json packaging/flatpak/cargo-sources.json \
+            || { echo "Run packaging/flatpak/cargo-sources.py and commit the result"; exit 1; }
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: wascawy.flatpak
+          manifest-path: packaging/flatpak/io.github.wascawy.Wascawy.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+      - name: Validate metainfo
+        run: appstreamcli validate --no-net apps/wascawy/io.github.wascawy.Wascawy.metainfo.xml
+      # Flathub's checks: advisory until we submit there. Uses the image's
+      # own tools (installing org.flatpak.Builder runs out of disk).
+      - name: Flathub lint (advisory)
+        continue-on-error: true
+        # appid-url-not-reachable is expected while the repo is private.
+        run: |
+          status=0
+          flatpak-builder-lint manifest packaging/flatpak/io.github.wascawy.Wascawy.yml || status=1
+          flatpak-builder-lint repo repo || status=1
+          exit $status

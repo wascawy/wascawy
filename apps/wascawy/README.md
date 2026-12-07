@@ -139,6 +139,8 @@ leaks into the container.
   a plain install, run `update-mime-database <prefix>/share/mime` and
   `update-desktop-database <prefix>/share/applications`.
 
+Linux packaging: a Flatpak, see `packaging/flatpak/README.md`.
+
 The app binary is `target/wascawy-build/wascawy.app/Contents/MacOS/wascawy`
 on macOS and `target/wascawy-build/wascawy` on Linux; the commands below
 use the macOS path.

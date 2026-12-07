@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+  AppStream metadata for software centres and Flathub. Check with
+  appstreamcli validate io.github.wascawy.Wascawy.metainfo.xml
+-->
+<component type="desktop-application">
+  <id>io.github.wascawy.Wascawy</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0</project_license>
+
+  <name>Wascawy</name>
+  <summary>Sketch on an infinite canvas</summary>
+  <developer id="io.github.wascawy">
+    <name>Wascawy</name>
+  </developer>
+
+  <description>
+    <p>
+      Wascawy is a drawing app with an infinite canvas: zoom in or out as
+      far as you like and keep drawing. Strokes follow your pen’s pressure
+      and stay sharp at any zoom.
+    </p>
+    <p>
+      It remakes the Mischief drawing app, opens and saves Mischief’s
+      .art files, and works with pen tablets.
+    </p>
+    <ul>
+      <li>Marker, pencil, chisel and eraser brushes with pressure</li>
+      <li>Layers with opacity, reordering, merging and transforms</li>
+      <li>Shapes, selections and a colour picker</li>
+      <li>Export to PNG or JPEG</li>
+    </ul>
+    <p>
+      Wascawy isn’t affiliated with Made With Mischief, Inc.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.wascawy.Wascawy.desktop</launchable>
+  <provides>
+    <binary>wascawy</binary>
+    <mediatype>application/x-mischief-art</mediatype>
+  </provides>
+
+  <url type="homepage">https://wascawy.app</url>
+
+  <categories>
+    <category>Graphics</category>
+  </categories>
+  <keywords>
+    <keyword>draw</keyword>
+    <keyword>sketch</keyword>
+    <keyword>paint</keyword>
+    <keyword>pen</keyword>
+    <keyword>Mischief</keyword>
+  </keywords>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>tablet</control>
+  </supports>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-07">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>
