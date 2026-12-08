@@ -413,6 +413,8 @@ int main(int argc, char *argv[])
         std::printf("dev mode: reloading panels from %s\n", qPrintable(devPath));
     engine.rootContext()->setContextProperty(QStringLiteral("devQmlDir"), devPath);
     engine.rootContext()->setContextProperty(QStringLiteral("devReload"), devReload);
+    // The build number, for About (CMakeLists.txt, "The build number").
+    engine.rootContext()->setContextProperty(QStringLiteral("appBuild"), WASCAWY_BUILD);
     // WASCAWY_MENU_BUTTON=1: the menu button instead of macOS's menu bar,
     // to try the Linux/Windows menus on a Mac.
     engine.rootContext()->setContextProperty(QStringLiteral("forceMenuButton"),

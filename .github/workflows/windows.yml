@@ -24,6 +24,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # All of main's history: the build number counts its commits.
+          fetch-depth: 0
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:

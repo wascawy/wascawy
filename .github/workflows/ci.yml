@@ -43,9 +43,16 @@ jobs:
           qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel
           xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts
       - uses: actions/checkout@v4
+        with:
+          # All of main's history: the build number counts its commits.
+          fetch-depth: 0
       - uses: Swatinem/rust-cache@v2
       - name: Rust tests
         run: cargo test --workspace
+      # The container's git won't read a checkout owned by another user,
+      # and CMake's build number (the commit count) needs it.
+      - name: Let git read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Configure
         run: cmake -S apps/wascawy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -78,6 +85,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # All of main's history: the build number counts its commits.
+          fetch-depth: 0
       - name: Install Qt and Ninja
         run: brew install qt ninja
       - uses: dtolnay/rust-toolchain@stable

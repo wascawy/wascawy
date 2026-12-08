@@ -295,6 +295,32 @@ picker, Back, rotation, launcher icon. Not yet on a real device.
 `adb shell input swipe` doesn't draw (taps work); the emulator window
 needs the system's focus for mouse drags.
 
+## Versions and build numbers
+
+- **Version** (`0.1.0`): `project(... VERSION ...)` in `CMakeLists.txt`.
+  It's what people see: About, the macOS/iPadOS bundles'
+  `CFBundleShortVersionString`, Android's `versionName`, Windows'
+  product version and the `.dmg`/`.pkg` names.
+- **Build number**: the commits along `main`'s line
+  (`git rev-list --count --first-parent HEAD`), worked out when CMake
+  configures (and again whenever HEAD moves). The stores need it to go up
+  with every upload: it's Android's `versionCode`, Apple's
+  `CFBundleVersion`, the fourth part of the Windows version, and shown in
+  About as "(build N)". A commit gets the same number wherever it's
+  built; publish builds from `main` or a release tag (a branch counts its
+  own commits). Without git history it's 0: a source archive, the
+  Flatpak, or a shallow clone (which counts 1; CI fetches the full
+  history). `-DWASCAWY_BUILD_NUMBER=N` sets it by hand.
+
+To release a version:
+
+1. Raise the version in `CMakeLists.txt`.
+2. Add a `<release version="..." date="...">` at the top of
+   `io.github.wascawy.Wascawy.metainfo.xml` (the Flatpak and software
+   centres show it as the changelog). The `metainfo_version` test fails
+   until it matches.
+3. Merge to `main` and tag that commit `vX.Y.Z`.
+
 ## Tests
 
 ```sh

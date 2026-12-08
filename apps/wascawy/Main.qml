@@ -762,7 +762,7 @@ ApplicationWindow {
         id: aboutDialog
         modality: Qt.ApplicationModal
         title: "About Wascawy"
-        text: "Wascawy " + Qt.application.version
+        text: "Wascawy " + Qt.application.version + " (build " + appBuild + ")"
         informativeText: "A drawing app that opens and saves Mischief (.art) files.\n\n"
             + "Licensed under the Mozilla Public License 2.0.\n\n"
             + "The .art decompressor and layout come from m1el's mischief-re (MIT). "

@@ -3,8 +3,51 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 cmake_minimum_required(VERSION 3.22)
-# The app version, shown in About and the macOS bundle.
+# The app version people see (About, the bundles, the stores, package
+# names). For a release: raise it, add a <release> to
+# io.github.wascawy.Wascawy.metainfo.xml (a test checks they agree), and
+# tag the commit vX.Y.Z.
 project(wascawy VERSION 0.1.0 LANGUAGES CXX)
+# The build number: the stores need it to go up with every upload (Android's
+# versionCode, Apple's CFBundleVersion, Windows' fourth version part). It's
+# the number of commits along main's line (first-parent), so a commit gets
+# the same number wherever it's built and main's only go up. Without git
+# history (a source archive, the Flatpak, a shallow clone gives 1) it's 0
+# unless WASCAWY_BUILD_NUMBER is set.
+set(WASCAWY_BUILD_NUMBER "" CACHE STRING "Build number (default: commits on the first-parent line)")
+set(BUILD_NUMBER "${WASCAWY_BUILD_NUMBER}")
+if(BUILD_NUMBER STREQUAL "")
+    set(BUILD_NUMBER 0)
+    # Android's and iOS's toolchains search only their sysroot; git is
+    # the host's.
+    find_program(WASCAWY_GIT git NO_CMAKE_FIND_ROOT_PATH)
+    if(WASCAWY_GIT)
+        execute_process(COMMAND "${WASCAWY_GIT}" rev-list --count --first-parent HEAD
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            OUTPUT_VARIABLE _count RESULT_VARIABLE _result
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(_result EQUAL 0 AND _count MATCHES "^[0-9]+$")
+            set(BUILD_NUMBER ${_count})
+            # Configure again when HEAD moves (a commit, checkout or pull),
+            # so the number follows.
+            execute_process(COMMAND "${WASCAWY_GIT}" rev-parse --path-format=absolute
+                    --git-path HEAD --git-path logs/HEAD
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                OUTPUT_VARIABLE _git_files OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+            string(REPLACE "\n" ";" _git_files "${_git_files}")
+            foreach(_file IN LISTS _git_files)
+                if(EXISTS "${_file}")
+                    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_file}")
+                endif()
+            endforeach()
+        endif()
+    endif()
+endif()
+if(NOT BUILD_NUMBER MATCHES "^[0-9]+$" OR BUILD_NUMBER GREATER 65535)
+    message(FATAL_ERROR "WASCAWY_BUILD_NUMBER must be 0-65535 (Windows' limit), not '${BUILD_NUMBER}'")
+endif()
+message(STATUS "Wascawy ${PROJECT_VERSION}, build ${BUILD_NUMBER}")
+
 # APPLE covers iOS too; MACOS is the Mac only.
 if(APPLE AND NOT IOS)
     set(MACOS ON)
@@ -70,7 +113,9 @@ if(MACOS)
     set(APP_ICON_SOURCES icons/wascawy.icns)
     set_source_files_properties(icons/wascawy.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 elseif(WIN32)
-    set(APP_ICON_SOURCES wascawy.rc)
+    # The icon and the version Explorer shows, from wascawy.rc.in.
+    configure_file(wascawy.rc.in ${CMAKE_CURRENT_BINARY_DIR}/wascawy.rc @ONLY)
+    set(APP_ICON_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/wascawy.rc)
 endif()
 
 set(PLATFORM_SOURCES)
@@ -96,12 +141,12 @@ qt_add_resources(wascawy "icons" PREFIX "/" FILES
 wascawy_add_shaders(wascawy)
 
 target_link_libraries(wascawy PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate wy_bridge)
-target_compile_definitions(wascawy PRIVATE WASCAWY_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(wascawy PRIVATE WASCAWY_VERSION="${PROJECT_VERSION}" WASCAWY_BUILD=${BUILD_NUMBER})
 set_target_properties(wascawy PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME Wascawy
     MACOSX_BUNDLE_GUI_IDENTIFIER io.github.wascawy.Wascawy
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+    MACOSX_BUNDLE_BUNDLE_VERSION ${BUILD_NUMBER})
 if(MACOS)
     set_target_properties(wascawy PROPERTIES
         MACOSX_BUNDLE_ICON_FILE wascawy.icns
@@ -133,10 +178,16 @@ endif()
 
 # Android: the package name is the app ID.
 if(ANDROID)
+    set(_android_version_code ${BUILD_NUMBER})
+    if(_android_version_code LESS 1)
+        set(_android_version_code 1)
+    endif()
     set_target_properties(wascawy PROPERTIES
         QT_ANDROID_PACKAGE_NAME io.github.wascawy.Wascawy
         QT_ANDROID_APP_NAME Wascawy
         QT_ANDROID_VERSION_NAME ${PROJECT_VERSION}
+        # Android needs 1 or more.
+        QT_ANDROID_VERSION_CODE ${_android_version_code}
         # android/res: the adaptive launcher icon (icons/svg2vector.py).
         QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
         QT_ANDROID_APP_ICON "@mipmap/ic_launcher")
@@ -187,6 +238,11 @@ if(WASCAWY_TESTS)
         target_link_libraries(tst_canvas PRIVATE "-framework AppKit")
     endif()
     add_test(NAME canvas COMMAND tst_canvas)
+    # The AppStream metadata's newest release is this version.
+    add_test(NAME metainfo_version COMMAND ${CMAKE_COMMAND}
+        -DVERSION=${PROJECT_VERSION}
+        -DMETAINFO=${CMAKE_CURRENT_SOURCE_DIR}/io.github.wascawy.Wascawy.metainfo.xml
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-metainfo-version.cmake)
 
     # The GPU renderer's cached drawing against a full redraw, on every
     # sample in testdata/ and the uncommitted samples/ (see --benchmark).
