@@ -83,7 +83,8 @@ endif()
 
 # ---- App --------------------------------------------------------------------
 # The canvas and renderer, shared by the app and its tests.
-set(CANVAS_SOURCES doccanvas.h doccanvas.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp exportimage.h exportimage.cpp
+set(CANVAS_SOURCES doccanvas.h doccanvas_p.h doccanvas.cpp doccanvasrenderer.cpp doccanvas_files.cpp doccanvas_input.cpp
+    doccanvas_layers.cpp doccanvas_selection.cpp doccanvas_thumbnails.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp exportimage.h exportimage.cpp
     fileopener.h fileopener.cpp)
 if(MACOS)
     list(APPEND CANVAS_SOURCES macpen.h macpen.mm macmenu.h macmenu.mm)
