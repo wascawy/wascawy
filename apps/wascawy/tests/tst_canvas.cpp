@@ -33,7 +33,7 @@ namespace {
 
 wy::Xf toXf(const Affine2 &a)
 {
-    return {float(a.a), float(a.b), float(a.c), float(a.d), float(a.tx), float(a.ty)};
+    return {a.a, a.b, a.c, a.d, a.tx, a.ty};
 }
 
 bool near(const Affine2 &x, const Affine2 &y, double tol = 1e-3)

@@ -112,9 +112,7 @@ pub enum GpuOp {
     },
 }
 
-/// Pastes nested deeper than this (a sketch pasting itself, or a very long
-/// chain of moved selections) are drawn without their inner pastes.
-pub const MAX_PASTE_DEPTH: usize = 32;
+pub use crate::replay::MAX_PASTE_DEPTH;
 
 /// A decoded image, 8-bit premultiplied RGBA, rows top to bottom.
 #[derive(Debug, Clone, Default)]
@@ -287,10 +285,17 @@ fn add_op_in(
             let first = push_quad(scene, Op::cut_corners(rect, &outer.then_after(to_layer)));
             scene.ops.push(GpuOp::Clear { layer: on(*l), first });
         }
-        Op::Paste { layer: l, from, rect, source, place, .. } => {
+        Op::Paste { action, layer: l, from, rect, source, place } => {
             let Some(content) = sketch.get(from) else { return };
             if depth >= MAX_PASTE_DEPTH {
                 return;
+            }
+            if depth == 0 {
+                let (draw, warning) = crate::replay::check_paste(sketch, *from, *action);
+                scene.warnings.extend(warning);
+                if !draw {
+                    return;
+                }
             }
             let dest = on(*l);
             let to_layer = outer.then_after(&content.to_layer(source, place));

@@ -45,9 +45,18 @@ impl Affine {
         (self.a * self.d - self.b * self.c).abs().sqrt()
     }
 
+    /// The inverse, or the identity if there is none (a map that
+    /// collapses the plane, from a zero-scale layer or a bad file), like
+    /// the app's `Affine2::inverse`, so nothing downstream sees inf or NaN.
     pub fn inverse(&self) -> Self {
+        self.try_inverse().unwrap_or(Affine::IDENTITY)
+    }
+
+    /// The inverse, if it exists and is finite.
+    pub fn try_inverse(&self) -> Option<Self> {
         let det = self.a * self.d - self.b * self.c;
         let (a, b, c, d) = (self.d / det, -self.b / det, -self.c / det, self.a / det);
-        Affine { a, b, c, d, tx: -(a * self.tx + c * self.ty), ty: -(b * self.tx + d * self.ty) }
+        let inv = Affine { a, b, c, d, tx: -(a * self.tx + c * self.ty), ty: -(b * self.tx + d * self.ty) };
+        [inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty].iter().all(|v| v.is_finite()).then_some(inv)
     }
 }

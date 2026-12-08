@@ -24,6 +24,13 @@ const CENTER: u16 = 0x400;
 /// Don't trust the declared length for up-front allocation.
 const MAX_PREALLOC: usize = 16 << 20;
 
+/// The most a body of `compressed` bytes may decompress to. Real files
+/// expand by under 10×; LZMA can repeat bytes almost for free, so without
+/// a limit a few crafted bytes could claim (and fill) gigabytes.
+fn max_output(compressed: usize) -> usize {
+    compressed.saturating_mul(256).clamp(64 << 20, 1 << 30)
+}
+
 /// How many zero bytes the decoder may read past the end of the input.
 /// The Python reference pads exactly this many.
 const END_PADDING: usize = 4;
@@ -320,6 +327,9 @@ pub fn decompress(block: &[u8]) -> Result<Vec<u8>, Error> {
     let header: [u8; 4] =
         block.get(..4).and_then(|s| s.try_into().ok()).ok_or(Error::Decompress("compressed block shorter than its header"))?;
     let out_len = u32::from_le_bytes(header) as usize;
+    if out_len > max_output(block.len()) {
+        return Err(Error::Decompress("declared size is implausibly large for the file"));
+    }
     let mut d = Decoder::new(block.get(5..).unwrap_or(&[]))?;
 
     let mut out = Vec::with_capacity(out_len.min(MAX_PREALLOC));

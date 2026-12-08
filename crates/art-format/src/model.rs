@@ -83,6 +83,10 @@ pub struct Document {
     pub actions: Vec<Action>,
     /// Contents of the hidden sketch layers behind cut/copy and paste.
     pub sketch_layers: Vec<SketchLayer>,
+    /// Whether the body has a sketch-layer section (older or unusual files
+    /// may not). It's written back only then, or if there are sketch
+    /// layers now, so such files round-trip exactly.
+    pub sketch_section: bool,
     /// Bytes after everything understood (empty in all samples so far).
     pub trailing: Vec<u8>,
 }

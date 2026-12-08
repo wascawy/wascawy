@@ -25,18 +25,18 @@
 #include <QPixmap>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
-#include <thread>
 
 namespace {
 
 wy::Xf toXf(const Affine2 &a)
 {
-    return {float(a.a), float(a.b), float(a.c), float(a.d), float(a.tx), float(a.ty)};
+    return {a.a, a.b, a.c, a.d, a.tx, a.ty};
 }
 
 QString str(const rust::String &s)
@@ -308,7 +308,9 @@ void DocCanvas::updateThumbnails()
         m_editor->thumbnails(rust::Slice<const uint32_t>(changed.data(), changed.size())));
     const quint64 document = m_editorGeneration;
     QPointer<DocCanvas> self(this);
-    std::thread([self, job, shown, document] {
+    // On Qt's global pool, which the application waits for when it quits,
+    // so a job still running then can't touch destroyed statics.
+    QThreadPool::globalInstance()->start([self, job, shown, document] {
         // 2x the panel's 70 × 50 box, for Retina screens.
         constexpr int w = 140, h = 100;
         rust::Vec<wy::Thumb> thumbs = wy::render_thumbnails(std::move(**job), w, h);
@@ -338,7 +340,7 @@ void DocCanvas::updateThumbnails()
                 self->updateThumbnails();
             }
         }, Qt::QueuedConnection);
-    }).detach();
+    });
 }
 
 // ---- Documents --------------------------------------------------------------
@@ -355,6 +357,7 @@ void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
     m_thumbTimer->start();
     m_docView = Affine2::from(m_editor->saved_view());
     m_user = {};
+    limitZoom(outputCentre());
     m_brushZoomFrom = zoom();
     m_drag = Drag::None;
     m_selection = {};
@@ -390,7 +393,7 @@ void DocCanvas::open(const QUrl &url)
     const quint64 request = ++m_openRequest;
     setStatus(QStringLiteral("Opening %1…").arg(name));
     QPointer<DocCanvas> self(this);
-    std::thread([self, request, path, name] {
+    QThreadPool::globalInstance()->start([self, request, path, name] {
         struct Result {
             std::optional<rust::Box<wy::Editor>> editor;
             QString error;
@@ -422,7 +425,7 @@ void DocCanvas::open(const QUrl &url)
             self->setEditor(std::move(*result->editor), name);
             emit self->fileUsed(fileUrl(path));
         }, Qt::QueuedConnection);
-    }).detach();
+    });
 }
 
 bool DocCanvas::saveAs(const QUrl &url)
@@ -633,7 +636,7 @@ void DocCanvas::applyTool()
     t.size_min = float(sensitivity);
     t.opacity = float(std::clamp(m_tool.value(QStringLiteral("opacity")).toDouble(), 0.0, 1.0));
     t.opacity_min = float(std::clamp(m_tool.value(QStringLiteral("opacityMin")).toDouble(), 0.0, 1.0));
-    t.noise = float(m_tool.value(QStringLiteral("noise")).toDouble());
+    t.noise = float(std::clamp(m_tool.value(QStringLiteral("noise")).toDouble(), 0.0, 1.0));
     t.eraser = m_tool.value(QStringLiteral("eraser")).toBool();
     m_editor->set_tool(t);
     // A new editor (New, Open) starts with the default smoothing.
@@ -755,6 +758,7 @@ QPointF DocCanvas::outputCentre() const
 void DocCanvas::setView(const Affine2 &v)
 {
     m_user = v * m_docView.inverse();
+    limitZoom(outputCentre());
     emit viewChanged();
     update();
 }
@@ -841,8 +845,26 @@ void DocCanvas::zoomAt(QPointF itemPos, double factor)
 {
     const QPointF c = toOutput(itemPos);
     m_user = Affine2::translate(c.x(), c.y()) * Affine2::scale(factor) * Affine2::translate(-c.x(), -c.y()) * m_user;
+    limitZoom(c);
     emit viewChanged();
     update();
+}
+
+// Mischief's zoom range (it warns outside it when fitting a view). Strokes
+// are stored through f32 pen transforms, so far beyond it they'd jitter.
+static constexpr double kMinZoom = 1e-9, kMaxZoom = 50000;
+
+void DocCanvas::limitZoom(QPointF about)
+{
+    const double s = view().uniformScale();
+    if (!(s > 0) || !std::isfinite(s)) { // a broken saved view
+        m_docView = {};
+        m_user = {};
+        return;
+    }
+    const double k = std::clamp(s, kMinZoom, kMaxZoom) / s;
+    if (k != 1)
+        m_user = Affine2::translate(about.x(), about.y()) * Affine2::scale(k) * Affine2::translate(-about.x(), -about.y()) * m_user;
 }
 
 void DocCanvas::panBy(QPointF d)
@@ -936,6 +958,7 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
         const double k = std::pow(1.01, m_dragStart.y() - pos.y());
         m_user = Affine2::translate(c.x(), c.y()) * Affine2::scale(k) * Affine2::translate(-c.x(), -c.y())
                  * m_dragStartUser;
+        limitZoom(c);
         emit viewChanged();
         update();
         break;
@@ -1543,6 +1566,7 @@ void DocCanvas::touchEvent(QTouchEvent *e)
         const QPointF c = toOutput((a + b) / 2), c0 = toOutput(m_pinchCentre0);
         m_user = Affine2::translate(c.x(), c.y()) * Affine2::rotate(m_pinchRotating ? turn : 0.0)
                  * Affine2::scale(spread / m_pinchSpread0) * Affine2::translate(-c0.x(), -c0.y()) * m_pinchUser0;
+        limitZoom(c);
         emit viewChanged();
         update();
         return;

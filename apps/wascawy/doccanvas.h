@@ -246,6 +246,9 @@ private:
     QPointF toOutput(QPointF itemPos) const;
     QPointF outputCentre() const;
     void zoomAt(QPointF itemPos, double factor);
+    // Keeps the view's scale in Mischief's zoom range, scaling about
+    // `about` (output pixels) if it isn't.
+    void limitZoom(QPointF about);
     bool fitOutputRect(const QRectF &r);
     // `xf` (output pixels) about the window centre: T(c) · xf · T(−c).
     Affine2 aboutCentre(const Affine2 &xf) const;

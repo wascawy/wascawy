@@ -185,11 +185,11 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
     // Older or unusual files may not have the sketch-layer section; keep
     // whatever doesn't parse as raw bytes rather than failing.
     let before_sketch = r.pos;
-    let sketch = match sketch_layers(&mut r) {
-        Ok(layers) => layers,
+    let (sketch, sketch_section) = match sketch_layers(&mut r) {
+        Ok(layers) => (layers, true),
         Err(_) => {
             r.pos = before_sketch;
-            Vec::new()
+            (Vec::new(), false)
         }
     };
     let trailing = r.data[r.pos..].to_vec();
@@ -213,6 +213,7 @@ pub fn parse_document(body: &[u8]) -> Result<Document, Error> {
         images,
         actions,
         sketch_layers: sketch,
+        sketch_section,
         trailing,
     })
 }

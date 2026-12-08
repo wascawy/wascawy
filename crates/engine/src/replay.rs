@@ -276,6 +276,57 @@ impl Replayer {
     }
 }
 
+/// Pastes nested deeper than this (a sketch pasting itself, or a long
+/// chain of selections each holding earlier pastes) are drawn without
+/// their inner pastes.
+pub const MAX_PASTE_DEPTH: usize = 32;
+
+/// The most operations drawing one paste may take, its nested pastes
+/// expanded. Each paste re-draws its sketch, so pastes holding pastes can
+/// multiply: a file a few kilobytes long can ask for billions.
+pub const MAX_PASTE_OPS: u64 = 1 << 20;
+
+/// What drawing a paste of sketch layer `from` takes (as `gpu::add_op` and
+/// `render` draw it): how many operations, with nested pastes expanded
+/// (saturating), and whether pastes nested deeper than `MAX_PASTE_DEPTH`
+/// get left out.
+pub fn paste_cost(sketch: &HashMap<u32, Sketch>, from: u32) -> (u64, bool) {
+    fn cost(sketch: &HashMap<u32, Sketch>, from: u32, depth: usize, memo: &mut HashMap<(u32, usize), (u64, bool)>) -> (u64, bool) {
+        let Some(content) = sketch.get(&from) else { return (0, false) };
+        if depth >= MAX_PASTE_DEPTH {
+            return (0, true);
+        }
+        if let Some(&c) = memo.get(&(from, depth)) {
+            return c;
+        }
+        let mut total = (2u64, false); // the paste's begin and end
+        for op in &content.ops {
+            let (n, cut) = match op {
+                Op::Paste { from, .. } => cost(sketch, *from, depth + 1, memo),
+                _ => (1, false),
+            };
+            total = (total.0.saturating_add(n), total.1 || cut);
+        }
+        memo.insert((from, depth), total);
+        total
+    }
+    cost(sketch, from, 0, &mut HashMap::new())
+}
+
+/// Whether a top-level paste of `from` should be drawn; if not, or if it's
+/// drawn without its deepest pastes, a warning for action `action` says so.
+pub fn check_paste(sketch: &HashMap<u32, Sketch>, from: u32, action: usize) -> (bool, Option<String>) {
+    let (ops, truncated) = paste_cost(sketch, from);
+    if ops > MAX_PASTE_OPS {
+        let why = format!("action {action}: paste not drawn: its pastes of pastes would take {ops} drawing operations");
+        (false, Some(why))
+    } else if truncated {
+        (true, Some(format!("action {action}: paste nested more than {MAX_PASTE_DEPTH} deep; its innermost pastes aren't drawn")))
+    } else {
+        (true, None)
+    }
+}
+
 /// Walks the action log (and the sketch layers), tracking pen state.
 pub fn replay(doc: &Document) -> Replay {
     let mut out = Replay::default();

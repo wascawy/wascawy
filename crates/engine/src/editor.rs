@@ -265,9 +265,15 @@ const HEADER_0X82: [u8; 0x21] = [
 
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
+/// The most of `name` a 256-byte, NUL-terminated name field holds: up to
+/// 255 bytes, cut between characters (code review finding 10).
+fn fit_layer_name(name: &str) -> &str {
+    &name[..name.floor_char_boundary(255)]
+}
+
 /// A 256-byte layer name field.
 fn layer_name_bytes(name: &str) -> Vec<u8> {
-    let mut b = name.as_bytes()[..name.len().min(255)].to_vec();
+    let mut b = fit_layer_name(name).as_bytes().to_vec();
     b.resize(256, 0);
     b
 }
@@ -309,6 +315,7 @@ pub fn empty_document() -> ArtFile {
             images: Vec::new(),
             actions: vec![Action { layer: 0, kind: ActionKind::AddLayer(0) }],
             sketch_layers: Vec::new(),
+            sketch_section: true,
             trailing: Vec::new(),
         },
     }
@@ -347,18 +354,30 @@ pub fn to_matrix(a: &Affine) -> Matrix {
     [a.a as f32, a.b as f32, 0.0, 0.0, a.c as f32, a.d as f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, a.tx as f32, a.ty as f32, 0.0, 1.0]
 }
 
+/// The most 14-bit steps one move may be split into: 1024 steps of up to
+/// 512 units is half a million input pixels, far more than a pointer moves
+/// between two samples.
+const MAX_SPLIT: f64 = 1024.0;
+
 /// Encodes points (stroke coordinates, pressure 0..1) as Mischief stores
-/// them, splitting moves too long for one 14-bit step.
+/// them, splitting moves too long for one 14-bit step. Points that aren't
+/// finite, or that jump further than `MAX_SPLIT` steps, come from a bug
+/// rather than a pointer and are left out.
 pub fn encode_stroke(points: &[Sample]) -> Option<Stroke> {
-    let first = *points.first()?;
+    let mut points = points.iter().filter(|p| p.x.is_finite() && p.y.is_finite());
+    let first = *points.next()?;
     let start = ShapePoint { x: first.x, y: first.y, pressure: first.pressure.clamp(0.0, 1.0) };
     let mut steps = Vec::new();
     // Track the position the decoder will reconstruct, so rounding errors
     // don't accumulate.
     let (mut qx, mut qy) = (start.x as f64, start.y as f64);
     const MAX: f64 = 0x3fff as f64;
-    for p in &points[1..] {
+    for p in points {
         let pressure = (p.pressure.clamp(0.0, 1.0) * 1023.0).round() as u16;
+        let (dx, dy) = ((p.x as f64 - qx) * 32.0, (p.y as f64 - qy) * 32.0);
+        if dx.abs().max(dy.abs()) / MAX > MAX_SPLIT {
+            continue;
+        }
         loop {
             let (dx, dy) = ((p.x as f64 - qx) * 32.0, (p.y as f64 - qy) * 32.0);
             let k = (dx.abs().max(dy.abs()) / MAX).ceil().max(1.0);
@@ -621,7 +640,10 @@ impl Editor {
     }
     pub fn set_layer_name(&mut self, layer: u32, name: &str) {
         if let Some(l) = self.art.document.layers.get_mut(layer as usize) {
-            l.name = name.chars().take(100).collect();
+            // At most 100 characters (as in Mischief) that fit the field;
+            // a NUL would end the name when read back.
+            let name: String = name.chars().filter(|&c| c != '\0').take(100).collect();
+            l.name = fit_layer_name(&name).to_string();
             l.name_bytes = layer_name_bytes(&l.name);
         }
     }
@@ -987,10 +1009,7 @@ impl Editor {
         }
         // Layer → output pixels, the selection's space.
         let to_window = canvas_to_output.then_after(&Affine::from_matrix(&l.matrix));
-        let from_window = to_window.inverse();
-        if !is_finite(&from_window) {
-            return None;
-        }
+        let from_window = to_window.try_inverse()?;
         let sel = rect_bounds(&rect);
 
         /// A kept action and the pen state it was drawn with; `region` is
@@ -1015,8 +1034,7 @@ impl Editor {
             match (&a.kind, &op) {
                 (ActionKind::Cut { rect: r }, _) if r[2] >= CLEAR_SIZE => kept.clear(), // cleared: nothing before counts
                 (_, Some(Op::Cut { rect: r, to_layer, .. })) => {
-                    let to_cut = to_layer.inverse();
-                    if is_finite(&to_cut) {
+                    if let Some(to_cut) = to_layer.try_inverse() {
                         let cut = rect_bounds(r);
                         kept.retain(|k| !k.region.as_ref().is_some_and(|region| covers(cut, region_in(region, &to_cut, INK_PAD))));
                     }
@@ -1090,10 +1108,7 @@ impl Editor {
         let sketch_layer = d.layers.get(from as usize)?;
         // The earlier paste's frame → output pixels.
         let frame = to_window.then_after(place);
-        let to_frame = frame.inverse();
-        if !is_finite(&frame) || !is_finite(&to_frame) {
-            return None;
-        }
+        let to_frame = frame.try_inverse()?;
         let (clip, sel) = (rect_bounds(clip), rect_bounds(&selection));
         let straight = frame.b.abs() + frame.c.abs() <= 1e-6 * (frame.a.abs() + frame.d.abs());
         let (rect, base, view) = if straight {
@@ -1635,10 +1650,6 @@ fn is_empty(b: Bounds) -> bool {
     !(b[0] <= b[2] && b[1] <= b[3])
 }
 
-fn is_finite(a: &Affine) -> bool {
-    [a.a, a.b, a.c, a.d, a.tx, a.ty].iter().all(|v| v.is_finite())
-}
-
 /// `[x, y, w, h]` as a box.
 fn rect_bounds(r: &[f32; 4]) -> Bounds {
     let [x, y, w, h] = r.map(f64::from);
@@ -1920,6 +1931,90 @@ mod tests {
         let img = brush_preview(Tool::default(), 120, 40, Rgb { r: 255, g: 255, b: 255 });
         let dark = (0..40).flat_map(|y| (0..120).map(move |x| (x, y))).filter(|&(x, y)| img.get(x, y).r < 0.5).count();
         assert!(dark > 100, "{dark}");
+    }
+
+    #[test]
+    fn wild_points_are_left_out_of_strokes() {
+        // Code review finding 7: a 10⁹ px jump wrote 2 million steps, and
+        // an infinite coordinate never left the loop.
+        let stroke =
+            encode_stroke(&[s(0.0, 0.0, 1.0), s(1.0e9, 0.0, 1.0), s(f32::INFINITY, 0.0, 1.0), s(f32::NAN, 5.0, 1.0), s(10.0, 0.0, 1.0)])
+                .unwrap();
+        assert_eq!(stroke.steps.len(), 1);
+        assert_eq!(stroke.points().last().unwrap().0, 10.0);
+        assert!(encode_stroke(&[s(f32::NAN, 0.0, 1.0), s(3.0, 4.0, 1.0)]).is_some_and(|st| st.start.x == 3.0));
+        assert!(encode_stroke(&[s(f32::NAN, 0.0, 1.0)]).is_none());
+        // A layer scaled to nothing has no inverse: views fall back to the
+        // identity instead of inf or NaN.
+        let flat = Affine { a: 0.0, b: 0.0, c: 0.0, d: 0.0, tx: 5.0, ty: 5.0 };
+        assert!(flat.try_inverse().is_none());
+        assert_eq!(flat.inverse(), Affine::IDENTITY);
+        let mut e = Editor::new();
+        e.art.document.layers[0].matrix = to_matrix(&flat);
+        draw(&mut e, &Affine::IDENTITY, &[s(10.0, 10.0, 1.0), s(100.0, 10.0, 1.0)]);
+        let bytes = e.to_bytes(&Affine::IDENTITY);
+        let doc = art_format::parse(&bytes).unwrap().document;
+        assert!(doc.actions.iter().all(|a| match &a.kind {
+            ActionKind::PenTransform { matrix, zoom } => matrix.iter().all(|v| v.is_finite()) && zoom.is_finite(),
+            _ => true,
+        }));
+    }
+
+    /// A document whose sketch layer holds a stroke and `copies` pastes of
+    /// itself, pasted once onto layer 0.
+    fn self_pasting(copies: usize) -> ArtFile {
+        let mut art = empty_document();
+        let d = &mut art.document;
+        let mut sketch = d.layers[0].clone();
+        sketch.name = "Sketch Layer".into();
+        d.layers.push(sketch);
+        let paste = ActionKind::Paste {
+            from_layer: 1,
+            rect: [0.0, 0.0, 400.0, 300.0],
+            matrix1: IDENTITY,
+            zoom1: 1.0,
+            matrix2: IDENTITY,
+            zoom2: 1.0,
+        };
+        let stroke = encode_stroke(&[s(10.0, 10.0, 1.0), s(100.0, 10.0, 1.0)]).unwrap();
+        let mut actions = vec![ActionKind::Stroke(stroke)];
+        actions.extend(std::iter::repeat_n(paste.clone(), copies));
+        d.sketch_layers.push(SketchLayer { layer: 1, actions });
+        d.actions.push(Action { layer: 0, kind: paste });
+        art
+    }
+
+    /// Code review finding 6, and what finding 1 left: pastes that multiply
+    /// are refused with a warning instead of freezing the app, and pastes
+    /// cut off at the depth limit say so.
+    #[test]
+    fn pastes_that_multiply_are_refused_with_a_warning() {
+        let started = std::time::Instant::now();
+        let e = Editor::from_art(self_pasting(2)); // 2^32 copies
+        assert!(started.elapsed().as_secs_f64() < 5.0);
+        assert!(e.scene().ops.len() < 10, "{} ops", e.scene().ops.len());
+        assert!(e.scene().warnings.iter().any(|w| w.contains("paste not drawn")), "{:?}", e.scene().warnings);
+        let d = e.document();
+        let _ = render(d, &replay(d), 100, 100, RenderOptions::default());
+        assert!(started.elapsed().as_secs_f64() < 5.0);
+
+        let e = Editor::from_art(self_pasting(1)); // a chain, cut at the depth limit
+        assert!(e.scene().warnings.iter().any(|w| w.contains("nested more than 32 deep")), "{:?}", e.scene().warnings);
+        let strokes = e.scene().ops.iter().filter(|o| matches!(o, gpu::GpuOp::Stroke(_))).count();
+        assert_eq!(strokes, crate::replay::MAX_PASTE_DEPTH);
+    }
+
+    #[test]
+    fn long_layer_names_keep_whole_characters() {
+        let mut e = Editor::new();
+        let name = "画".repeat(100); // 300 bytes
+        e.set_layer_name(0, &name);
+        let kept = e.document().layers[0].name.clone();
+        assert_eq!(kept, "画".repeat(85)); // 255 bytes
+        let doc = art_format::parse(&e.to_bytes(&Affine::IDENTITY)).unwrap().document;
+        assert_eq!(doc.layers[0].name, kept, "no replacement character after reopening");
+        e.set_layer_name(0, "a\0b");
+        assert_eq!(e.document().layers[0].name, "ab");
     }
 
     #[test]

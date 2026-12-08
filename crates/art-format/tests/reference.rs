@@ -143,3 +143,35 @@ fn rejects_bad_input_without_panicking() {
     huge[..4].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(decompress(&huge).is_err());
 }
+
+/// Code review finding 9: a body without the sketch-layer section (or
+/// with bytes there that don't parse as one) writes back unchanged.
+#[test]
+fn bodies_without_a_sketch_section_round_trip() {
+    let without = &EMPTY_UNPACKED[..EMPTY_UNPACKED.len() - 4]; // drop the sketch-layer count
+    for tail in [&[][..], &[1, 2, 3][..]] {
+        let body = [without, tail].concat();
+        let d = parse_document(&body).unwrap();
+        assert!(!d.sketch_section && d.sketch_layers.is_empty());
+        assert_eq!(d.trailing, tail);
+        assert_eq!(write_document(&d), body);
+    }
+    // With the section (even empty), it's kept.
+    let d = parse_document(EMPTY_UNPACKED).unwrap();
+    assert!(d.sketch_section);
+    assert_eq!(write_document(&d), EMPTY_UNPACKED);
+}
+
+/// Code review finding 5: a body declaring far more than its size could
+/// hold is refused before decoding, so a few bytes can't fill memory.
+#[test]
+fn implausible_decompressed_sizes_are_refused() {
+    let mut block = compress(EMPTY_UNPACKED);
+    assert_eq!(decompress(&block).unwrap(), EMPTY_UNPACKED);
+    for declared in [u32::MAX, 100 << 20] {
+        block[..4].copy_from_slice(&declared.to_le_bytes());
+        let started = std::time::Instant::now();
+        assert!(decompress(&block).is_err(), "{declared} bytes from {}", block.len());
+        assert!(started.elapsed().as_secs_f64() < 0.1);
+    }
+}

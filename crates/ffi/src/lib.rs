@@ -14,13 +14,15 @@ use wascawy_engine::gpu::{self, Brush, GpuOp, GpuScene};
 mod ffi {
     /// `x' = a·x + c·y + tx`, `y' = b·x + d·y + ty`.
     #[derive(Clone, Copy)]
+    /// A 2D affine map, in f64 so views keep their precision far from the
+    /// origin and at extreme zoom (the file stores f32).
     struct Xf {
-        a: f32,
-        b: f32,
-        c: f32,
-        d: f32,
-        tx: f32,
-        ty: f32,
+        a: f64,
+        b: f64,
+        c: f64,
+        d: f64,
+        tx: f64,
+        ty: f64,
     }
 
     #[derive(Clone, Copy)]
@@ -302,7 +304,7 @@ fn shape(kind: u8, v: &[f32]) -> Option<editor::Shape> {
 }
 
 fn affine(x: &ffi::Xf) -> Affine {
-    Affine { a: x.a as f64, b: x.b as f64, c: x.c as f64, d: x.d as f64, tx: x.tx as f64, ty: x.ty as f64 }
+    Affine { a: x.a, b: x.b, c: x.c, d: x.d, tx: x.tx, ty: x.ty }
 }
 
 fn tool_from(t: &ffi::ToolSettings) -> Tool {
@@ -658,7 +660,7 @@ fn layers_of(scene: &GpuScene) -> Vec<ffi::Layer> {
 }
 
 fn xf(a: &Affine) -> ffi::Xf {
-    ffi::Xf { a: a.a as f32, b: a.b as f32, c: a.c as f32, d: a.d as f32, tx: a.tx as f32, ty: a.ty as f32 }
+    ffi::Xf { a: a.a, b: a.b, c: a.c, d: a.d, tx: a.tx, ty: a.ty }
 }
 
 fn open_scene(path: &str) -> Result<Box<Scene>, String> {

@@ -211,7 +211,11 @@ impl Ctx<'_> {
             }
             Op::Paste { from, rect, source, place, .. } => {
                 let Some(sketch) = self.replay.sketch.get(from) else { return };
-                if depth >= crate::gpu::MAX_PASTE_DEPTH {
+                if depth >= crate::replay::MAX_PASTE_DEPTH {
+                    return;
+                }
+                // (The GPU scene builder reports why a paste is skipped.)
+                if depth == 0 && !crate::replay::check_paste(&self.replay.sketch, *from, 0).0 {
                     return;
                 }
                 let xf = to_output.then_after(&sketch.to_layer(source, place));

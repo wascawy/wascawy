@@ -123,8 +123,19 @@ pub fn decode_embedded(data: &[u8]) -> std::io::Result<Image> {
     Ok(Image::from_rgba8(w, h, &rgba))
 }
 
+/// The most decoded bytes an embedded image may take: the PNG decoder's
+/// own default limit (16 megapixels as RGBA). A file's image header can
+/// claim any size, and decoding allocates it up front.
+const MAX_IMAGE_BYTES: usize = 64 << 20;
+
 fn decode_jpeg(data: &[u8]) -> std::io::Result<(usize, usize, Vec<u8>)> {
     let mut dec = jpeg_decoder::Decoder::new(data);
+    dec.read_info().map_err(std::io::Error::other)?;
+    let info = dec.info().ok_or_else(|| std::io::Error::other("JPEG without header"))?;
+    if (info.width as usize) * (info.height as usize) * 4 > MAX_IMAGE_BYTES {
+        return Err(std::io::Error::other(format!("JPEG too large ({} × {})", info.width, info.height)));
+    }
+    dec.set_max_decoding_buffer_size(MAX_IMAGE_BYTES);
     let pixels = dec.decode().map_err(std::io::Error::other)?;
     let info = dec.info().ok_or_else(|| std::io::Error::other("JPEG without header"))?;
     let rgba = match info.pixel_format {
@@ -136,7 +147,7 @@ fn decode_jpeg(data: &[u8]) -> std::io::Result<(usize, usize, Vec<u8>)> {
 }
 
 fn decode_png(reader: impl std::io::BufRead + std::io::Seek) -> std::io::Result<(usize, usize, Vec<u8>)> {
-    let mut dec = png::Decoder::new(reader);
+    let mut dec = png::Decoder::new_with_limits(reader, png::Limits { bytes: MAX_IMAGE_BYTES });
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = dec.read_info().map_err(std::io::Error::other)?;
     let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
@@ -151,4 +162,29 @@ fn decode_png(reader: impl std::io::BufRead + std::io::Seek) -> std::io::Result<
         other => return Err(std::io::Error::other(format!("unsupported PNG color type {other:?}"))),
     };
     Ok((w, h, rgba))
+}
+
+#[cfg(test)]
+mod size_limit_tests {
+    use super::*;
+
+    /// A JPEG header (start of image, then a baseline frame of three
+    /// components) claiming `w` × `h`, with no image data.
+    fn jpeg_header(w: u16, h: u16) -> Vec<u8> {
+        let mut b = vec![0xff, 0xd8, 0xff, 0xc0, 0, 17, 8];
+        b.extend_from_slice(&h.to_be_bytes());
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&[3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xff, 0xd9]);
+        b
+    }
+
+    /// An image header claiming gigapixels is refused before anything is
+    /// allocated for it.
+    #[test]
+    fn huge_embedded_images_are_refused() {
+        let started = std::time::Instant::now();
+        let err = decode_embedded(&jpeg_header(65535, 65535)).unwrap_err();
+        assert!(err.to_string().contains("too large"), "{err}");
+        assert!(started.elapsed().as_secs_f64() < 0.5);
+    }
 }

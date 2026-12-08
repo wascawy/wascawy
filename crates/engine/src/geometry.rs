@@ -40,8 +40,14 @@ pub fn pen_color(pen: &Pen) -> [f32; 4] {
     [c(pen.color.r), c(pen.color.g), c(pen.color.b), a / 255.0]
 }
 
+/// The most stamps one pencil stroke gets (48 MB of them). Stamps are at
+/// most a tenth of the pen size apart, so a damaged point far away, or
+/// not finite, would otherwise ask for billions, or never stop.
+pub const MAX_PENCIL_STAMPS: usize = 1 << 21;
+
 /// Pencil stamp centres with pressure, spaced as in `MakeCellVertices`
-/// (pen kind 1). `size` is the pen size in the points' units.
+/// (pen kind 1). `size` is the pen size in the points' units. Segments of
+/// no finite length are skipped, and stamps stop at `MAX_PENCIL_STAMPS`.
 pub fn pencil_stamps(pts: &[P], size: f64, size_sensitivity: f32) -> Vec<P> {
     let factor = |p: f64| response(size_sensitivity, p);
     let spacing = |p: f64| (0.2 * size).max(0.1) * factor(p).max(0.1);
@@ -53,7 +59,7 @@ pub fn pencil_stamps(pts: &[P], size: f64, size_sensitivity: f32) -> Vec<P> {
         let (a, b) = (w[0], w[1]);
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let length = (dx * dx + dy * dy).sqrt();
-        if length == 0.0 {
+        if length == 0.0 || !length.is_finite() {
             continue;
         }
         let at = |t: f64| (a.0 + dx * t, a.1 + dy * t, a.2 + (b.2 - a.2) * t);
@@ -67,6 +73,9 @@ pub fn pencil_stamps(pts: &[P], size: f64, size_sensitivity: f32) -> Vec<P> {
             pos += to_next;
             carry = 0.0;
             out.push(at(pos / length));
+            if out.len() >= MAX_PENCIL_STAMPS {
+                return out;
+            }
         }
     }
     out
@@ -81,5 +90,22 @@ pub fn chisel_half_length(r: f64) -> f64 {
         0.0
     } else {
         3.0 * r + 2.0 * (r - 0.8)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Damaged points don't make a pencil stroke take forever or fill
+    /// memory (found by the mutation test).
+    #[test]
+    fn far_or_broken_points_are_bounded() {
+        for far in [1.0e30, f64::INFINITY, f64::NAN] {
+            let stamps = pencil_stamps(&[(0.0, 0.0, 1.0), (far, 0.0, 1.0), (10.0, 0.0, 1.0)], 1.0, 0.0);
+            assert!(stamps.len() <= MAX_PENCIL_STAMPS, "{far}");
+        }
+        let normal = pencil_stamps(&[(0.0, 0.0, 1.0), (100.0, 0.0, 1.0)], 10.0, 0.0);
+        assert!(normal.len() > 40 && normal.len() < 60, "{}", normal.len());
     }
 }

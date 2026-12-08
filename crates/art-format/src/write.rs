@@ -122,11 +122,13 @@ pub fn write_document(d: &Document) -> Vec<u8> {
         action_kind(&mut w, &a.kind);
     }
 
-    w.count(d.sketch_layers.len());
-    for sk in &d.sketch_layers {
-        w.u32(sk.layer);
-        w.count(sk.actions.len());
-        sk.actions.iter().for_each(|k| action_kind(&mut w, k));
+    if d.sketch_section || !d.sketch_layers.is_empty() {
+        w.count(d.sketch_layers.len());
+        for sk in &d.sketch_layers {
+            w.u32(sk.layer);
+            w.count(sk.actions.len());
+            sk.actions.iter().for_each(|k| action_kind(&mut w, k));
+        }
     }
     w.bytes(&d.trailing);
     w.out
