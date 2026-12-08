@@ -1,0 +1,80 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Windows: build, test and a portable zip (windeployqt). Its own workflow
+# so it can be made manual-only: Windows minutes cost twice Linux's on
+# private repositories.
+name: Windows
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows build and test (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          # aqtinstall 3.3 can't find Qt 6.12, which splits its download
+          # folders by compiler; its main branch can (miurahr/aqtinstall
+          # #1048). Pinned to a commit until a release (3.4) has it.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          version: "6.12.1"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtshadertools
+          cache: true
+      # MSVC's compiler and tools on PATH, for CMake and Ninja.
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Configure
+        run: cmake -S apps/wascawy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+      - name: Build
+        run: cmake --build build
+      - name: QML lint (fails on errors, not warnings)
+        run: cmake --build build --target all_qmllint
+      # The runner has no GPU; Direct3D 11 uses Windows' software
+      # rasterizer (WARP).
+      - name: Canvas tests and sample benchmarks
+        run: ctest --test-dir build --output-on-failure
+      # Direct3D 11 (WARP) against Mischief's exports, with the default
+      # 0.5 dB tolerance of the macOS values (Git Bash runs the script).
+      # Git Bash puts its own link.exe (the Unix tool) before MSVC's, so
+      # cargo (building png-compare) is pointed at MSVC's linker.
+      - name: Compare with Mischief's exports
+        shell: bash
+        run: |
+          export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="${VCToolsInstallDir}bin\\Hostx64\\x64\\link.exe"
+          sh apps/wascawy/compare-samples.sh --check build/wascawy.exe
+      - name: Upload GPU exports and diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-gpu-export
+          path: target/gpu-export
+          if-no-files-found: ignore
+      - name: Portable zip
+        run: |
+          New-Item -ItemType Directory dist/Wascawy | Out-Null
+          Copy-Item build/wascawy.exe dist/Wascawy/
+          windeployqt --release --no-translations --qmldir apps/wascawy dist/Wascawy/wascawy.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wascawy-windows-x64
+          path: dist

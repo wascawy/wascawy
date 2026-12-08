@@ -24,6 +24,7 @@
 #include <memory>
 
 #include "doccanvas.h"
+#include "exportimage.h"
 #include "fileopener.h"
 #include "scenerenderer.h"
 #include "thumbnails.h"
@@ -82,15 +83,7 @@ struct Offscreen
     bool create(QSize s)
     {
         size = s;
-#if defined(Q_OS_MACOS)
-        QRhiMetalInitParams params;
-        rhi.reset(QRhi::create(QRhi::Metal, &params));
-#else
-        QRhiGles2InitParams params;
-        surface.reset(QRhiGles2InitParams::newFallbackSurface());
-        params.fallbackSurface = surface.get();
-        rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
-#endif
+        rhi = createOffscreenRhi(&surface);
         if (!rhi)
             return false;
         tex.reset(rhi->newTexture(QRhiTexture::RGBA8, s, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));

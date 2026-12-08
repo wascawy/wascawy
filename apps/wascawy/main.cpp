@@ -97,15 +97,7 @@ int benchmark(const QString &artPath, QSize size, int frames, int maxAllowed)
     // current while tearing down, so it's declared first.
     std::unique_ptr<QOffscreenSurface> surface;
     std::unique_ptr<QRhi> rhi;
-#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
-    QRhiMetalInitParams params;
-    rhi.reset(QRhi::create(QRhi::Metal, &params));
-#else
-    QRhiGles2InitParams params;
-    surface.reset(QRhiGles2InitParams::newFallbackSurface());
-    params.fallbackSurface = surface.get();
-    rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
-#endif
+    rhi = createOffscreenRhi(&surface);
     if (!rhi) {
         std::fprintf(stderr, "couldn't create a GPU context\n");
         return 1;

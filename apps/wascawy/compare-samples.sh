@@ -11,7 +11,8 @@
 #
 # --check fails if any PSNR falls more than PSNR_TOLERANCE dB (default 0.5)
 # below the expected value in the table (macOS values; Linux CI's software
-# OpenGL matches them to within 0.1 dB).
+# OpenGL matches them to within 0.1 dB). On Windows, run it from Git Bash
+# with the path to wascawy.exe.
 set -eu
 cd "$(dirname "$0")/../.."
 CHECK=0

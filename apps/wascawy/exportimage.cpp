@@ -9,21 +9,31 @@
 
 #include <memory>
 
+std::unique_ptr<QRhi> createOffscreenRhi(std::unique_ptr<QOffscreenSurface> *surface)
+{
+#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    Q_UNUSED(surface);
+    QRhiMetalInitParams params;
+    return std::unique_ptr<QRhi>(QRhi::create(QRhi::Metal, &params));
+#elif defined(Q_OS_WIN)
+    Q_UNUSED(surface);
+    QRhiD3D11InitParams params;
+    return std::unique_ptr<QRhi>(QRhi::create(QRhi::D3D11, &params));
+#else
+    QRhiGles2InitParams params;
+    surface->reset(QRhiGles2InitParams::newFallbackSurface());
+    params.fallbackSurface = surface->get();
+    return std::unique_ptr<QRhi>(QRhi::create(QRhi::OpenGLES2, &params));
+#endif
+}
+
 QImage renderSceneImage(rust::Box<wy::Scene> scene, const Affine2 *canvasToOutput, QSize size, QString *error)
 {
     // The surface must outlive the QRhi: the OpenGL backend makes it
     // current while tearing down, so it's declared first.
     std::unique_ptr<QOffscreenSurface> surface;
     std::unique_ptr<QRhi> rhi;
-#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
-    QRhiMetalInitParams params;
-    rhi.reset(QRhi::create(QRhi::Metal, &params));
-#else
-    QRhiGles2InitParams params;
-    surface.reset(QRhiGles2InitParams::newFallbackSurface());
-    params.fallbackSurface = surface.get();
-    rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
-#endif
+    rhi = createOffscreenRhi(&surface);
     if (!rhi) {
         *error = QStringLiteral("Couldn't create a GPU context");
         return {};
