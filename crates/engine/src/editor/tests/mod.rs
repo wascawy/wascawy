@@ -4,4 +4,5 @@
 
 mod basics;
 mod commands;
+mod pastes;
 mod regressions;

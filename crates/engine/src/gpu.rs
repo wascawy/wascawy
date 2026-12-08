@@ -28,7 +28,8 @@ use art_format::Document;
 
 use crate::affine::Affine;
 use crate::geometry::{P, chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
-use crate::replay::{Op, Replay, Sketch, StrokeOp};
+use crate::render::{RasterCache, RasterKey, raster_size, raster_to_window, rasterize_sketch, to_gpu_image};
+use crate::replay::{MAX_PASTE_OPS, Op, PasteDraw, PastePlanner, Replay, Sketch, StrokeOp};
 
 pub const MARKER_STRIDE: usize = 3;
 pub const CHISEL_STRIDE: usize = 3;
@@ -110,6 +111,13 @@ pub enum GpuOp {
         layer: u32,
         first: u32,
     },
+    /// Draw `GpuScene::rasters[raster]`, an image of a sketch standing in
+    /// for a paste too costly to draw stroke by stroke, like `Image`.
+    Raster {
+        layer: u32,
+        raster: u32,
+        to_layer: Affine,
+    },
 }
 
 pub use crate::replay::MAX_PASTE_DEPTH;
@@ -157,16 +165,19 @@ pub struct GpuScene {
     /// Embedded images (`None` if one couldn't be decoded).
     pub images: Vec<Option<GpuImage>>,
     pub paper_texture: Option<GpuPaper>,
+    /// Images of sketches, for pastes too costly to draw stroke by stroke
+    /// (`GpuOp::Raster`). Kept when ops are truncated, for reuse.
+    pub rasters: Vec<GpuImage>,
+    /// Which raster shows what.
+    raster_index: HashMap<RasterKey, u32>,
+    /// The CPU images the rasters were made from, nested ones included.
+    raster_cache: RasterCache,
     pub warnings: Vec<String>,
 }
 
 /// Decodes an embedded image (PNG or JPEG) for the GPU.
 pub fn decode_image(data: &[u8]) -> Option<GpuImage> {
-    crate::image::decode_embedded(data).ok().map(|im| GpuImage {
-        width: im.width as u32,
-        height: im.height as u32,
-        rgba: im.pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect(),
-    })
+    crate::image::decode_embedded(data).ok().map(|im| to_gpu_image(&im))
 }
 
 /// Builds the GPU scene. `px_per_unit` is the output scale used for the
@@ -252,16 +263,18 @@ fn stroke_geometries(ops: &[Op], px_per_unit: f64) -> Vec<Option<StrokeGeometry>
 /// Appends one replay operation's GPU ops and geometry to `scene`.
 /// `sketch` holds the sketch layers' content that pastes draw from.
 pub fn add_op(scene: &mut GpuScene, op: &Op, sketch: &HashMap<u32, Sketch>, px_per_unit: f64) {
-    add_op_in(scene, op, sketch, &Affine::IDENTITY, None, 0, px_per_unit);
+    add_op_in(scene, op, sketch, &mut PastePlanner::default(), &Affine::IDENTITY, None, 0, px_per_unit);
 }
 
 /// `add_op` for an op inside pastes: `outer` maps its layer's coordinates
 /// into the destination layer, `layer` overrides its layer, and `depth`
 /// counts the enclosing pastes.
+#[allow(clippy::too_many_arguments)]
 fn add_op_in(
     scene: &mut GpuScene,
     op: &Op,
     sketch: &HashMap<u32, Sketch>,
+    planner: &mut PastePlanner,
     outer: &Affine,
     layer: Option<u32>,
     depth: usize,
@@ -287,26 +300,57 @@ fn add_op_in(
         }
         Op::Paste { action, layer: l, from, rect, source, place } => {
             let Some(content) = sketch.get(from) else { return };
-            if depth >= MAX_PASTE_DEPTH {
-                return;
-            }
+            let plan = planner.plan(sketch, *from, depth, MAX_PASTE_OPS);
             if depth == 0 {
-                let (draw, warning) = crate::replay::check_paste(sketch, *from, *action);
-                scene.warnings.extend(warning);
-                if !draw {
-                    return;
-                }
+                scene.warnings.extend(planner.warning(sketch, *from, *action, plan));
             }
             let dest = on(*l);
+            match plan {
+                PasteDraw::Skip => return,
+                PasteDraw::Raster => return add_raster(scene, sketch, content, op, &outer.then_after(place), dest, px_per_unit),
+                PasteDraw::Expand => {}
+            }
             let to_layer = outer.then_after(&content.to_layer(source, place));
             scene.ops.push(GpuOp::PasteBegin { layer: dest });
             for inner in &content.ops {
-                add_op_in(scene, inner, sketch, &to_layer, Some(dest), depth + 1, px_per_unit);
+                add_op_in(scene, inner, sketch, planner, &to_layer, Some(dest), depth + 1, px_per_unit);
             }
             let first = push_quad(scene, Op::paste_clip(rect, &outer.then_after(place)));
             scene.ops.push(GpuOp::PasteEnd { layer: dest, first });
         }
     }
+}
+
+/// Appends a paste (`op`, of `content`) drawn from an image of its sketch
+/// (made now, or earlier for the same paste); `window_to_layer` maps the
+/// window it was copied from into `layer`. The image's resolution suits
+/// the scale the scene is built for.
+fn add_raster(
+    scene: &mut GpuScene,
+    sketch: &HashMap<u32, Sketch>,
+    content: &Sketch,
+    op: &Op,
+    window_to_layer: &Affine,
+    layer: u32,
+    px_per_unit: f64,
+) {
+    let Op::Paste { from, rect, source, .. } = op else { return };
+    let layer_scale = scene.layers.get(layer as usize).map_or(1.0, |l| l.matrix.scale());
+    let Some(size) = raster_size(rect, px_per_unit * layer_scale * window_to_layer.scale()) else { return };
+    let key = RasterKey::new(content, rect, source, size);
+    let raster = match scene.raster_index.get(&key) {
+        Some(&i) => i,
+        None => {
+            let Some(img) = rasterize_sketch(sketch, &scene.images, &mut scene.raster_cache, *from, rect, source, size) else {
+                return;
+            };
+            scene.rasters.push(to_gpu_image(&img));
+            let i = scene.rasters.len() as u32 - 1;
+            scene.raster_index.insert(key, i);
+            i
+        }
+    };
+    scene.ops.push(GpuOp::Raster { layer, raster, to_layer: window_to_layer.then_after(&raster_to_window(rect)) });
 }
 
 /// Appends a quad (two triangles) to the fill buffer; returns its first
@@ -346,6 +390,7 @@ impl GpuScene {
             order: self.order.clone(),
             images: self.images.clone(),
             paper_texture: self.paper_texture.clone(),
+            rasters: self.rasters.clone(),
             warnings: self.warnings.clone(),
             ..Default::default()
         }

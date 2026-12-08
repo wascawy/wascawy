@@ -46,6 +46,8 @@ mod ffi {
     /// 4 begin a paste (the ops up to its end draw into an empty scratch
     /// layer), 5 end it: composite the scratch onto `layer` (or the
     /// enclosing paste's scratch) inside fill vertices `first..first + 6`.
+    /// Images of sketches (pastes too costly to draw stroke by stroke) are
+    /// drawn as images too, numbered after the document's.
     struct Op {
         kind: u8,
         layer: u32,
@@ -378,7 +380,8 @@ impl Editor {
         ffi::SyncLens { ops, marker, chisel, pencil, fill }
     }
     fn ops_from(&self, from: usize) -> Vec<ffi::Op> {
-        ffi_ops(self.0.scene().ops.get(from..).unwrap_or(&[]))
+        let scene = self.0.scene();
+        ffi_ops(scene.ops.get(from..).unwrap_or(&[]), scene.images.len())
     }
     fn scene_marker(&self) -> &[f32] {
         &self.0.scene().marker
@@ -580,7 +583,8 @@ impl Editor {
 }
 
 /// Converts GPU ops for C++.
-fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
+/// `images`: how many document images come before the scene's rasters.
+fn ffi_ops(ops: &[GpuOp], images: usize) -> Vec<ffi::Op> {
     let blank = ffi::Op {
         kind: 0,
         layer: 0,
@@ -646,6 +650,15 @@ fn ffi_ops(ops: &[GpuOp]) -> Vec<ffi::Op> {
                     ..blank
                 }
             }
+            GpuOp::Raster { layer, raster, to_layer } => ffi::Op {
+                kind: 3,
+                layer: *layer,
+                from: images as u32 + *raster,
+                count: 6,
+                geom_to_layer: xf(to_layer),
+                bounds: ffi::Rgba { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+                ..blank
+            },
             GpuOp::PasteBegin { layer } => ffi::Op { kind: 4, layer: *layer, ..blank },
             GpuOp::PasteEnd { layer, first } => ffi::Op { kind: 5, layer: *layer, first: *first, count: 6, ..blank },
             GpuOp::Merge { into, from, opacity_src, opacity_dst } => {
@@ -693,7 +706,7 @@ impl Scene {
     }
 
     fn ops(&self) -> Vec<ffi::Op> {
-        ffi_ops(&self.0.ops)
+        ffi_ops(&self.0.ops, self.0.images.len())
     }
 
     fn marker_vertices(&self) -> &[f32] {
@@ -711,17 +724,24 @@ impl Scene {
     fn warnings(&self) -> Vec<String> {
         self.0.warnings.clone()
     }
+    /// Document images, then images of sketches.
     fn image_count(&self) -> usize {
-        self.0.images.len()
+        self.0.images.len() + self.0.rasters.len()
     }
     fn image_width(&self, index: usize) -> u32 {
-        self.0.images.get(index).and_then(|i| i.as_ref()).map_or(0, |i| i.width)
+        self.image(index).map_or(0, |i| i.width)
     }
     fn image_height(&self, index: usize) -> u32 {
-        self.0.images.get(index).and_then(|i| i.as_ref()).map_or(0, |i| i.height)
+        self.image(index).map_or(0, |i| i.height)
     }
     fn image_pixels(&self, index: usize) -> &[u8] {
-        self.0.images.get(index).and_then(|i| i.as_ref()).map_or(&[], |i| &i.rgba)
+        self.image(index).map_or(&[], |i| &i.rgba)
+    }
+    fn image(&self, index: usize) -> Option<&gpu::GpuImage> {
+        match index.checked_sub(self.0.images.len()) {
+            None => self.0.images[index].as_ref(),
+            Some(r) => self.0.rasters.get(r),
+        }
     }
     fn paper_image(&self) -> i32 {
         self.0.paper_texture.as_ref().map_or(-1, |p| p.image as i32)

@@ -92,9 +92,10 @@ impl Editor {
         self.placing.is_some()
     }
 
-    /// Bumped whenever the document's embedded images change (the
-    /// renderer uploads them again).
+    /// Bumped whenever the document's embedded images change, or the
+    /// scene gains an image of a sketch (the renderer uploads them again).
     pub fn images_revision(&self) -> u64 {
-        self.images_revision
+        // Both only grow while the scene lives (opening makes a new editor).
+        self.images_revision + self.cache.scene.rasters.len() as u64
     }
 }

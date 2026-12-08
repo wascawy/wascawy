@@ -200,9 +200,11 @@ fn self_pasting(copies: usize) -> ArtFile {
     art
 }
 
-/// Code review finding 6, and what finding 1 left: pastes that multiply
-/// are refused with a warning instead of freezing the app, and pastes
-/// cut off at the depth limit say so.
+/// Code review findings 1 and 6 for a sketch that pastes itself (only in
+/// damaged or crafted files): it can't be drawn from an image of itself,
+/// so pastes that multiply are refused with a warning instead of freezing
+/// the app, and pastes cut off at the depth limit say so. (Other costly
+/// pastes are drawn from an image: `tests/pastes.rs`.)
 #[test]
 fn pastes_that_multiply_are_refused_with_a_warning() {
     let started = std::time::Instant::now();

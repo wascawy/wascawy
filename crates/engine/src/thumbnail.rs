@@ -102,7 +102,7 @@ impl Editor {
                     let b = s.bounds.map(f64::from);
                     bounds[slot(s.layer)] = union(bounds[slot(s.layer)], mapped(&xf, b));
                 }
-                GpuOp::Image { layer, to_layer, .. } => {
+                GpuOp::Image { layer, to_layer, .. } | GpuOp::Raster { layer, to_layer, .. } => {
                     let xf = to_canvas(*layer).then_after(to_layer);
                     bounds[slot(*layer)] = union(bounds[slot(*layer)], mapped(&xf, [0.0, 0.0, 1.0, 1.0]));
                 }
@@ -153,6 +153,11 @@ impl Editor {
                     sig[l] = mix(sig[l], &m);
                 }
                 GpuOp::Image { layer, image, .. } => sig[slot(*layer)] = mix(sig[slot(*layer)], &[i, *image as u64]),
+                GpuOp::Raster { layer, raster, to_layer } => {
+                    let m = [to_layer.a, to_layer.b, to_layer.c, to_layer.d, to_layer.tx, to_layer.ty].map(f64::to_bits);
+                    sig[slot(*layer)] = mix(sig[slot(*layer)], &[i, *raster as u64]);
+                    sig[slot(*layer)] = mix(sig[slot(*layer)], &m);
+                }
                 // The quad's corners: a moved paste keeps its vertex slots.
                 GpuOp::Clear { layer, first } | GpuOp::PasteEnd { layer, first } => {
                     let f = *first as usize * crate::gpu::FILL_STRIDE;

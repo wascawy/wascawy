@@ -5,7 +5,8 @@
 //! Replays a document's action log into an ordered list of drawing
 //! operations.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use art_format::{Action, ActionKind, Document, Matrix, PenSettings, Rgb};
 
@@ -98,6 +99,9 @@ impl Op {
 /// A hidden sketch layer's content, which pastes draw from.
 #[derive(Debug, Clone)]
 pub struct Sketch {
+    /// Unique to this content (copies keep it), so drawings of it can be
+    /// cached even though undo can reuse its layer number.
+    pub id: u64,
     /// The sketch layer's own matrix (the copied layer's, when copied).
     pub matrix: Affine,
     /// Its ops, in the sketch layer's coordinates.
@@ -276,20 +280,19 @@ impl Replayer {
     }
 }
 
-/// Pastes nested deeper than this (a sketch pasting itself, or a long
-/// chain of selections each holding earlier pastes) are drawn without
-/// their inner pastes.
+/// Pastes nested deeper than this are drawn from an image of their sketch
+/// (see `PasteDraw`) instead of stroke by stroke.
 pub const MAX_PASTE_DEPTH: usize = 32;
 
-/// The most operations drawing one paste may take, its nested pastes
-/// expanded. Each paste re-draws its sketch, so pastes holding pastes can
-/// multiply: a file a few kilobytes long can ask for billions.
+/// The most operations drawing one paste stroke by stroke may take, its
+/// nested pastes expanded. Each paste re-draws its sketch, so pastes holding
+/// pastes can multiply: a file a few kilobytes long can ask for billions.
+/// Costlier pastes are drawn from an image of their sketch.
 pub const MAX_PASTE_OPS: u64 = 1 << 20;
 
-/// What drawing a paste of sketch layer `from` takes (as `gpu::add_op` and
-/// `render` draw it): how many operations, with nested pastes expanded
-/// (saturating), and whether pastes nested deeper than `MAX_PASTE_DEPTH`
-/// get left out.
+/// What drawing a paste of sketch layer `from` stroke by stroke takes: how
+/// many operations, with nested pastes expanded (saturating), and whether
+/// pastes nested deeper than `MAX_PASTE_DEPTH` get cut off.
 pub fn paste_cost(sketch: &HashMap<u32, Sketch>, from: u32) -> (u64, bool) {
     fn cost(sketch: &HashMap<u32, Sketch>, from: u32, depth: usize, memo: &mut HashMap<(u32, usize), (u64, bool)>) -> (u64, bool) {
         let Some(content) = sketch.get(&from) else { return (0, false) };
@@ -313,17 +316,83 @@ pub fn paste_cost(sketch: &HashMap<u32, Sketch>, from: u32) -> (u64, bool) {
     cost(sketch, from, 0, &mut HashMap::new())
 }
 
-/// Whether a top-level paste of `from` should be drawn; if not, or if it's
-/// drawn without its deepest pastes, a warning for action `action` says so.
-pub fn check_paste(sketch: &HashMap<u32, Sketch>, from: u32, action: usize) -> (bool, Option<String>) {
-    let (ops, truncated) = paste_cost(sketch, from);
-    if ops > MAX_PASTE_OPS {
-        let why = format!("action {action}: paste not drawn: its pastes of pastes would take {ops} drawing operations");
-        (false, Some(why))
-    } else if truncated {
-        (true, Some(format!("action {action}: paste nested more than {MAX_PASTE_DEPTH} deep; its innermost pastes aren't drawn")))
-    } else {
-        (true, None)
+/// Whether sketch layer `from` pastes itself, directly or through other
+/// sketches. Only damaged or crafted files do; such pastes can't be drawn
+/// from an image of themselves, so they're cut off instead.
+pub fn pastes_itself(sketch: &HashMap<u32, Sketch>, from: u32) -> bool {
+    let mut seen = HashSet::new();
+    let mut todo = vec![from];
+    while let Some(id) = todo.pop() {
+        for op in sketch.get(&id).map_or(&[][..], |s| &s.ops) {
+            if let Op::Paste { from: inner, .. } = op {
+                if *inner == from {
+                    return true;
+                }
+                if seen.insert(*inner) {
+                    todo.push(*inner);
+                }
+            }
+        }
+    }
+    false
+}
+
+/// How to draw a paste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteDraw {
+    /// Its sketch's operations, stroke by stroke (exact at any zoom).
+    Expand,
+    /// An image of its sketch, drawn once (pastes too costly to expand).
+    Raster,
+    /// Not at all (pastes of sketches that paste themselves, too deep).
+    Skip,
+}
+
+/// Decides how pastes are drawn, remembering what it worked out about each
+/// sketch. Use one per drawing of a fixed set of sketches.
+#[derive(Debug, Default)]
+pub struct PastePlanner {
+    costs: HashMap<u32, (u64, bool)>,
+    cyclic: HashMap<u32, bool>,
+}
+
+impl PastePlanner {
+    /// How to draw a paste of `from` found `depth` pastes deep (0: not inside
+    /// a paste being expanded), expanding pastes of up to `limit` operations.
+    pub fn plan(&mut self, sketch: &HashMap<u32, Sketch>, from: u32, depth: usize, limit: u64) -> PasteDraw {
+        let costly = depth >= MAX_PASTE_DEPTH || (depth == 0 && self.cost(sketch, from).0 > limit);
+        match (costly, self.pastes_itself(sketch, from)) {
+            (false, _) => PasteDraw::Expand,
+            (true, false) => PasteDraw::Raster,
+            // An image of it would contain itself.
+            (true, true) => PasteDraw::Skip,
+        }
+    }
+
+    /// `paste_cost`, remembered.
+    pub fn cost(&mut self, sketch: &HashMap<u32, Sketch>, from: u32) -> (u64, bool) {
+        *self.costs.entry(from).or_insert_with(|| paste_cost(sketch, from))
+    }
+
+    /// `pastes_itself`, remembered.
+    pub fn pastes_itself(&mut self, sketch: &HashMap<u32, Sketch>, from: u32) -> bool {
+        *self.cyclic.entry(from).or_insert_with(|| pastes_itself(sketch, from))
+    }
+
+    /// The warning for a top-level paste (action `action`) that `plan`
+    /// didn't draw stroke by stroke, or only partly.
+    pub fn warning(&mut self, sketch: &HashMap<u32, Sketch>, from: u32, action: usize, plan: PasteDraw) -> Option<String> {
+        let (ops, cut) = self.cost(sketch, from);
+        match plan {
+            PasteDraw::Skip => Some(format!("action {action}: paste not drawn: its pastes of pastes would take {ops} drawing operations")),
+            PasteDraw::Raster => Some(format!(
+                "action {action}: paste drawn from an image (its pastes of pastes would take {ops} drawing operations); it may look soft when zoomed in"
+            )),
+            PasteDraw::Expand if cut && self.pastes_itself(sketch, from) => {
+                Some(format!("action {action}: paste nested more than {MAX_PASTE_DEPTH} deep; its innermost pastes aren't drawn"))
+            }
+            PasteDraw::Expand => None,
+        }
     }
 }
 
@@ -360,7 +429,9 @@ pub fn replay_sketch(doc: &Document, layer: u32, actions: &[ActionKind], matrix:
         }
     }
     let warnings = out.warnings.into_iter().map(|w| format!("sketch layer {layer}: {w}")).collect();
-    (Sketch { matrix, ops: out.ops }, warnings)
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    (Sketch { id, matrix, ops: out.ops }, warnings)
 }
 
 /// Point lists for shape actions, at full pressure, as built in Mischief's

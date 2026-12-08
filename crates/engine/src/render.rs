@@ -10,10 +10,14 @@
 //! Coordinates: canvas units equal output pixels (zoom 1), canvas y points
 //! up, so pixel row `py` covers canvas y `height − py − 1 .. height − py`.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 pub use crate::affine::Affine;
 use crate::geometry::{chisel_half_length, pen_color, pencil_stamps, response, stroke_points};
+use crate::gpu::GpuImage;
 use crate::image::{Image, Px};
-use crate::replay::{Op, Pen, Replay, StrokeOp};
+use crate::replay::{MAX_PASTE_OPS, Op, PasteDraw, PastePlanner, Pen, Replay, Sketch, StrokeOp};
 use art_format::Document;
 
 #[derive(Debug, Clone, Copy)]
@@ -55,11 +59,10 @@ pub fn layer_to_output(doc: &Document, layer: usize) -> Affine {
 pub fn render(doc: &Document, replay: &Replay, width: usize, height: usize, opts: RenderOptions) -> Image {
     let layer_count = doc.layers.len().max(1);
     let mut layers = vec![Image::new(width, height, Px::TRANSPARENT); layer_count];
-    let mut coverage = Coverage::new(width, height);
     let to_output: Vec<Affine> = (0..layer_count).map(|i| layer_to_output(doc, i)).collect();
 
-    // Embedded images, decoded on first use.
-    let mut ctx = Ctx { doc, replay, decoded: vec![None; doc.images.len()], coverage: &mut coverage, opts };
+    let mut rasters = RasterCache::default();
+    let mut ctx = Ctx::new(&replay.sketch, Images::Document(doc), &mut rasters, width, height, opts);
 
     for op in &replay.ops {
         match op {
@@ -168,32 +171,147 @@ fn draw_stroke(layer: &mut Image, coverage: &mut Coverage, stroke: &StrokeOp, xf
     }
 }
 
-/// What drawing an op needs besides its target.
-struct Ctx<'a> {
-    doc: &'a Document,
-    replay: &'a Replay,
-    /// Embedded images, decoded on first use.
-    decoded: Vec<Option<Image>>,
-    coverage: &'a mut Coverage,
-    opts: RenderOptions,
+/// Where a drawing's embedded images come from.
+enum Images<'a> {
+    /// The document's, decoded on first use.
+    Document(&'a Document),
+    /// Already decoded for the GPU.
+    Gpu(&'a [Option<GpuImage>]),
 }
 
-impl Ctx<'_> {
+/// Pastes whose expansion would take more operations than this are drawn
+/// from an image of their sketch while drawing such an image (the CPU is
+/// slower than the GPU, and nesting is what makes them multiply).
+const RASTER_EXPAND_OPS: u64 = 256;
+
+/// How deep images of sketches may nest (each draws the next on the stack).
+const MAX_RASTER_DEPTH: usize = 64;
+
+/// Size limits for an image of a sketch, in pixels.
+const MAX_RASTER_SIDE: f64 = 2048.0;
+const MAX_RASTER_PIXELS: f64 = (1 << 21) as f64;
+
+/// Identifies an image of a sketch: the sketch's content, the part of it
+/// the paste shows and the image's size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RasterKey {
+    sketch: u64,
+    rect: [u32; 4],
+    source: [u64; 6],
+    size: (usize, usize),
+}
+
+impl RasterKey {
+    pub(crate) fn new(sketch: &Sketch, rect: &[f32; 4], source: &Affine, size: (usize, usize)) -> Self {
+        let s = source;
+        RasterKey { sketch: sketch.id, rect: rect.map(f32::to_bits), source: [s.a, s.b, s.c, s.d, s.tx, s.ty].map(f64::to_bits), size }
+    }
+}
+
+/// Images of sketches already drawn, for pastes too costly to draw stroke
+/// by stroke (see `PasteDraw::Raster`).
+#[derive(Debug, Clone, Default)]
+pub struct RasterCache {
+    images: HashMap<RasterKey, Arc<Image>>,
+}
+
+/// The size of the image a paste showing `rect` (`[x, y, w, h]`, in the
+/// window it was copied from) is drawn from, at `scale` pixels per window
+/// unit, within the size limits. `None` for an empty or invalid rectangle.
+pub fn raster_size(rect: &[f32; 4], scale: f64) -> Option<(usize, usize)> {
+    let (w, h) = (rect[2] as f64 * scale, rect[3] as f64 * scale);
+    if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite()) {
+        return None;
+    }
+    let shrink = (MAX_RASTER_SIDE / w.max(h)).min((MAX_RASTER_PIXELS / (w * h)).sqrt()).min(1.0);
+    Some(((w * shrink).ceil().max(1.0) as usize, (h * shrink).ceil().max(1.0) as usize))
+}
+
+/// Maps an image of a paste's `rect` (u, v in 0..1, v down) to the window
+/// the rectangle is in.
+pub fn raster_to_window(rect: &[f32; 4]) -> Affine {
+    let [x, y, w, h] = rect.map(f64::from);
+    Affine { a: w, b: 0.0, c: 0.0, d: -h, tx: x, ty: y + h }
+}
+
+/// Draws what a paste of sketch layer `from` shows through `rect` (seen
+/// through `source`, the view it was copied in) into a `size` image, as
+/// `raster_to_window` places it. `images` are the document's embedded
+/// images; `cache` keeps the images of nested pastes drawn the same way.
+pub fn rasterize_sketch(
+    sketch: &HashMap<u32, Sketch>,
+    images: &[Option<GpuImage>],
+    cache: &mut RasterCache,
+    from: u32,
+    rect: &[f32; 4],
+    source: &Affine,
+    size: (usize, usize),
+) -> Option<Arc<Image>> {
+    Ctx::new(sketch, Images::Gpu(images), cache, 1, 1, RenderOptions::default()).raster(from, rect, source, size)
+}
+
+/// What drawing an op needs besides its target.
+struct Ctx<'a> {
+    sketch: &'a HashMap<u32, Sketch>,
+    images: Images<'a>,
+    /// Embedded images, decoded on first use.
+    decoded: HashMap<u32, Option<Image>>,
+    /// For the image being drawn into (its size).
+    coverage: Coverage,
+    opts: RenderOptions,
+    planner: PastePlanner,
+    rasters: &'a mut RasterCache,
+    /// How many images of sketches are being drawn (nested).
+    raster_depth: usize,
+}
+
+impl<'a> Ctx<'a> {
+    fn new(
+        sketch: &'a HashMap<u32, Sketch>,
+        images: Images<'a>,
+        rasters: &'a mut RasterCache,
+        width: usize,
+        height: usize,
+        opts: RenderOptions,
+    ) -> Self {
+        Ctx {
+            sketch,
+            images,
+            decoded: HashMap::new(),
+            coverage: Coverage::new(width, height),
+            opts,
+            planner: PastePlanner::default(),
+            rasters,
+            raster_depth: 0,
+        }
+    }
+
+    /// Embedded image `index`, decoded.
+    fn image(&mut self, index: u32) -> Option<&Image> {
+        let images = &self.images;
+        self.decoded
+            .entry(index)
+            .or_insert_with(|| match images {
+                Images::Document(doc) => doc.images.get(index as usize).and_then(|i| crate::image::decode_embedded(&i.data).ok()),
+                Images::Gpu(list) => list.get(index as usize).and_then(|i| i.as_ref()).map(from_gpu_image),
+            })
+            .as_ref()
+    }
+
     /// Draws `op` onto `img`; `to_output` maps the op's layer coordinates
-    /// to output pixels. Pastes draw their sketch's ops into a temporary
-    /// image, then composite what falls inside the selection, as Mischief
-    /// draws a pasted sketch layer.
+    /// to output pixels; `depth` counts the pastes being expanded around it.
+    /// Pastes draw their sketch's ops into a temporary image, then
+    /// composite what falls inside the selection, as Mischief draws a
+    /// pasted sketch layer; or, when that would cost too much, draw an
+    /// image of the sketch made once.
     fn draw(&mut self, img: &mut Image, op: &Op, to_output: &Affine, depth: usize) {
         let (width, height) = (img.width, img.height);
         match op {
-            Op::Draw(stroke) => draw_stroke(img, self.coverage, stroke, to_output, self.opts),
+            Op::Draw(stroke) => draw_stroke(img, &mut self.coverage, stroke, to_output, self.opts),
             Op::Image { image, to_layer, .. } => {
-                let Some(entry) = self.decoded.get_mut(*image as usize) else { return };
-                if entry.is_none() {
-                    *entry = crate::image::decode_embedded(&self.doc.images[*image as usize].data).ok();
-                }
-                let Some(src) = entry.as_ref() else { return };
-                draw_image(img, src, &to_output.then_after(to_layer), self.opts);
+                let opts = self.opts;
+                let Some(src) = self.image(*image) else { return };
+                draw_image(img, src, &to_output.then_after(to_layer), opts);
             }
             // Merges belong to the top level (and sketches have none).
             Op::Merge { .. } => {}
@@ -210,13 +328,21 @@ impl Ctx<'_> {
                 }
             }
             Op::Paste { from, rect, source, place, .. } => {
-                let Some(sketch) = self.replay.sketch.get(from) else { return };
-                if depth >= crate::replay::MAX_PASTE_DEPTH {
-                    return;
-                }
-                // (The GPU scene builder reports why a paste is skipped.)
-                if depth == 0 && !crate::replay::check_paste(&self.replay.sketch, *from, 0).0 {
-                    return;
+                let sketches = self.sketch;
+                let Some(sketch) = sketches.get(from) else { return };
+                // (The GPU scene builder reports pastes not drawn exactly.)
+                let limit = if self.raster_depth > 0 { RASTER_EXPAND_OPS } else { MAX_PASTE_OPS };
+                match self.planner.plan(sketches, *from, depth, limit) {
+                    PasteDraw::Skip => return,
+                    PasteDraw::Raster => {
+                        let window_to_output = to_output.then_after(place);
+                        let Some(size) = raster_size(rect, window_to_output.scale()) else { return };
+                        if let Some(raster) = self.raster(*from, rect, source, size) {
+                            draw_image(img, &raster, &window_to_output.then_after(&raster_to_window(rect)), self.opts);
+                        }
+                        return;
+                    }
+                    PasteDraw::Expand => {}
                 }
                 let xf = to_output.then_after(&sketch.to_layer(source, place));
                 let mut tmp = Image::new(width, height, Px::TRANSPARENT);
@@ -244,6 +370,56 @@ impl Ctx<'_> {
                 }
             }
         }
+    }
+
+    /// The image of sketch layer `from` for a paste showing `rect` through
+    /// `source` (see `rasterize_sketch`), drawn now or taken from the cache.
+    fn raster(&mut self, from: u32, rect: &[f32; 4], source: &Affine, size: (usize, usize)) -> Option<Arc<Image>> {
+        let sketches = self.sketch;
+        let sketch = sketches.get(&from)?;
+        let key = RasterKey::new(sketch, rect, source, size);
+        if let Some(found) = self.rasters.images.get(&key) {
+            return Some(found.clone());
+        }
+        if self.raster_depth >= MAX_RASTER_DEPTH {
+            return None;
+        }
+        let (w, h) = size;
+        let [x, y, rw, rh] = rect.map(f64::from);
+        let (sx, sy) = (w as f64 / rw, h as f64 / rh);
+        let window_to_image = Affine { a: sx, b: 0.0, c: 0.0, d: sy, tx: -x * sx, ty: -y * sy };
+        let xf = window_to_image.then_after(source).then_after(&sketch.matrix);
+        let mut img = Image::new(w, h, Px::TRANSPARENT);
+        let coverage = std::mem::replace(&mut self.coverage, Coverage::new(w, h));
+        self.raster_depth += 1;
+        for op in &sketch.ops {
+            self.draw(&mut img, op, &xf, 0);
+        }
+        self.raster_depth -= 1;
+        self.coverage = coverage;
+        let img = Arc::new(img);
+        self.rasters.images.insert(key, img.clone());
+        Some(img)
+    }
+}
+
+/// A GPU image (8-bit premultiplied) as an `Image`.
+fn from_gpu_image(g: &GpuImage) -> Image {
+    let pixels = g.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| Px {
+        r: r as f32 / 255.0,
+        g: g as f32 / 255.0,
+        b: b as f32 / 255.0,
+        a: a as f32 / 255.0,
+    });
+    Image { width: g.width as usize, height: g.height as usize, pixels: pixels.collect() }
+}
+
+/// An `Image` (premultiplied) as an 8-bit GPU image.
+pub fn to_gpu_image(img: &Image) -> GpuImage {
+    GpuImage {
+        width: img.width as u32,
+        height: img.height as u32,
+        rgba: img.pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect(),
     }
 }
 
