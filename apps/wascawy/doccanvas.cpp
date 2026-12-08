@@ -1432,14 +1432,22 @@ bool DocCanvas::handleWindowTablet(QTabletEvent *e)
         // Leave presses on panels (items marked `blocksPen`) to them.
         if (!contains(local))
             return false;
-        // Leave them to an open popup (a menu or dialog) too: Qt Quick
-        // Controls' overlay, a child of the window's root item, is only
-        // visible while one is open. A press outside a menu then just
-        // closes it.
+        // Leave them to an open popup (a menu or dialog) too: they live in
+        // Qt Quick Controls' overlay, a child of the window's root item. A
+        // press outside a menu then just closes it. Tooltips are in the
+        // overlay too but don't count: on touch screens a button's tooltip
+        // can stay up after a tap, and the pen's next press would go to it
+        // (and on to the canvas as a mouse press, without pressure).
         if (QQuickWindow *w = window()) {
-            for (QQuickItem *c : w->contentItem()->childItems())
-                if (c->isVisible() && c->inherits("QQuickOverlay"))
-                    return false;
+            for (QQuickItem *overlay : w->contentItem()->childItems()) {
+                if (!overlay->isVisible() || !overlay->inherits("QQuickOverlay"))
+                    continue;
+                for (QQuickItem *item : overlay->childItems()) {
+                    // A popup's item has the popup as its QObject parent.
+                    if (item->isVisible() && !(item->parent() && item->parent()->inherits("QQuickToolTip")))
+                        return false;
+                }
+            }
         }
         for (QQuickItem *item = window() ? window()->contentItem() : nullptr; item;) {
             if (item != this && item->property("blocksPen").toBool())

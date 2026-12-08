@@ -43,10 +43,16 @@ Item {
     MouseArea {
         id: ma
         anchors.fill: parent
-        hoverEnabled: true
         onClicked: b.clicked()
     }
-    ToolTip.visible: ma.containsMouse && b.tip !== ""
+    // The tooltip shows on hover by a mouse or trackpad only: a tap on a
+    // touch screen (finger or pen) arrives as a mouse press that never
+    // leaves, so the tooltip would come up after the tap and stay.
+    HoverHandler {
+        id: hover
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    }
+    ToolTip.visible: hover.hovered && b.tip !== ""
     ToolTip.text: b.tip
     ToolTip.delay: 700
 }

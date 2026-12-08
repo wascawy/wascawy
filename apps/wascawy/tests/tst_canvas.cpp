@@ -324,6 +324,31 @@ private slots:
         QVERIFY(!m_canvas->canUndo());
     }
 
+    // A tooltip isn't a popup the pen should go to: on touch screens a
+    // button's tooltip can stay up after a tap, and the next stroke went
+    // to it (and on as a mouse stroke, without pressure).
+    void penDrawsPastATooltip()
+    {
+        QPointingDevice pen(QStringLiteral("test pen"), 1, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+                            QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport QtQuick.Controls.Basic\nToolTip { x: 250; y: 200; text: \"Tip\"; delay: 0 }",
+                          QUrl());
+        std::unique_ptr<QObject> tip(component.create());
+        QVERIFY2(tip, qPrintable(component.errorString()));
+        tip->setProperty("parent", QVariant::fromValue(m_win->contentItem()));
+        QMetaObject::invokeMethod(tip.get(), "open");
+        QTRY_VERIFY(tip->property("opened").toBool());
+        const QPointF p(100, 100), g = m_win->mapToGlobal(p);
+        QTabletEvent down(QEvent::TabletPress, &pen, p, g, 0.8, 0, 0, 0, 0, 0, {}, Qt::LeftButton, Qt::LeftButton);
+        QCoreApplication::sendEvent(m_win, &down);
+        QVERIFY(down.isAccepted());
+        QTabletEvent up(QEvent::TabletRelease, &pen, p, g, 0, 0, 0, 0, 0, 0, {}, Qt::LeftButton, Qt::NoButton);
+        QCoreApplication::sendEvent(m_win, &up);
+        QVERIFY(m_canvas->canUndo());
+    }
+
     void dragShapes_data()
     {
         QTest::addColumn<int>("kind");

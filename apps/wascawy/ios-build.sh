@@ -81,13 +81,15 @@ if [ $device = 1 ]; then
         xcrun devicectl list devices --quiet --json-output "$json" >/dev/null
         target=$(python3 -c '
 import json, sys
-for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-    hw, cp = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
-    if (hw.get("deviceType") == "iPad" and cp.get("pairingState") == "paired"
-            and cp.get("tunnelState") == "connected"
-            and cp.get("transportType") != "sameMachine"):  # not a simulator
-        print(hw["udid"])
-        break
+# A paired iPad (not a simulator), preferring one already connected:
+# devicectl connects to the others (Wi-Fi, a sleeping iPad) on demand.
+ipads = [d for d in json.load(open(sys.argv[1]))["result"]["devices"]
+         if d.get("hardwareProperties", {}).get("deviceType") == "iPad"
+         and d.get("connectionProperties", {}).get("pairingState") == "paired"
+         and d.get("connectionProperties", {}).get("transportType") != "sameMachine"]
+ipads.sort(key=lambda d: d["connectionProperties"].get("tunnelState") != "connected")
+if ipads:
+    print(ipads[0]["hardwareProperties"]["udid"])
 ' "$json")
         [ -n "$target" ] || fail "No iPad found (xcrun devicectl list devices); set IOS_DEVICE to its UDID"
     fi

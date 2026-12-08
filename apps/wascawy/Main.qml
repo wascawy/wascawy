@@ -292,7 +292,13 @@ ApplicationWindow {
             noise: app.slot.noise || 0,
             eraser: app.erasing
         })
-        onPressed: app.flyoutAnchor = null
+        onPressed: {
+            app.flyoutAnchor = null
+            // A button's tooltip goes away as drawing starts: a pen or
+            // finger never moves the mouse off the button. (Buttons share
+            // the one attached ToolTip; it stays closed until a hover.)
+            ToolTip.toolTip.close()
+        }
         onFileUsed: url => app.noteRecent(url)
         Component.onCompleted: {
             if (initialFile.toString() !== "")
