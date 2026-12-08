@@ -761,6 +761,11 @@ void DocCanvas::setView(const Affine2 &v)
 
 // Mischief's Reset Canvas View: the plain view (no zoom, rotation or
 // pan; _gfxResetCanvasXform), not the view the drawing was saved with.
+QString DocCanvas::fileLabel(const QUrl &url) const
+{
+    return QFileInfo(localPath(url)).fileName();
+}
+
 void DocCanvas::resetView()
 {
     m_user = m_docView.inverse();

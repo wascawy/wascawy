@@ -124,6 +124,10 @@ public:
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
     Q_INVOKABLE void resetView();
+    // A file's name for menus (Open Recent). Android's content:// URIs end
+    // in a document ID, so the name is asked of Android (Qt's content file
+    // engine does that for QFileInfo::fileName).
+    Q_INVOKABLE QString fileLabel(const QUrl &url) const;
     // Mischief's Flip Canvas: mirrors the view about the window centre.
     Q_INVOKABLE void flipCanvas(bool horizontally);
     // Mischief's + / − keys: zoom ×1.5 or ×⅔ about the window centre.

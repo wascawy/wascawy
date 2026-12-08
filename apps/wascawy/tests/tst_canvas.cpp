@@ -850,6 +850,15 @@ private slots:
         QCOMPARE(ed().snapshot()->ops().size(), size_t(2));
     }
 
+    // Open Recent's labels: the file's name, decoded (Android's content://
+    // names come from Android through the same QFileInfo call).
+    void fileLabelIsTheFilesName()
+    {
+        QCOMPARE(m_canvas->fileLabel(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("my drawing é.art")))),
+                 QStringLiteral("my drawing é.art"));
+        QCOMPARE(m_canvas->fileLabel(QUrl(QStringLiteral("file:///tmp/a%20b.art"))), QStringLiteral("a b.art"));
+    }
+
     void openErrorsAreReported()
     {
         m_canvas->open(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("missing.art"))));

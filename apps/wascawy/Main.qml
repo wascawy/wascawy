@@ -222,10 +222,6 @@ ApplicationWindow {
     function clearRecent() {
         recent.recent = "[]"
     }
-    function fileLabel(u) {
-        const s = decodeURIComponent(u.toString())
-        return s.substring(s.lastIndexOf("/") + 1)
-    }
 
     // Edit ▸ Restore Defaults (Mischief's PreferenceMgr::reset).
     function restoreBrushes() {
@@ -634,7 +630,7 @@ ApplicationWindow {
                 model: app.recentFiles
                 delegate: SystemMenuItem {
                     required property string modelData
-                    text: app.fileLabel(modelData)
+                    text: canvas.fileLabel(modelData)
                     onTriggered: app.confirmUnsaved(() => canvas.open(modelData))
                 }
                 onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
