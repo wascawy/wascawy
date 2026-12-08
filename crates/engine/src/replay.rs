@@ -196,6 +196,16 @@ impl Replayer {
         Replayer { state: PenState::new(doc) }
     }
 
+    /// The current pen (one for all layers, as in Mischief).
+    pub fn pen(&self) -> &Pen {
+        &self.state.pen
+    }
+
+    /// The current pen transform and its zoom.
+    pub fn transform(&self) -> (Matrix, f32) {
+        self.state.transform
+    }
+
     /// Pen-state actions that set the current state (transform, settings,
     /// colour, eraser), for copying drawings into another log.
     pub fn state_actions(&self) -> [ActionKind; 4] {

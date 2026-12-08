@@ -121,3 +121,26 @@ fn placed_images() {
 fn cut_copy_and_paste() {
     check("cut_paste", "cut_paste", false, 44.0); // 46.1 dB
 }
+
+/// Mischief's pen is one for all layers (code review, finding 2): after a
+/// red stroke on Layer 2, going back to Layer 1 and picking black again
+/// writes the colour again, and the third stroke is black. This export is
+/// at half the canvas resolution (Mischief recorded the strokes in Retina
+/// pixels), so it's rendered at half scale.
+#[test]
+fn pen_colour_after_switching_layers() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
+    let bytes = std::fs::read(dir.join("pen_layer_switch.art")).unwrap();
+    let mut doc = art_format::parse(&bytes).unwrap().document;
+    let colors: Vec<(u32, art_format::Rgb)> = replay(&doc).strokes().map(|s| (s.layer, s.pen.color)).collect();
+    let rgb = |r, g, b| art_format::Rgb { r, g, b };
+    assert_eq!(colors, [(0, rgb(0, 0, 0)), (1, rgb(250, 14, 14)), (0, rgb(12, 12, 12))]);
+
+    let reference = Image::load_png(&dir.join("pen_layer_switch.png")).unwrap();
+    doc.view_matrix[0] = 0.5;
+    doc.view_matrix[5] = 0.5;
+    let ours = render(&doc, &replay(&doc), reference.width, reference.height, RenderOptions::default());
+    let s = stats(&ours, &reference, (0, 0, ours.width, ours.height));
+    eprintln!("pen_layer_switch: {s}");
+    assert!(s.psnr() > 68.0 && s.over[2] < 0.002, "pen_layer_switch: {s}"); // 71.9 dB
+}

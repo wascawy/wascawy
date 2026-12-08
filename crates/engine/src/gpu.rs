@@ -467,14 +467,14 @@ fn chisel_nib(r: f64, scale: f64) -> f64 {
 mod tests {
     use super::*;
 
-    fn doc(path: &str) -> Option<Document> {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples").join(path);
-        Some(art_format::parse(&std::fs::read(p).ok()?).unwrap().document)
+    fn doc(path: &str) -> Document {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata").join(path);
+        art_format::parse(&std::fs::read(p).unwrap()).unwrap().document
     }
 
     #[test]
     fn buffers_match_the_ops() {
-        let Some(d) = doc("cut_paste.art") else { return };
+        let d = doc("cut_paste.art");
         let scene = build(&d, &crate::replay::replay(&d), 1.0);
         for op in &scene.ops {
             if let GpuOp::Stroke(s) = op {

@@ -335,7 +335,17 @@ fn open_editor(path: &str) -> Result<Box<Editor>, String> {
 }
 
 fn editor_from_bytes(bytes: &[u8]) -> Result<Box<Editor>, String> {
-    editor::Editor::from_bytes(bytes).map(|e| Box::new(Editor(e))).map_err(|e| e.to_string())
+    guarded(|| editor::Editor::from_bytes(bytes).map(|e| Box::new(Editor(e))).map_err(|e| e.to_string()))
+}
+
+/// Runs `f`, turning a panic into an error. A panic in a bridge function
+/// aborts the app, so opening a file (the untrusted input) can fail
+/// instead; the half-built document is dropped.
+fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|panic| {
+        let why = panic.downcast_ref::<&str>().copied().or(panic.downcast_ref::<String>().map(String::as_str)).unwrap_or("unknown error");
+        Err(format!("couldn't read the file ({why})"))
+    })
 }
 
 impl Editor {
@@ -653,10 +663,13 @@ fn xf(a: &Affine) -> ffi::Xf {
 
 fn open_scene(path: &str) -> Result<Box<Scene>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let doc = art_format::parse(&bytes).map_err(|e| format!("{path}: {e}"))?.document;
-    let replay = wascawy_engine::replay::replay(&doc);
-    let px_per_unit = Affine::from_matrix(&doc.view_matrix).scale();
-    Ok(Box::new(Scene(gpu::build(&doc, &replay, px_per_unit))))
+    guarded(|| {
+        let doc = art_format::parse(&bytes).map_err(|e| e.to_string())?.document;
+        let replay = wascawy_engine::replay::replay(&doc);
+        let px_per_unit = Affine::from_matrix(&doc.view_matrix).scale();
+        Ok(Box::new(Scene(gpu::build(&doc, &replay, px_per_unit))))
+    })
+    .map_err(|e| format!("{path}: {e}"))
 }
 
 impl Scene {

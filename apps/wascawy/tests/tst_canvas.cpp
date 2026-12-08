@@ -1576,8 +1576,10 @@ private slots:
         QCOMPARE(b, max);
     }
 
-    // Moving a selection again and again adds a hidden sketch layer each
-    // time; those get no textures (pastes draw them into their layer).
+    // Moving a selection again and again: the first move adds a hidden
+    // sketch layer, and later moves paste it again (each selection holds
+    // only the last paste). Sketch layers get no textures (pastes draw
+    // them into their layer).
     void sketchLayersGetNoTextures()
     {
         Offscreen gpu;
@@ -1596,7 +1598,7 @@ private slots:
             r.syncEditor(*e, i == 0);
             gpu.frame(r, v, false);
         }
-        QCOMPARE(e->layer_infos().size(), size_t(7)); // the layer and six sketch layers
+        QCOMPARE(e->layer_infos().size(), size_t(2)); // the layer and one sketch layer
         QCOMPARE(r.layerTextureCount(), size_t(1));
         const int d = Offscreen::maxDiff(gpu.frame(r, v), gpu.fresh(*e, v));
         QVERIFY2(d <= 1, qPrintable(QStringLiteral("differs by %1").arg(d)));

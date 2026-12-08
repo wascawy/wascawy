@@ -172,8 +172,14 @@ struct Clipboard {
     matrix: Matrix,
     zoom: f32,
     /// The selection, `[x, y, w, h]` in output pixels (y up).
+    selection: [f32; 4],
+    /// The paste's clip, `[x, y, w, h]` in the paste's own frame, which
+    /// `base` maps to output pixels as copied. For a plain copy that is
+    /// the selection, and `base` is the identity.
     rect: [f32; 4],
-    /// Canvas → output pixels when copied.
+    base: Affine,
+    /// Sketch content → the paste's frame (the paste's `matrix1`): the
+    /// view when copied, for a plain copy.
     view: Affine,
     /// Its sketch layer in this document, once pasted.
     sketch_layer: Option<u32>,
@@ -186,10 +192,17 @@ struct Moving {
     action: usize,
     scene: SceneLens,
     moved: bool,
+    /// The paste's frame → output pixels before it moves.
+    base: Affine,
 }
 
 /// The state before an undoable step. Strokes and new layers only append,
 /// so undo truncates back to it.
+///
+/// Visibility, opacity and names are changed outside undo (as in
+/// Mischief), so of the layer properties, undo puts back only those its
+/// own step changed (`props`). Every change to the display order is an
+/// undoable step, so undo restores it whole.
 struct Step {
     actions: usize,
     layers: usize,
@@ -203,14 +216,20 @@ struct Step {
     sketches: usize,
     /// Embedded images (imports add them).
     images: usize,
-    /// Layer opacity and transforms, for steps that change them (clear,
-    /// merge); other steps leave them alone, as opacity changes aren't
-    /// undoable.
-    props: Option<Vec<LayerProps>>,
+    /// Layer properties the step changes, as they were before it.
+    props: LayerProps,
 }
 
-/// A layer's opacity, matrix and zoom.
-type LayerProps = (f32, Matrix, f32);
+/// Layer properties an undoable step changed, to put back.
+#[derive(Debug, Default)]
+struct LayerProps {
+    /// Every layer's matrix and zoom, for steps that change them (clear,
+    /// layer transform). Only undoable steps change them, so restoring all
+    /// of them undoes just the step.
+    transforms: Option<Vec<(Matrix, f32)>>,
+    /// A layer's opacity, for a merge (which sets the lower layer's to 1).
+    opacity: Option<(u32, f32)>,
+}
 
 /// What an undo removed, to put back.
 struct Redo {
@@ -221,7 +240,7 @@ struct Redo {
     gpu_images: Vec<Option<gpu::GpuImage>>,
     order: Vec<u32>,
     active_layer: u32,
-    props: Option<Vec<LayerProps>>,
+    props: LayerProps,
 }
 
 /// A layer as the layers panel shows it.
@@ -295,6 +314,34 @@ pub fn empty_document() -> ArtFile {
     }
 }
 
+/// Makes a file's display order safe to edit: every entry names a layer,
+/// once. An empty order (which renderers read as every layer) lists the
+/// layers that aren't sketch layers, so adding a layer doesn't hide the
+/// rest. Returns a warning for each repair.
+fn repair_layer_order(d: &mut Document) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let n = d.layers.len();
+    let mut seen = vec![false; n];
+    let before = d.layer_order.len();
+    d.layer_order.retain(|&l| {
+        let ok = (l as usize) < n && !seen[l as usize];
+        if ok {
+            seen[l as usize] = true;
+        } else {
+            warnings.push(format!("layer order: entry {l} dropped (no such layer, or listed twice)"));
+        }
+        ok
+    });
+    if d.layer_order.is_empty() && n > 0 {
+        if before > 0 {
+            warnings.push("layer order: no valid entries; showing every layer".into());
+        }
+        let sketches: Vec<u32> = d.sketch_layers.iter().map(|s| s.layer).collect();
+        d.layer_order = (0..n as u32).filter(|l| !sketches.contains(l)).collect();
+    }
+    warnings
+}
+
 /// The file's 4x4 matrix for a 2D affine map.
 pub fn to_matrix(a: &Affine) -> Matrix {
     [a.a as f32, a.b as f32, 0.0, 0.0, a.c as f32, a.d as f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, a.tx as f32, a.ty as f32, 0.0, 1.0]
@@ -336,7 +383,8 @@ impl Editor {
         Ok(Self::from_art(art_format::parse(bytes)?))
     }
 
-    fn from_art(art: ArtFile) -> Self {
+    fn from_art(mut art: ArtFile) -> Self {
+        let repairs = repair_layer_order(&mut art.document);
         let d = &art.document;
         let tool = Tool { kind: d.pen.kind, color: d.pen.color, settings: d.pen.settings, eraser: d.pen.is_eraser };
         let active_layer = d.active_layer.min(d.layers.len().saturating_sub(1) as u32);
@@ -364,6 +412,7 @@ impl Editor {
             images_revision: 0,
         };
         editor.rebuild();
+        editor.scene.warnings.extend(repairs);
         editor
     }
 
@@ -446,24 +495,38 @@ impl Editor {
             written: self.written.clone(),
             sketches: d.sketch_layers.len(),
             images: d.images.len(),
-            props: None,
+            props: LayerProps::default(),
         }
     }
 
-    fn layer_props(&self) -> Vec<LayerProps> {
-        self.art.document.layers.iter().map(|l| (l.opacity, l.matrix, l.zoom)).collect()
+    fn layer_transforms(&self) -> Vec<(Matrix, f32)> {
+        self.art.document.layers.iter().map(|l| (l.matrix, l.zoom)).collect()
     }
 
-    fn set_layer_props(&mut self, props: &[LayerProps]) {
-        for (l, &(opacity, matrix, zoom)) in self.art.document.layers.iter_mut().zip(props) {
-            (l.opacity, l.matrix, l.zoom) = (opacity, matrix, zoom);
-        }
+    /// Sets the layer properties in `props`; returns what they replaced.
+    fn swap_layer_props(&mut self, props: LayerProps) -> LayerProps {
+        let layers = &mut self.art.document.layers;
+        let transforms = props.transforms.map(|saved| {
+            layers
+                .iter_mut()
+                .zip(saved)
+                .map(|(l, (matrix, zoom))| {
+                    let old = (l.matrix, l.zoom);
+                    (l.matrix, l.zoom) = (matrix, zoom);
+                    old
+                })
+                .collect()
+        });
+        let opacity = props
+            .opacity
+            .and_then(|(layer, opacity)| layers.get_mut(layer as usize).map(|l| (layer, std::mem::replace(&mut l.opacity, opacity))));
+        LayerProps { transforms, opacity }
     }
 
-    /// Like `checkpoint`, also saving layer opacity and transforms.
-    fn checkpoint_with_props(&mut self) {
+    /// Like `checkpoint`, also saving every layer's matrix and zoom.
+    fn checkpoint_with_transforms(&mut self) {
         let mut step = self.step_here();
-        step.props = Some(self.layer_props());
+        step.props.transforms = Some(self.layer_transforms());
         self.undo.push(step);
         self.redo.clear();
     }
@@ -562,14 +625,17 @@ impl Editor {
             l.name_bytes = layer_name_bytes(&l.name);
         }
     }
-    /// Moves a layer one place up (towards the top) or down the stack.
+    /// Moves a layer one place up (towards the top) or down the stack, as
+    /// an undoable step (as in Mischief).
     pub fn move_layer(&mut self, layer: u32, up: bool) -> bool {
-        let order = &mut self.art.document.layer_order;
+        let order = &self.art.document.layer_order;
         let Some(p) = order.iter().position(|&l| l == layer) else { return false };
         let q = if up { p + 1 } else { p.wrapping_sub(1) };
         if q >= order.len() {
             return false;
         }
+        self.checkpoint();
+        let order = &mut self.art.document.layer_order;
         order.swap(p, q);
         self.scene.order = order.clone();
         self.revision += 1;
@@ -605,7 +671,7 @@ impl Editor {
         if !self.art.document.layers.get(layer as usize).is_some_and(|l| l.visible) {
             return false;
         }
-        self.checkpoint_with_props();
+        self.checkpoint_with_transforms();
         let from = self.art.document.actions.len();
         self.push_clear(layer);
         self.sync_layers();
@@ -620,7 +686,7 @@ impl Editor {
         if self.art.document.layer_order.is_empty() {
             return false;
         }
-        self.checkpoint_with_props();
+        self.checkpoint_with_transforms();
         let from = self.art.document.actions.len();
         for layer in self.art.document.layer_order.clone() {
             self.push_clear(layer);
@@ -660,7 +726,11 @@ impl Editor {
             (to_matrix(&rel), rel.scale() as f32)
         };
         let kind = ActionKind::MergeLayer { from_layer: upper, opacity_src: u.opacity, opacity_dst: l.opacity, matrix, zoom };
-        self.checkpoint_with_props();
+        let lower_opacity = l.opacity;
+        self.checkpoint();
+        if let Some(step) = self.undo.last_mut() {
+            step.props.opacity = Some((lower, lower_opacity));
+        }
         let d = &mut self.art.document;
         d.actions.push(Action { layer: lower, kind });
         d.layer_order.remove(p);
@@ -687,7 +757,7 @@ impl Editor {
         let old = Affine::from_matrix(&l.matrix);
         let new = canvas_to_output.inverse().then_after(xf).then_after(canvas_to_output).then_after(&old);
         let kind = ActionKind::LayerTransform { matrix: l.matrix, zoom: l.zoom };
-        self.checkpoint_with_props();
+        self.checkpoint_with_transforms();
         let d = &mut self.art.document;
         d.actions.push(Action { layer, kind });
         let l = &mut d.layers[layer as usize];
@@ -729,8 +799,15 @@ impl Editor {
     /// has anything in the selection.
     pub fn selection_document(&self, canvas_to_output: &Affine, rect: [f32; 4]) -> Option<Editor> {
         let src = &self.art.document;
-        let clips: Vec<(u32, Option<Clipboard>)> =
-            src.layer_order.iter().map(|&l| (l, self.layer_selection(l, canvas_to_output, rect))).collect();
+        let clips: Vec<(u32, Option<Clipboard>)> = src
+            .layer_order
+            .iter()
+            .map(|&l| {
+                // The new document has none of this one's sketch layers.
+                let clip = self.layer_selection(l, canvas_to_output, rect).map(|c| Clipboard { sketch_layer: None, ..c });
+                (l, clip)
+            })
+            .collect();
         if clips.iter().all(|(_, c)| c.is_none()) {
             return None;
         }
@@ -743,7 +820,10 @@ impl Editor {
         // Pasted images refer to the document's images by index.
         d.images = src.images.clone();
         let mut out = Editor::from_art(doc);
-        for (i, (layer, clip)) in clips.into_iter().enumerate() {
+        // This document's sketch layers that the selection pastes from, by
+        // their index in the new one.
+        let mut copied = HashMap::new();
+        for (i, (layer, mut clip)) in clips.into_iter().enumerate() {
             if i > 0 {
                 out.push_layer();
             }
@@ -754,7 +834,8 @@ impl Editor {
             to.name_bytes = from.name_bytes.clone();
             to.visible = from.visible;
             to.opacity = from.opacity;
-            if clip.is_some() {
+            if let Some(c) = &mut clip {
+                self.copy_sketches(&mut out, &mut c.actions, &mut copied);
                 out.clipboard = clip;
                 out.push_paste(canvas_to_output, &Affine::IDENTITY);
             }
@@ -762,6 +843,36 @@ impl Editor {
         out.clipboard = None;
         out.rebuild();
         Some(out)
+    }
+
+    /// Copies the sketch layers that `actions` paste from (and those they
+    /// paste from) into `out`, out of its display order, and points the
+    /// pastes at the copies. `copied` maps this document's sketch layers to
+    /// their copies.
+    fn copy_sketches(&self, out: &mut Editor, actions: &mut [ActionKind], copied: &mut HashMap<u32, u32>) {
+        for a in actions {
+            if let ActionKind::Paste { from_layer, .. } = a {
+                *from_layer = self.copy_sketch(out, *from_layer, copied);
+            }
+        }
+    }
+
+    fn copy_sketch(&self, out: &mut Editor, layer: u32, copied: &mut HashMap<u32, u32>) -> u32 {
+        if let Some(&index) = copied.get(&layer) {
+            return index;
+        }
+        let src = &self.art.document;
+        let (Some(sketch), Some(entry)) = (src.sketch_layers.iter().find(|s| s.layer == layer), src.layers.get(layer as usize)) else {
+            return u32::MAX; // pastes nothing here either
+        };
+        let d = &mut out.art.document;
+        let index = d.layers.len() as u32;
+        d.layers.push(entry.clone());
+        copied.insert(layer, index); // before its own pastes, in case it pastes itself
+        let mut actions = sketch.actions.clone();
+        self.copy_sketches(out, &mut actions, copied);
+        out.art.document.sketch_layers.push(SketchLayer { layer: index, actions });
+        index
     }
 
     /// Copies, then clears the selection on the active layer (one undo
@@ -779,7 +890,7 @@ impl Editor {
 
     /// The copied selection's size in output pixels, if there is one.
     pub fn clipboard_size(&self) -> Option<(f32, f32)> {
-        self.clipboard.as_ref().map(|c| (c.rect[2], c.rect[3]))
+        self.clipboard.as_ref().map(|c| (c.selection[2], c.selection[3]))
     }
 
     /// Pastes onto a new layer above the active one, the copied selection's
@@ -787,7 +898,7 @@ impl Editor {
     /// it in the window). One undo step.
     pub fn paste(&mut self, canvas_to_output: &Affine, at: (f32, f32)) -> bool {
         let Some(clip) = &self.clipboard else { return false };
-        let place = Affine { tx: (at.0 - clip.rect[0]) as f64, ty: (at.1 - clip.rect[1]) as f64, ..Affine::IDENTITY };
+        let place = Affine { tx: (at.0 - clip.selection[0]) as f64, ty: (at.1 - clip.selection[1]) as f64, ..Affine::IDENTITY };
         self.checkpoint();
         let from = self.art.document.actions.len();
         self.push_layer();
@@ -815,7 +926,8 @@ impl Editor {
             .find(|&i| matches!(self.art.document.actions[i].kind, ActionKind::Paste { .. }))
             .expect("pasted");
         self.extend_scene(from);
-        self.moving = Some(Moving { action, scene, moved: false });
+        let base = self.clipboard.as_ref().map_or(Affine::IDENTITY, |c| c.base);
+        self.moving = Some(Moving { action, scene, moved: false, base });
         true
     }
 
@@ -825,8 +937,9 @@ impl Editor {
         let Some(m) = &mut self.moving else { return };
         m.moved = *xf != Affine::IDENTITY;
         let (action, lens) = (m.action, m.scene);
+        let place = xf.then_after(&m.base);
         if let ActionKind::Paste { matrix2, zoom2, .. } = &mut self.art.document.actions[action].kind {
-            (*matrix2, *zoom2) = (to_matrix(xf), zoom);
+            (*matrix2, *zoom2) = (to_matrix(&place), zoom * m.base.scale() as f32);
         }
         self.scene.truncate(lens);
         for (keep, len) in self.sync_keep.iter_mut().zip(lens) {
@@ -861,25 +974,36 @@ impl Editor {
 
     /// What `layer` (visible or not) has inside `rect`; see
     /// [`Self::selection_contents`].
+    ///
+    /// Drawings that a later cut erases entirely are left out. If what's
+    /// left is a single earlier paste, the selection reuses that paste's
+    /// sketch layer instead of nesting it in a new one, so moving the same
+    /// thing again and again stays one paste deep.
     fn layer_selection(&self, layer: u32, canvas_to_output: &Affine, rect: [f32; 4]) -> Option<Clipboard> {
         let d = &self.art.document;
         let l = d.layers.get(layer as usize)?;
         if rect[2] <= 0.0 || rect[3] <= 0.0 {
             return None;
         }
-        // The selection's bounds in layer coordinates.
-        let to_layer = self.input_to_layer_of(layer, canvas_to_output);
-        let [x, y, w, h] = rect.map(f64::from);
-        let sel = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &(px, py)| {
-            let (qx, qy, _) = to_layer.apply((px, py, 0.0));
-            [b[0].min(qx), b[1].min(qy), b[2].max(qx), b[3].max(qy)]
-        });
-        let touches = |b: [f64; 4]| b[0] <= sel[2] && b[2] >= sel[0] && b[1] <= sel[3] && b[3] >= sel[1];
+        // Layer → output pixels, the selection's space.
+        let to_window = canvas_to_output.then_after(&Affine::from_matrix(&l.matrix));
+        let from_window = to_window.inverse();
+        if !is_finite(&from_window) {
+            return None;
+        }
+        let sel = rect_bounds(&rect);
 
+        /// A kept action and the pen state it was drawn with; `region` is
+        /// `None` for cuts.
+        struct Kept {
+            state: [ActionKind; 4],
+            kind: ActionKind,
+            op: Option<Op>,
+            region: Option<Region>,
+        }
+        let mut kept: Vec<Kept> = Vec::new();
+        let mut bounds = HashMap::new();
         let mut replayer = Replayer::new(d);
-        let mut actions: Vec<ActionKind> = Vec::new();
-        let mut written: Option<[ActionKind; 4]> = None;
-        let mut drawn = false;
         for (i, a) in d.actions.iter().enumerate() {
             let mut out = Replay::default();
             let state = replayer.state_actions();
@@ -887,30 +1011,151 @@ impl Editor {
             if a.layer != layer {
                 continue;
             }
-            let keep = match (&a.kind, out.ops.first()) {
-                (ActionKind::Cut { rect: r }, _) if r[2] >= CLEAR_SIZE => {
-                    actions.clear(); // cleared: nothing before counts
-                    written = None;
-                    drawn = false;
-                    false
+            let op = out.ops.into_iter().next();
+            match (&a.kind, &op) {
+                (ActionKind::Cut { rect: r }, _) if r[2] >= CLEAR_SIZE => kept.clear(), // cleared: nothing before counts
+                (_, Some(Op::Cut { rect: r, to_layer, .. })) => {
+                    let to_cut = to_layer.inverse();
+                    if is_finite(&to_cut) {
+                        let cut = rect_bounds(r);
+                        kept.retain(|k| !k.region.as_ref().is_some_and(|region| covers(cut, region_in(region, &to_cut, INK_PAD))));
+                    }
+                    // A cut only matters after a drawing.
+                    if kept.iter().any(|k| k.region.is_some()) {
+                        kept.push(Kept { state, kind: a.kind.clone(), op: None, region: None });
+                    }
                 }
-                (_, Some(Op::Draw(st))) => touches(stroke_bounds(st)),
-                (_, Some(Op::Image { to_layer, .. })) => touches(quad_bounds(&Op::cut_corners(&[0.0, 0.0, 1.0, 1.0], to_layer))),
-                (_, Some(Op::Paste { rect, place, .. })) => touches(quad_bounds(&Op::paste_clip(rect, place))),
-                (_, Some(Op::Cut { .. })) => drawn, // only matters after a drawing
-                _ => false,
-            };
-            if !keep {
-                continue;
+                (_, Some(op)) => {
+                    // Pasting clips to the selection, so only the part of a
+                    // drawing inside it counts (and only it need be cut).
+                    if let Some(mut region) = self.op_region(op, &mut bounds)
+                        && ({
+                            region.push(Part::Box { xf: from_window, bounds: sel, ink: false });
+                            !is_empty(region_in(&region, &to_window, INK_PAD))
+                        })
+                    {
+                        kept.push(Kept { state, kind: a.kind.clone(), op: Some(op.clone()), region: Some(region) });
+                    }
+                }
+                _ => {}
             }
-            drawn |= !matches!(a.kind, ActionKind::Cut { .. });
-            if written.as_ref() != Some(&state) {
-                actions.extend(state.iter().cloned());
-                written = Some(state);
-            }
-            actions.push(a.kind.clone());
         }
-        drawn.then_some(Clipboard { actions, matrix: l.matrix, zoom: l.zoom, rect, view: *canvas_to_output, sketch_layer: None })
+        let mut drawings = kept.iter().filter(|k| k.region.is_some());
+        let first = drawings.next()?;
+        if drawings.next().is_none()
+            && !reuse_disabled()
+            && kept.last().is_some_and(|k| k.region.is_some())
+            && let Some(Op::Paste { from, rect: clip, source, place, .. }) = &first.op
+            && let Some(reused) = self.reuse_paste(*from, clip, source, place, &to_window, rect)
+        {
+            return Some(reused);
+        }
+        let mut actions: Vec<ActionKind> = Vec::new();
+        let mut written: Option<&[ActionKind; 4]> = None;
+        for k in &kept {
+            if written != Some(&k.state) {
+                actions.extend(k.state.iter().cloned());
+                written = Some(&k.state);
+            }
+            actions.push(k.kind.clone());
+        }
+        Some(Clipboard {
+            actions,
+            matrix: l.matrix,
+            zoom: l.zoom,
+            selection: rect,
+            rect,
+            base: Affine::IDENTITY,
+            view: *canvas_to_output,
+            sketch_layer: None,
+        })
+    }
+
+    /// A selection that is all of one earlier paste (of sketch layer
+    /// `from`, clipped to `clip` placed by `place`), as a paste of the same
+    /// sketch layer clipped to the selection too. None if the two clips
+    /// can't be expressed as one rectangle (a turned paste the selection
+    /// cuts across).
+    fn reuse_paste(
+        &self,
+        from: u32,
+        clip: &[f32; 4],
+        source: &Affine,
+        place: &Affine,
+        to_window: &Affine,
+        selection: [f32; 4],
+    ) -> Option<Clipboard> {
+        let d = &self.art.document;
+        let sketch = d.sketch_layers.iter().find(|s| s.layer == from)?;
+        let sketch_layer = d.layers.get(from as usize)?;
+        // The earlier paste's frame → output pixels.
+        let frame = to_window.then_after(place);
+        let to_frame = frame.inverse();
+        if !is_finite(&frame) || !is_finite(&to_frame) {
+            return None;
+        }
+        let (clip, sel) = (rect_bounds(clip), rect_bounds(&selection));
+        let straight = frame.b.abs() + frame.c.abs() <= 1e-6 * (frame.a.abs() + frame.d.abs());
+        let (rect, base, view) = if straight {
+            // Both clips are rectangles in the paste's frame.
+            (intersect(clip, map_bounds(&to_frame, sel)), frame, *source)
+        } else if covers(sel, map_bounds(&frame, clip)) {
+            (clip, frame, *source) // the selection holds the whole paste
+        } else if covers(clip, map_bounds(&to_frame, sel)) {
+            // The paste holds the whole selection: clip in output pixels.
+            (sel, Affine::IDENTITY, frame.then_after(source))
+        } else {
+            return None;
+        };
+        if is_empty(rect) {
+            return None;
+        }
+        Some(Clipboard {
+            actions: sketch.actions.clone(),
+            matrix: sketch_layer.matrix,
+            zoom: sketch_layer.zoom,
+            selection,
+            rect: [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]].map(|v| v as f32),
+            base,
+            view,
+            sketch_layer: Some(from),
+        })
+    }
+
+    /// Where a replayed drawing can leave ink, in its layer; `None` if the
+    /// op isn't a drawing. `bounds` caches each sketch layer's bounds.
+    fn op_region(&self, op: &Op, bounds: &mut HashMap<u32, Bounds>) -> Option<Region> {
+        match op {
+            Op::Draw(s) => Some(vec![ink_part(s)]),
+            Op::Image { to_layer, .. } => Some(vec![Part::Box { xf: *to_layer, bounds: [0.0, 0.0, 1.0, 1.0], ink: true }]),
+            Op::Paste { from, rect, source, place, .. } => {
+                let Some(content) = self.sketch.get(from) else {
+                    return Some(vec![Part::Box { xf: Affine::IDENTITY, bounds: NO_BOUNDS, ink: false }]);
+                };
+                let inner = self.sketch_bounds(*from, bounds);
+                Some(vec![
+                    Part::Box { xf: *place, bounds: rect_bounds(rect), ink: false },
+                    Part::Box { xf: content.to_layer(source, place), bounds: inner, ink: true },
+                ])
+            }
+            Op::Cut { .. } | Op::Merge { .. } => None,
+        }
+    }
+
+    /// What a sketch layer's content can cover, in its own coordinates.
+    fn sketch_bounds(&self, layer: u32, bounds: &mut HashMap<u32, Bounds>) -> Bounds {
+        if let Some(&b) = bounds.get(&layer) {
+            return b;
+        }
+        let Some(content) = self.sketch.get(&layer) else { return NO_BOUNDS };
+        bounds.insert(layer, ALL_BOUNDS); // a sketch that pastes itself
+        let b = content
+            .ops
+            .iter()
+            .filter_map(|op| self.op_region(op, bounds))
+            .fold(NO_BOUNDS, |b, region| union(b, region_in(&region, &Affine::IDENTITY, 0.0)));
+        bounds.insert(layer, b);
+        b
     }
 
     /// Appends the pen transform (if it changed) and a cut of `rect` on the
@@ -958,8 +1203,8 @@ impl Editor {
                 rect: clip.rect,
                 matrix1: to_matrix(&clip.view),
                 zoom1: clip.view.scale() as f32,
-                matrix2: to_matrix(place),
-                zoom2: place.scale() as f32,
+                matrix2: to_matrix(&place.then_after(&clip.base)),
+                zoom2: place.then_after(&clip.base).scale() as f32,
             },
         });
         self.art.document.actions.extend(actions);
@@ -967,12 +1212,13 @@ impl Editor {
 
     /// The pen transform for the view on the active layer, if the log
     /// doesn't already have it (Mischief writes only this before cuts and
-    /// pastes).
+    /// pastes). Like `pen_actions`, it compares with both the replay's
+    /// (global) transform and what was written since the layer was added.
     fn transform_action(&self, canvas_to_output: &Affine) -> Vec<Action> {
         let to_layer = self.input_to_layer(canvas_to_output);
         let transform = (to_matrix(&to_layer), to_layer.scale() as f32);
         let layer = self.active_layer;
-        if self.written.get(&layer).is_some_and(|w| w.transform == Some(transform)) {
+        if self.replayer.transform() == transform && self.written.get(&layer).is_some_and(|w| w.transform == Some(transform)) {
             return Vec::new();
         }
         vec![Action { layer, kind: ActionKind::PenTransform { matrix: transform.0, zoom: transform.1 } }]
@@ -1035,7 +1281,7 @@ impl Editor {
         let kind = ActionKind::DrawImage { dst_center: [cx, cy], dst_size: [w, h], unknown: 0, src_size, image_id };
         self.art.document.actions.push(Action { layer: self.active_layer, kind });
         self.extend_scene(action);
-        self.placing = Some(Moving { action, scene, moved: false });
+        self.placing = Some(Moving { action, scene, moved: false, base: Affine::IDENTITY });
         Ok([cx, cy, w, h])
     }
 
@@ -1178,26 +1424,30 @@ impl Editor {
     }
 
     /// The pen-state actions a drawing through `input_to_layer` on the
-    /// active layer needs first: those that differ from what the log last
-    /// set for the layer (transform, settings, colour, eraser).
+    /// active layer needs first (transform, settings, colour, eraser):
+    /// those that differ from the pen the log replays with, which is one
+    /// for all layers (as in Mischief), and those the log hasn't set since
+    /// the layer was added (Mischief writes the whole pen state again for a
+    /// new layer).
     fn pen_actions(&self, input_to_layer: &Affine) -> Vec<Action> {
         let layer = self.active_layer;
         let transform = (to_matrix(input_to_layer), input_to_layer.scale() as f32);
         let settings = (self.tool.kind, self.tool.settings);
         let (color, eraser) = (self.tool.color, self.tool.eraser);
         let written = self.written.get(&layer).cloned().unwrap_or_default();
+        let pen = self.replayer.pen();
         let mut out = Vec::new();
         let mut push = |kind| out.push(Action { layer, kind });
-        if written.transform != Some(transform) {
+        if written.transform != Some(transform) || self.replayer.transform() != transform {
             push(ActionKind::PenTransform { matrix: transform.0, zoom: transform.1 });
         }
-        if written.settings != Some(settings) {
+        if written.settings != Some(settings) || (pen.kind, pen.settings) != settings {
             push(ActionKind::PenSettings { kind: settings.0, settings: settings.1 });
         }
-        if written.color != Some(color) {
+        if written.color != Some(color) || pen.color != color {
             push(ActionKind::PenColor(color));
         }
-        if written.eraser != Some(eraser) {
+        if written.eraser != Some(eraser) || pen.eraser != eraser {
             push(ActionKind::PenEraser(eraser));
         }
         out
@@ -1261,11 +1511,8 @@ impl Editor {
 
     /// Undoes the last stroke or new layer from this session.
     pub fn undo(&mut self) -> bool {
-        let Some(step) = self.undo.pop() else { return false };
-        let props_after = step.props.as_ref().map(|_| self.layer_props());
-        if let Some(props) = &step.props {
-            self.set_layer_props(props);
-        }
+        let Some(mut step) = self.undo.pop() else { return false };
+        let props_after = self.swap_layer_props(std::mem::take(&mut step.props));
         self.moving = None;
         self.placing = None;
         let d = &mut self.art.document;
@@ -1309,11 +1556,7 @@ impl Editor {
     pub fn redo(&mut self) -> bool {
         let Some(r) = self.redo.pop() else { return false };
         let mut step = self.step_here();
-        if r.props.is_some() {
-            step.props = Some(self.layer_props());
-        }
         let from = step.actions;
-        self.undo.push(step);
         let d = &mut self.art.document;
         d.layer_order = r.order;
         d.actions.extend(r.actions);
@@ -1333,9 +1576,8 @@ impl Editor {
             }
             self.art.document.sketch_layers.push(sk);
         }
-        if let Some(props) = &r.props {
-            self.set_layer_props(props);
-        }
+        step.props = self.swap_layer_props(r.props);
+        self.undo.push(step);
         self.active_layer = r.active_layer;
         self.sync_layers();
         self.extend_scene(from);
@@ -1347,16 +1589,124 @@ impl Editor {
 /// `Editor::clear_active_layer`).
 const CLEAR_SIZE: f32 = 2.0e7;
 
-/// A stroke's bounds in its layer (points and pen radius).
-fn stroke_bounds(s: &StrokeOp) -> [f64; 4] {
-    let r = s.pen.settings.size as f64;
-    s.points.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &(x, y, _)| {
-        [b[0].min(x - r), b[1].min(y - r), b[2].max(x + r), b[3].max(y + r)]
+#[cfg(test)]
+thread_local! {
+    /// Tests turn paste reuse off to compare with plain nesting.
+    static NO_REUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn reuse_disabled() -> bool {
+    NO_REUSE.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+fn reuse_disabled() -> bool {
+    false
+}
+
+/// A box, `[x0, y0, x1, y1]`; empty when `x0 > x1` or `y0 > y1`.
+type Bounds = [f64; 4];
+
+const NO_BOUNDS: Bounds = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+const ALL_BOUNDS: Bounds = [f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY];
+
+/// Where a drawing can leave ink: inside every part.
+type Region = Vec<Part>;
+
+/// Part of a [`Region`], in the layer.
+#[derive(Debug, Clone)]
+enum Part {
+    /// A box mapped into the layer by an affine. `ink` boxes bound ink
+    /// (which anti-aliasing reaches a little past); the others are clip
+    /// edges, which are exact.
+    Box { xf: Affine, bounds: Bounds, ink: bool },
+    /// Within `radius` of a stroke's points.
+    Ink { points: Vec<(f64, f64)>, radius: f64 },
+}
+
+/// How far past its bounds, in output pixels, ink is assumed to reach.
+const INK_PAD: f64 = 2.0;
+
+/// Slack, in output pixels, when checking that a cut covers a drawing.
+const COVER_SLACK: f64 = 0.01;
+
+fn is_empty(b: Bounds) -> bool {
+    !(b[0] <= b[2] && b[1] <= b[3])
+}
+
+fn is_finite(a: &Affine) -> bool {
+    [a.a, a.b, a.c, a.d, a.tx, a.ty].iter().all(|v| v.is_finite())
+}
+
+/// `[x, y, w, h]` as a box.
+fn rect_bounds(r: &[f32; 4]) -> Bounds {
+    let [x, y, w, h] = r.map(f64::from);
+    [x.min(x + w), y.min(y + h), x.max(x + w), y.max(y + h)]
+}
+
+fn intersect(a: Bounds, b: Bounds) -> Bounds {
+    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+}
+
+fn union(a: Bounds, b: Bounds) -> Bounds {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+/// The box around `b` mapped by `xf`.
+fn map_bounds(xf: &Affine, b: Bounds) -> Bounds {
+    if is_empty(b) {
+        return NO_BOUNDS;
+    }
+    if !b.iter().all(|v| v.is_finite()) {
+        return ALL_BOUNDS;
+    }
+    [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])].iter().fold(NO_BOUNDS, |acc, &(x, y)| {
+        let (px, py, _) = xf.apply((x, y, 0.0));
+        union(acc, [px, py, px, py])
     })
 }
 
-fn quad_bounds(q: &[(f64, f64); 4]) -> [f64; 4] {
-    q.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &(x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)])
+/// A box around `region` in the space `layer_to_space` maps the layer to,
+/// with ink grown by `pad`.
+fn region_in(region: &Region, layer_to_space: &Affine, pad: f64) -> Bounds {
+    let grow = |b: Bounds, by: f64| if is_empty(b) { b } else { [b[0] - by, b[1] - by, b[2] + by, b[3] + by] };
+    region.iter().fold(ALL_BOUNDS, |acc, part| {
+        let b = match part {
+            Part::Box { xf, bounds, ink } => {
+                let b = map_bounds(&layer_to_space.then_after(xf), *bounds);
+                if *ink { grow(b, pad) } else { b }
+            }
+            Part::Ink { points, radius } => {
+                let m = layer_to_space;
+                let b = points.iter().fold(NO_BOUNDS, |b, &(x, y)| {
+                    let (px, py, _) = m.apply((x, y, 0.0));
+                    union(b, [px, py, px, py])
+                });
+                // The most the map can stretch a radius (at least its
+                // largest singular value).
+                let stretch = (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d).sqrt();
+                grow(b, radius * stretch + pad)
+            }
+        };
+        intersect(acc, b)
+    })
+}
+
+/// Whether box `outer` holds all of `inner`.
+fn covers(outer: Bounds, inner: Bounds) -> bool {
+    let e = COVER_SLACK;
+    is_empty(inner) || (inner[0] >= outer[0] - e && inner[1] >= outer[1] - e && inner[2] <= outer[2] + e && inner[3] <= outer[3] + e)
+}
+
+/// Where a stroke's ink can reach: its points and the widest the pen gets
+/// (a chisel's nib reaches 3 radii along its 45° slant).
+fn ink_part(s: &StrokeOp) -> Part {
+    let pen = &s.pen;
+    let widest = (1.0 - pen.settings.size_min as f64).max(1.0);
+    let nib = if pen.kind == 2 { 1.0 + 3.0 * std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+    let radius = pen.settings.size.abs() as f64 * 0.5 * widest * nib;
+    Part::Ink { points: s.points.iter().map(|&(x, y, _)| (x, y)).collect(), radius }
 }
 
 /// Records the pen state an action writes for its layer.
@@ -2023,5 +2373,415 @@ mod layer_command_tests {
         e.set_layer_opacity(0, 0.3);
         assert!(e.undo());
         assert_eq!(e.document().layers[0].opacity, 0.3);
+    }
+}
+
+/// Regression tests for docs/code-review.md findings 1–4.
+#[cfg(test)]
+mod review_fixes {
+    use super::*;
+    use crate::gpu::GpuOp;
+
+    const ID: Affine = Affine::IDENTITY;
+
+    fn line(e: &mut Editor, view: &Affine, y: f32) {
+        let pts: Vec<Sample> = (0..=60).map(|i| Sample { x: 50.0 + i as f32 * 5.0, y, pressure: 0.9 }).collect();
+        e.begin_stroke(view, pts[0]);
+        for &p in &pts[1..] {
+            e.add_sample(p);
+        }
+        e.end_stroke();
+    }
+
+    fn set_color(e: &mut Editor, r: u8, g: u8, b: u8) {
+        let mut tool = e.tool();
+        tool.color = Rgb { r, g, b };
+        e.set_tool(tool);
+    }
+
+    /// The document after saving and reopening, with its CPU rendering
+    /// (400 × 300).
+    fn reopen(e: &mut Editor) -> (Document, Image) {
+        let doc = art_format::parse(&e.to_bytes(&ID)).unwrap().document;
+        let img = render(&doc, &replay(&doc), 400, 300, RenderOptions::default());
+        (doc, img)
+    }
+
+    /// The pixel at output (x, y), y up.
+    fn px(img: &Image, x: usize, y: usize) -> crate::image::Px {
+        img.get(x, img.height - 1 - y)
+    }
+
+    /// Darkness (0..1) at output (x, y), y up.
+    fn dark(img: &Image, x: usize, y: usize) -> f32 {
+        let p = px(img, x, y);
+        1.0 - p.r.min(p.g).min(p.b)
+    }
+
+    fn assert_scene_fresh(e: &Editor) {
+        let d = e.document();
+        let fresh = gpu::build(d, &replay(d), e.px_per_unit);
+        let s = e.scene();
+        assert_eq!((&s.marker, &s.chisel, &s.pencil, &s.fill), (&fresh.marker, &fresh.chisel, &fresh.pencil, &fresh.fill));
+        assert_eq!(s.ops.len(), fresh.ops.len());
+        assert_eq!(s.order, fresh.order);
+    }
+
+    /// The deepest paste nesting in the scene.
+    fn paste_depth(scene: &GpuScene) -> usize {
+        let (mut depth, mut deepest) = (0, 0);
+        for op in &scene.ops {
+            match op {
+                GpuOp::PasteBegin { .. } => {
+                    depth += 1;
+                    deepest = deepest.max(depth);
+                }
+                GpuOp::PasteEnd { .. } => depth -= 1,
+                _ => {}
+            }
+        }
+        deepest
+    }
+
+    // ---- Finding 1: moving a selection again and again ---------------------
+
+    /// Moves what's in `rect` (output pixels) by `xf`.
+    fn move_sel(e: &mut Editor, view: &Affine, rect: [f32; 4], xf: Affine) {
+        assert!(e.begin_selection_transform(view, rect), "nothing in {rect:?}");
+        e.set_selection_transform(&xf, xf.scale() as f32);
+        assert!(e.end_selection_transform());
+    }
+
+    /// Turns by `deg` about (cx, cy), then moves by (dx, dy).
+    fn turn(deg: f64, cx: f64, cy: f64, dx: f64, dy: f64) -> Affine {
+        let (s, c) = deg.to_radians().sin_cos();
+        let r = Affine { a: c, b: s, c: -s, d: c, tx: 0.0, ty: 0.0 };
+        let to = Affine { tx: cx + dx, ty: cy + dy, ..ID };
+        let from = Affine { tx: -cx, ty: -cy, ..ID };
+        to.then_after(&r).then_after(&from)
+    }
+
+    #[test]
+    fn moving_the_same_thing_again_and_again_stays_one_paste_deep() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0); // ink about y 90..110
+        let mut y = 100.0;
+        for _ in 0..30 {
+            move_sel(&mut e, &ID, [150.0, y - 20.0, 100.0, 40.0], Affine { ty: 5.0, ..ID });
+            y += 5.0;
+        }
+        assert_eq!(paste_depth(e.scene()), 1);
+        assert!(e.scene().ops.len() < 300, "{} ops", e.scene().ops.len());
+        assert_eq!(e.document().sketch_layers.len(), 1, "every move reuses the first sketch layer");
+        assert_scene_fresh(&e);
+        let (_, img) = reopen(&mut e);
+        assert!(dark(&img, 200, 250) > 0.9, "moved 150 up");
+        assert!(dark(&img, 200, 100) < 0.01 && dark(&img, 200, 180) < 0.01, "nothing left behind");
+        assert!(dark(&img, 100, 100) > 0.9 && dark(&img, 300, 100) > 0.9, "outside stays");
+        // Undo goes back a move at a time.
+        for _ in 0..30 {
+            assert!(e.undo());
+        }
+        let (_, img) = reopen(&mut e);
+        assert!(dark(&img, 200, 100) > 0.9 && dark(&img, 200, 250) < 0.01);
+        assert_scene_fresh(&e);
+    }
+
+    #[test]
+    fn nudging_with_tight_overlapping_selections_stays_one_paste_deep() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0);
+        // Lift x 150..250 clear of the rest of the stroke, then nudge it:
+        // each selection is just around it (overlapping where it was).
+        move_sel(&mut e, &ID, [150.0, 87.0, 100.0, 26.0], Affine { ty: 40.0, ..ID });
+        let (mut x, mut y) = (150.0f32, 140.0f32);
+        for i in 0..40 {
+            let dx = if i % 2 == 0 { 2.0 } else { -1.0 };
+            move_sel(&mut e, &ID, [x - 1.0, y - 14.0, 102.0, 28.0], Affine { tx: dx as f64, ty: 3.0, ..ID });
+            (x, y) = (x + dx, y + 3.0);
+        }
+        assert_eq!(paste_depth(e.scene()), 1);
+        assert!(e.scene().ops.len() < 400, "{} ops", e.scene().ops.len());
+        assert_scene_fresh(&e);
+    }
+
+    /// The final image of `steps` (selection, move) after a stroke, with
+    /// paste reuse on or off.
+    fn moved_image(view: &Affine, steps: &[([f32; 4], Affine)], reuse: bool) -> (Image, usize, usize) {
+        NO_REUSE.with(|c| c.set(!reuse));
+        let mut e = Editor::new();
+        let pts: Vec<Sample> =
+            (0..=60).map(|i| Sample { x: 60.0 + i as f32 * 4.5, y: 80.0 + (i as f32 * 0.25).sin() * 5.0, pressure: 0.9 }).collect();
+        e.begin_stroke(view, pts[0]);
+        for &p in &pts[1..] {
+            e.add_sample(p);
+        }
+        e.end_stroke();
+        for &(rect, xf) in steps {
+            move_sel(&mut e, view, rect, xf);
+        }
+        assert_scene_fresh(&e);
+        NO_REUSE.with(|c| c.set(false));
+        let doc = art_format::parse(&e.to_bytes(view)).unwrap().document;
+        let img = render(&doc, &replay(&doc), 400, 300, RenderOptions::default());
+        (img, paste_depth(e.scene()), e.document().sketch_layers.len())
+    }
+
+    /// Reusing a paste's sketch layer draws exactly what nesting it would,
+    /// for turned and scaled moves, selections that cut across a paste or
+    /// lie inside it, and a turned, zoomed view.
+    #[test]
+    fn reused_pastes_draw_the_same_as_nested_ones() {
+        let views = [ID, Affine { a: 1.3, b: 0.4, c: -0.4, d: 1.3, tx: 40.0, ty: -70.0 }];
+        // The stroke runs along y ≈ 80 (in output pixels).
+        let steps = [
+            // Lift the middle, turn it 30° and move it up, clear of the rest.
+            ([150.0, 40.0, 100.0, 80.0], turn(30.0, 200.0, 80.0, 0.0, 120.0)),
+            // Select around all of it (turned: not a straight frame) and move.
+            ([130.0, 130.0, 140.0, 140.0], Affine { tx: -40.0, ty: -20.0, ..ID }),
+            // Select across it: only part of it moves.
+            ([130.0, 150.0, 50.0, 80.0], Affine { tx: 120.0, ty: 60.0, ..ID }),
+            // Inside what's left of the turned paste: the clip is the selection.
+            ([183.0, 190.0, 16.0, 16.0], turn(-15.0, 191.0, 198.0, 10.0, 10.0)),
+            // Around that, scaled up about its centre.
+            ([180.0, 185.0, 40.0, 40.0], turn(0.0, 200.0, 205.0, 0.0, 0.0).then_after(&Affine { a: 1.5, d: 1.5, ..ID })),
+        ];
+        for view in &views {
+            for n in 1..=steps.len() {
+                let (reused, depth, sketches) = moved_image(view, &steps[..n], true);
+                let (nested, nested_depth, _) = moved_image(view, &steps[..n], false);
+                let mut worst = 0.0f32;
+                let mut ink = 0;
+                for (a, b) in reused.pixels.iter().zip(&nested.pixels) {
+                    worst = worst.max((a.r - b.r).abs()).max((a.g - b.g).abs()).max((a.b - b.b).abs());
+                    ink += (a.r < 0.5) as usize;
+                }
+                assert!(ink > 500, "steps 1..={n}: nothing drawn");
+                assert!(worst < 0.02, "view {view:?}, steps 1..={n}: reused paste differs by {worst}");
+                assert!(depth <= nested_depth, "steps 1..={n}: depth {depth} (nested {nested_depth})");
+                if n <= 2 {
+                    assert!(depth == 1 && sketches == 1, "view {view:?} steps 1..={n}: depth {depth}, {sketches} sketch layers");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_selection_holding_a_paste_and_more_still_nests() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0);
+        move_sel(&mut e, &ID, [150.0, 80.0, 100.0, 40.0], Affine { ty: 60.0, ..ID });
+        line(&mut e, &ID, 170.0); // crosses the moved piece's area
+        move_sel(&mut e, &ID, [150.0, 140.0, 100.0, 50.0], Affine { tx: 0.0, ty: 80.0, ..ID });
+        assert_eq!(e.document().sketch_layers.len(), 2);
+        assert_eq!(paste_depth(e.scene()), 2);
+        assert_scene_fresh(&e);
+        let (_, img) = reopen(&mut e);
+        assert!(dark(&img, 200, 240) > 0.9 && dark(&img, 200, 250) > 0.9, "both moved");
+        assert!(dark(&img, 200, 160) < 0.01 && dark(&img, 200, 170) < 0.01, "both lifted");
+        assert!(dark(&img, 100, 170) > 0.9, "the new stroke outside stays");
+    }
+
+    #[test]
+    fn save_selection_as_keeps_pastes_of_earlier_pastes() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0);
+        move_sel(&mut e, &ID, [150.0, 80.0, 100.0, 40.0], Affine { ty: 60.0, ..ID });
+        line(&mut e, &ID, 170.0);
+        // Holds the first paste and part of the new stroke: a sketch layer
+        // that pastes the first one.
+        move_sel(&mut e, &ID, [150.0, 140.0, 100.0, 50.0], Affine { ty: 80.0, ..ID });
+        assert_eq!(e.document().sketch_layers.len(), 2);
+        let mut out = e.selection_document(&ID, [120.0, 200.0, 160.0, 70.0]).expect("something selected");
+        let d = out.document();
+        // The second move's sketch layer (reused: the selection holds just
+        // that paste), and the first move's, which it pastes from.
+        assert_eq!(d.sketch_layers.len(), 2);
+        for sk in &d.sketch_layers {
+            assert!(!d.layer_order.contains(&sk.layer), "sketch layers stay out of view");
+            for a in &sk.actions {
+                if let ActionKind::Paste { from_layer, .. } = a {
+                    assert!(d.sketch_layers.iter().any(|s| s.layer == *from_layer), "paste of a missing sketch layer");
+                }
+            }
+        }
+        assert_scene_fresh(&out);
+        let (_, img) = reopen(&mut out);
+        assert!(dark(&img, 200, 240) > 0.9, "the first paste, moved twice, is there");
+        assert!(dark(&img, 200, 250) > 0.9, "the second stroke's part is there");
+        assert!(dark(&img, 200, 100) < 0.01 && dark(&img, 100, 250) < 0.01, "nothing outside the selection");
+    }
+
+    // ---- Finding 2: one pen for all layers -------------------------------
+
+    #[test]
+    fn switching_back_to_a_layer_keeps_the_pen_colour() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 50.0); // black, layer 0
+        e.add_layer();
+        set_color(&mut e, 255, 0, 0);
+        line(&mut e, &ID, 150.0); // red, layer 1
+        e.set_active_layer(0);
+        set_color(&mut e, 0, 0, 0);
+        line(&mut e, &ID, 250.0); // black again, layer 0
+        let (doc, img) = reopen(&mut e);
+        let colors: Vec<Rgb> = replay(&doc).strokes().map(|s| s.pen.color).collect();
+        assert_eq!(colors, [Rgb { r: 0, g: 0, b: 0 }, Rgb { r: 255, g: 0, b: 0 }, Rgb { r: 0, g: 0, b: 0 }]);
+        let p = px(&img, 200, 250);
+        assert!(p.r < 0.1 && p.g < 0.1, "third stroke replays red: {p:?}");
+        let p = px(&img, 200, 150);
+        assert!(p.r > 0.9 && p.g < 0.1, "second stroke isn't red: {p:?}");
+        // The editor's scene agrees with a rebuild.
+        assert_scene_fresh(&e);
+    }
+
+    #[test]
+    fn switching_back_to_a_layer_keeps_the_pen_transform_for_cuts() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0); // layer 0, identity view
+        e.add_layer();
+        let zoomed = Affine { a: 2.0, d: 2.0, ..ID };
+        line(&mut e, &zoomed, 250.0); // layer 1, a different pen transform
+        e.set_active_layer(0);
+        assert!(e.cut_selection(&ID, [150.0, 50.0, 100.0, 100.0]));
+        let (_, img) = reopen(&mut e);
+        assert!(dark(&img, 200, 100) < 0.01, "cut didn't land where selected");
+        assert!(dark(&img, 100, 100) > 0.9);
+        assert_scene_fresh(&e);
+    }
+
+    // ---- Finding 3: undo only reverts its own step -----------------------
+
+    #[test]
+    fn reordering_layers_is_an_undo_step() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0);
+        let top = e.add_layer();
+        line(&mut e, &ID, 200.0);
+        let actions = e.document().actions.len();
+        assert!(e.move_layer(top, false));
+        assert_eq!(e.layer_order(), &[top, 0]);
+        assert!(e.undo()); // the reorder, not the stroke
+        assert_eq!(e.layer_order(), &[0, top]);
+        assert_eq!(e.document().actions.len(), actions);
+        assert!(e.undo()); // the stroke
+        assert_eq!(e.layer_order(), &[0, top]);
+        assert!(e.undo()); // the new layer
+        assert_eq!(e.layer_order(), &[0]);
+        while e.redo() {}
+        assert_eq!(e.layer_order(), &[top, 0]);
+        assert_scene_fresh(&e);
+        assert!(!e.move_layer(top, false), "already at the bottom");
+    }
+
+    /// As in Mischief: delete B of A, B, C; move C below A; the first undo
+    /// moves C back above A, the second brings B back between them.
+    #[test]
+    fn undoing_a_delete_after_a_reorder_matches_mischief() {
+        let mut e = Editor::new();
+        let (b, c) = (e.add_layer(), e.add_layer()); // order [A, B, C]
+        e.set_active_layer(b);
+        assert!(e.delete_active_layer()); // [A, C]
+        assert!(e.move_layer(c, false)); // [C, A]
+        assert!(e.undo());
+        assert_eq!(e.layer_order(), &[0, c]);
+        assert!(e.undo());
+        assert_eq!(e.layer_order(), &[0, b, c]);
+        assert!(e.redo() && e.redo());
+        assert_eq!(e.layer_order(), &[c, 0]);
+    }
+
+    #[test]
+    fn undoing_clear_or_merge_keeps_later_opacity_changes() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0);
+        let top = e.add_layer();
+        line(&mut e, &ID, 200.0);
+        // Clear, then change the cleared layer's opacity.
+        assert!(e.clear_active_layer());
+        e.set_layer_opacity(top, 0.4);
+        assert!(e.undo());
+        assert_eq!(e.document().layers[top as usize].opacity, 0.4, "undoing clear reverted opacity");
+        assert!(e.redo());
+        assert_eq!(e.document().layers[top as usize].opacity, 0.4);
+        assert!(e.undo());
+
+        // Merge (sets the lower layer's opacity to 1), then change the
+        // other layer's opacity: undo restores only the lower layer's.
+        e.set_layer_opacity(0, 0.7);
+        assert!(e.merge_active_layer_down());
+        assert_eq!(e.document().layers[0].opacity, 1.0);
+        e.set_layer_opacity(top, 0.2);
+        assert!(e.undo());
+        assert_eq!(e.document().layers[0].opacity, 0.7, "lower layer's opacity is the merge's to restore");
+        assert_eq!(e.document().layers[top as usize].opacity, 0.2, "undoing merge reverted another layer's opacity");
+        assert_eq!(e.layer_order(), &[0, top]);
+        assert!(e.redo());
+        assert_eq!(e.document().layers[0].opacity, 1.0);
+        assert_eq!(e.layer_order(), &[0]);
+        assert_scene_fresh(&e);
+    }
+
+    #[test]
+    fn undoing_a_layer_transform_restores_only_transforms() {
+        let mut e = Editor::new();
+        line(&mut e, &ID, 100.0);
+        let shift = Affine { ty: 50.0, ..ID };
+        assert!(e.transform_active_layer(&ID, &shift, 1.0));
+        e.set_layer_opacity(0, 0.5);
+        assert!(e.undo());
+        assert_eq!(e.document().layers[0].matrix, IDENTITY);
+        assert_eq!(e.document().layers[0].opacity, 0.5);
+        assert!(e.redo());
+        assert!((Affine::from_matrix(&e.document().layers[0].matrix).ty - 50.0).abs() < 1e-4);
+        assert_eq!(e.document().layers[0].opacity, 0.5);
+    }
+
+    // ---- Finding 4: malformed layer order ----------------------------------
+
+    #[test]
+    fn bad_layer_order_is_repaired_on_open() {
+        let mut art = empty_document();
+        art.document.layer_order = vec![0, 7, 0, u32::MAX];
+        let mut e = Editor::from_bytes(&art_format::write(&art)).unwrap();
+        assert_eq!(e.layer_order(), &[0]);
+        assert!(e.scene().warnings.iter().any(|w| w.contains("layer order")));
+        line(&mut e, &ID, 100.0);
+        // Everything that walks the display order.
+        assert!(e.selection_document(&ID, [100.0, 50.0, 100.0, 100.0]).is_some());
+        assert!(e.clear_canvas());
+        e.add_layer();
+        assert!(e.merge_active_layer_down());
+        assert!(e.delete_active_layer());
+        while e.undo() {}
+        assert_eq!(e.layer_order(), &[0]);
+    }
+
+    #[test]
+    fn real_files_need_no_layer_order_repair() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|x| x == "art") {
+                let bytes = std::fs::read(&path).unwrap();
+                let original = art_format::parse(&bytes).unwrap().document.layer_order;
+                let e = Editor::from_bytes(&bytes).unwrap();
+                assert!(!e.scene().warnings.iter().any(|w| w.contains("layer order")), "{path:?}");
+                assert_eq!(e.layer_order(), original.as_slice(), "{path:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn empty_layer_order_lists_every_drawing_layer() {
+        let mut art = empty_document();
+        let mut layer = art.document.layers[0].clone();
+        layer.name = "Layer 2".into();
+        art.document.layers.push(layer);
+        art.document.layer_order.clear();
+        let mut e = Editor::from_bytes(&art_format::write(&art)).unwrap();
+        assert_eq!(e.layer_order(), &[0, 1]);
+        let added = e.add_layer();
+        assert_eq!(e.layer_order().len(), 3, "adding a layer hid the others: {:?} (+{added})", e.layer_order());
     }
 }
