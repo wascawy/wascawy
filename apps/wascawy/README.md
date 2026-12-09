@@ -197,7 +197,10 @@ Macs, but Gatekeeper warns on others. With a Developer ID:
 - `MAC_INSTALLER_IDENTITY="Developer ID Installer: Name (TEAMID)"` signs
   the .pkg.
 - `NOTARY_PROFILE=<profile>` notarises and staples the .dmg and .pkg
-  (make the profile once with `xcrun notarytool store-credentials`).
+  (make the profile once with `xcrun notarytool store-credentials`), or
+  `NOTARY_KEY=<path to .p8> NOTARY_KEY_ID=… NOTARY_ISSUER=…` with an App
+  Store Connect API key, as CI does. The .pkg is only notarised when
+  `MAC_INSTALLER_IDENTITY` signs it.
 
 The entitlements are in `macos/`: `Wascawy.entitlements` (none needed so
 far) and `Wascawy-sandbox.entitlements` (the App Sandbox with access to
@@ -314,12 +317,64 @@ needs the system's focus for mouse drags.
 
 To release a version:
 
-1. Raise the version in `CMakeLists.txt`.
-2. Add a `<release version="..." date="...">` at the top of
-   `io.github.wascawy.Wascawy.metainfo.xml` (the Flatpak and software
-   centres show it as the changelog). The `metainfo_version` test fails
-   until it matches.
-3. Merge to `main` and tag that commit `vX.Y.Z`.
+1. On a branch, run `python3 packaging/bump-version.py minor` (or
+   `patch`, `major`, or an exact `X.Y.Z`). It raises the version in
+   `CMakeLists.txt` and adds a `<release version="X.Y.Z" date="today">`
+   entry at the top of `io.github.wascawy.Wascawy.metainfo.xml`.
+2. Replace the entry's TODO with what's new: it's the release notes and
+   the changelog the Flatpak and software centres show. The release
+   workflow won't build while the TODO is there. For an alpha or beta,
+   add `type="development"` to the `<release>`: GitHub then gets a
+   pre-release, and software centres show it as a development version.
+3. Open a "Release X.Y.Z" pull request and merge it.
+4. On that push to `main`, the Release workflow
+   (`.github/workflows/release.yml`) sees a version with no release yet,
+   builds the artefacts and makes a **draft** release for that commit,
+   with `SHA256SUMS` and the metainfo entry as its notes. Only people
+   with write access see drafts.
+5. Check the draft (download and try the files), then publish it on
+   GitHub. Publishing creates the tag `vX.Y.Z` on the commit the files
+   were built from. Published releases are never changed: fix problems in
+   a new version.
+
+To fix something before publishing, merge the fix to `main`, then rebuild
+the draft from main's latest commit: `gh workflow run release.yml --ref
+main`. (Ordinary pushes to `main` leave an existing draft alone, so they
+don't each spend a signed macOS build.)
+
+### Release artefacts
+
+| File | Built by |
+| --- | --- |
+| `Wascawy-X.Y.Z-macos.dmg` (universal) | `mac-package.sh` on a macOS runner |
+| `Wascawy-X.Y.Z-windows-x64.zip` (portable) | `windows.yml` (windeployqt) |
+| `Wascawy-X.Y.Z-linux-x86_64.flatpak` | `flatpak.yml` |
+
+A dry run builds the same files without a release:
+`gh workflow run release.yml --ref <branch>` on any branch but `main`, or
+any pull request that changes the release workflow, `mac-package.sh` or
+`packaging/release-notes.py`. The files are the run's artifact
+`wascawy-X.Y.Z-release`.
+
+While the repository is private, only its collaborators can download a
+release's files.
+
+The macOS .dmg is signed ad hoc unless these repository secrets are set
+(Settings → Secrets and variables → Actions); then it's signed with the
+Developer ID and notarised:
+
+- `MAC_CERTIFICATES_P12`, `MAC_CERTIFICATES_PASSWORD`: in Keychain Access,
+  select both the **Developer ID Application** and **Developer ID
+  Installer** certificates (with their private keys), export them as one
+  `.p12` with a password, then `base64 -i certs.p12 | pbcopy` for the
+  secret. Delete the `.p12` afterwards.
+- `MAC_SIGN_IDENTITY`, `MAC_INSTALLER_IDENTITY`: their full names, as
+  `security find-identity -v` lists them, e.g. `Developer ID Application:
+  Name (TEAMID)`.
+- `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER`: an App Store Connect API
+  key (Users and Access → Integrations → App Store Connect API, role
+  Developer): the downloaded `.p8` file's contents, its key ID and the
+  issuer ID shown above the keys.
 
 ## Tests
 

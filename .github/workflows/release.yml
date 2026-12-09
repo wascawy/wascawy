@@ -1,0 +1,273 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Builds the release artefacts and puts them in a draft GitHub release.
+#
+# A version whose metainfo entry is type="development" becomes a GitHub
+# pre-release (not marked Latest).
+#
+# - A push to main whose version (project(VERSION) in
+#   apps/wascawy/CMakeLists.txt) has no release yet, draft or published,
+#   builds and creates the draft release vX.Y.Z for that commit. Start a
+#   release with packaging/bump-version.py in a "Release X.Y.Z" pull
+#   request; merging it builds the draft. Check the draft, then publish it
+#   on GitHub: publishing creates the tag vX.Y.Z on the commit it was
+#   built from. Other pushes to main stop after the check.
+# - A manual run on main (`gh workflow run release.yml --ref main`)
+#   rebuilds the draft from main's latest commit (or makes it, if it's
+#   missing). Published releases are never changed.
+# - A manual run on another branch is a dry run: the same files, uploaded
+#   as the run's artifact wascawy-<version>-release instead. So is a pull
+#   request that changes the release workflow or what it runs.
+#
+# Artefacts: the macOS .dmg (universal), the Windows portable zip (x64)
+# and the Linux Flatpak bundle (x86_64), with SHA256SUMS. Release notes
+# come from the version's <release> entry in the AppStream metainfo.
+#
+# macOS signing: ad hoc unless these repository secrets are set; then
+# Developer ID signed and notarised (see apps/wascawy/README.md, "Release
+# artefacts"):
+#   MAC_CERTIFICATES_P12       base64 .p12 with the Developer ID Application
+#                              and Developer ID Installer certificates
+#   MAC_CERTIFICATES_PASSWORD  its password
+#   MAC_SIGN_IDENTITY          "Developer ID Application: Name (TEAMID)"
+#   MAC_INSTALLER_IDENTITY     "Developer ID Installer: Name (TEAMID)"
+#   NOTARY_KEY                 an App Store Connect API key (.p8 contents)
+#   NOTARY_KEY_ID, NOTARY_ISSUER  its key ID and issuer ID
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - apps/wascawy/mac-package.sh
+      - packaging/release-notes.py
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Never cancel a release half-way (on main, later runs wait, then find
+  # the draft and stop); dry runs for pull requests can be.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check version
+    runs-on: ubuntu-latest
+    # Draft releases are only visible with write access.
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      # release (make or rebuild the draft), dry-run, or skip.
+      mode: ${{ steps.version.outputs.mode }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        name: Version, release notes and existing releases
+        run: |
+          version=$(sed -n 's/^project(wascawy VERSION \([0-9.]*\).*/\1/p' apps/wascawy/CMakeLists.txt)
+          [ -n "$version" ] || { echo "No version in apps/wascawy/CMakeLists.txt"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag=v$version
+          if [ "$GITHUB_REF" != refs/heads/main ] || [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            mode=dry-run
+          else
+            state=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end" | head -1)
+            case "$GITHUB_EVENT_NAME:$state" in
+              *:published)
+                echo "::notice::$tag is already published; raise the version for a new release (packaging/bump-version.py)"
+                mode=skip ;;
+              push:draft)
+                echo "::notice::$tag has a draft release; run this workflow on main by hand to rebuild it from this commit"
+                mode=skip ;;
+              *) mode=release ;;
+            esac
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "$tag: $mode"
+          # The notes must be written (not bump-version.py's placeholder)
+          # before anything is built.
+          [ "$mode" = skip ] || python3 packaging/release-notes.py "$version" > /dev/null
+
+  macos:
+    name: macOS .dmg
+    needs: check
+    if: needs.check.outputs.mode != 'skip'
+    runs-on: macos-latest
+    env:
+      SIGNED: ${{ secrets.MAC_CERTIFICATES_P12 != '' }}
+      NOTARISED: ${{ secrets.NOTARY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # All of main's history: the build number counts its commits.
+          fetch-depth: 0
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          # As in windows.yml: aqtinstall 3.3 can't find Qt 6.12.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          version: "6.12.1"
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtshadertools
+          cache: true
+      - name: Install Ninja
+        run: command -v ninja || brew install ninja
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Import the signing certificates
+        if: env.SIGNED == 'true'
+        env:
+          P12: ${{ secrets.MAC_CERTIFICATES_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERTIFICATES_PASSWORD }}
+        run: |
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/certs.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certs.p12" -k "$keychain" -P "$P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certs.p12"
+          security find-identity -v -p codesigning "$keychain"
+      - name: Write the notary key
+        if: env.NOTARISED == 'true'
+        env:
+          KEY: ${{ secrets.NOTARY_KEY }}
+        run: printf '%s\n' "$KEY" > "$RUNNER_TEMP/notary.p8"
+      - name: Build, sign and package
+        env:
+          QT_MAC: ${{ env.QT_ROOT_DIR }}
+          MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
+          MAC_INSTALLER_IDENTITY: ${{ secrets.MAC_INSTALLER_IDENTITY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          [ "$NOTARISED" = true ] && export NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+          [ -n "$MAC_SIGN_IDENTITY" ] || unset MAC_SIGN_IDENTITY
+          [ -n "$MAC_INSTALLER_IDENTITY" ] || unset MAC_INSTALLER_IDENTITY
+          sh apps/wascawy/mac-package.sh
+      - name: Check the signature
+        if: env.SIGNED == 'true'
+        run: |
+          dmg=$(ls target/mac-release/dist/*.dmg)
+          codesign --verify --strict --deep -v target/mac-release/dist/Wascawy.app
+          if [ "$NOTARISED" = true ]; then
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature -v "$dmg"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wascawy-macos
+          path: target/mac-release/dist/*.dmg
+          if-no-files-found: error
+      - name: Remove the signing keychain
+        if: always() && env.SIGNED == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+  windows:
+    needs: check
+    if: needs.check.outputs.mode != 'skip'
+    uses: ./.github/workflows/windows.yml
+
+  flatpak:
+    needs: check
+    if: needs.check.outputs.mode != 'skip'
+    uses: ./.github/workflows/flatpak.yml
+
+  release:
+    name: Draft release
+    needs: [check, macos, windows, flatpak]
+    if: needs.check.outputs.mode != 'skip'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect the files
+        run: |
+          mkdir release
+          # The one file named like $1 (artifact folders can be named
+          # like their files, so files only).
+          one() {
+            found=$(find artifacts -type f -name "$1")
+            if [ "$(echo "$found" | grep -c .)" != 1 ]; then
+              echo "Expected one file $1, found: ${found:-none}" >&2
+              return 1
+            fi
+            echo "$found"
+          }
+          dmg=$(one 'Wascawy-*.dmg')
+          flatpak=$(one '*.flatpak')
+          cp "$dmg" "release/Wascawy-$VERSION-macos.dmg"
+          cp "$flatpak" "release/Wascawy-$VERSION-linux-x86_64.flatpak"
+          # The Windows artifact holds the Wascawy folder windeployqt filled.
+          (cd artifacts/wascawy-windows-x64 && zip -qr "../../release/Wascawy-$VERSION-windows-x64.zip" Wascawy)
+          (cd release && sha256sum * > SHA256SUMS)
+          python3 packaging/release-notes.py "$VERSION" > notes.md
+          python3 packaging/release-notes.py --type "$VERSION" > type.txt
+          ls -l release
+          cat release/SHA256SUMS
+      - name: Upload (dry run)
+        if: needs.check.outputs.mode == 'dry-run'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wascawy-${{ env.VERSION }}-release
+          path: |
+            release
+            notes.md
+      - name: Create or rebuild the draft release
+        if: needs.check.outputs.mode == 'release'
+        run: |
+          tag=v$VERSION
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\")")
+          if [ -n "$(echo "$releases" | jq -s 'map(select(.draft | not)) | .[0] // empty')" ]; then
+            echo "$tag was published meanwhile; not changing it"
+            exit 1
+          fi
+          draft=$(echo "$releases" | jq -s -r '.[0].id // empty')
+          # A development release in the metainfo is a GitHub pre-release.
+          prerelease=false
+          [ "$(cat type.txt)" = development ] && prerelease=true
+          if [ -n "$draft" ]; then
+            # Point the draft at this commit (publishing tags it) and
+            # replace its notes and files.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$draft" \
+              -f target_commitish="$GITHUB_SHA" -F body=@notes.md -F prerelease=$prerelease > /dev/null
+            for asset in $(gh api "repos/$GITHUB_REPOSITORY/releases/$draft/assets" --jq '.[].id'); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset"
+            done
+            gh release upload "$tag" release/*
+            echo "Rebuilt the draft $tag from $GITHUB_SHA"
+          else
+            # The tag doesn't exist yet: publishing creates it at this
+            # exact commit (not at main's head then).
+            set -- --draft --target "$GITHUB_SHA" --title "Wascawy $VERSION" --notes-file notes.md
+            [ "$prerelease" = true ] && set -- "$@" --prerelease
+            gh release create "$tag" release/* "$@"
+          fi

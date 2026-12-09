@@ -18,7 +18,10 @@
 #   MAC_SIGN_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"
 #   MAC_INSTALLER_IDENTITY  e.g. "Developer ID Installer: Name (TEAMID)"
 #   NOTARY_PROFILE          a notarytool keychain profile; notarises and
-#                           staples the .dmg and .pkg
+#                           staples the .dmg (and the .pkg, if signed)
+#   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER
+#                           instead of a profile: an App Store Connect API
+#                           key (.p8 path), its ID and issuer ID (for CI)
 # See README.md, "macOS packages".
 
 set -eu
@@ -33,6 +36,7 @@ export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-14.4}
 identity=${MAC_SIGN_IDENTITY:--}
 installer_identity=${MAC_INSTALLER_IDENTITY:-}
 notary_profile=${NOTARY_PROFILE:-}
+notary_key=${NOTARY_KEY:-}
 
 entitlements=$app_src/macos/Wascawy.entitlements
 for arg in "$@"; do
@@ -137,9 +141,20 @@ else
     productbuild --quiet --component "$app" /Applications "$pkg"
 fi
 
-if [ -n "$notary_profile" ]; then
-    for f in "$dmg" "$pkg"; do
-        xcrun notarytool submit "$f" --keychain-profile "$notary_profile" --wait
+if [ -n "$notary_key" ]; then
+    set -- --key "$notary_key" --key-id "${NOTARY_KEY_ID:?NOTARY_KEY_ID not set}" --issuer "${NOTARY_ISSUER:?NOTARY_ISSUER not set}"
+elif [ -n "$notary_profile" ]; then
+    set -- --keychain-profile "$notary_profile"
+else
+    set --
+fi
+if [ $# -gt 0 ]; then
+    [ "$identity" != "-" ] || fail "Notarising needs MAC_SIGN_IDENTITY"
+    # An unsigned .pkg can't be notarised.
+    notarise=$dmg
+    [ -n "$installer_identity" ] && notarise="$dmg $pkg"
+    for f in $notarise; do
+        xcrun notarytool submit "$f" "$@" --wait
         xcrun stapler staple "$f"
     done
 fi

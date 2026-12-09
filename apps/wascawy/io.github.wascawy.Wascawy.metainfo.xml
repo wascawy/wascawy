@@ -20,13 +20,13 @@
 
   <description>
     <p>
-      Wascawy is a drawing app with an infinite canvas: zoom in or out as
-      far as you like and keep drawing. Strokes follow your pen’s pressure
-      and stay sharp at any zoom.
+      Wascawy is a drawing app with an infinite canvas. It allows you to
+      zoom in or out as far as you like and keep drawing.
+      Strokes follow your pen’s pressure and stay sharp at any zoom.
     </p>
     <p>
-      It remakes the Mischief drawing app, opens and saves Mischief’s
-      .art files, and works with pen tablets.
+      It is a remake of the Mischief drawing app. It opens and saves Mischief’s
+      .art files and works with pen tablets.
     </p>
     <ul>
       <li>Marker, pencil, chisel and eraser brushes with pressure</li>
@@ -67,9 +67,31 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.1.0" date="2026-12-07">
+    <release version="0.1.0" date="2026-12-09" type="development">
       <description>
-        <p>First release.</p>
+        <p>
+          The first alpha release of Wascawy, for macOS,
+          Windows and Linux. Drawings it saves should open in
+          Mischief. As this is an alpha release, please keep copies
+          of anything important.
+        </p>
+        <ul>
+          <li>Marker, pencil, chisel and eraser brushes that follow pen
+            pressure, with pen tablets and Apple Pencil (through Sidecar)</li>
+          <li>Touch: two-finger pan, pinch to zoom and rotate</li>
+          <li>Opens and saves Mischief .art files, also from the file
+            manager</li>
+          <li>Layers: show and hide, opacity, rename, reorder, merge, clear,
+            flip, move, scale and rotate</li>
+          <li>Shapes; selections to move, scale, rotate, cut, copy and
+            paste</li>
+          <li>Colour picker, palettes, brush presets and pins</li>
+          <li>Image import, and export to PNG or JPEG</li>
+        </ul>
+        <p>
+          Not yet: shapes can’t be edited after drawing, there’s no Photoshop
+          export, and the paper texture isn’t shown when zoomed.
+        </p>
       </description>
     </release>
   </releases>

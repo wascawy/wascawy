@@ -10,9 +10,14 @@ name: Windows
 on:
   pull_request:
   workflow_dispatch:
+  # The release workflow (release.yml) builds the zip it publishes here.
+  workflow_call:
 
 concurrency:
-  group: windows-${{ github.ref }}
+  # github.workflow is the caller's name when release.yml calls this, so
+  # that run and this workflow's own run for the same PR don't cancel
+  # each other.
+  group: ${{ github.workflow }}-windows-${{ github.ref }}
   cancel-in-progress: true
 
 env:

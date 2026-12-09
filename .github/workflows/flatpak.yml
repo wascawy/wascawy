@@ -24,9 +24,14 @@ on:
       - apps/wascawy/CMakeLists.txt
       - apps/wascawy/io.github.wascawy.Wascawy.*
   workflow_dispatch:
+  # The release workflow (release.yml) publishes the bundle built here.
+  workflow_call:
 
 concurrency:
-  group: flatpak-${{ github.ref }}
+  # github.workflow is the caller's name when release.yml calls this, so
+  # that run and this workflow's own run for the same PR don't cancel
+  # each other.
+  group: ${{ github.workflow }}-flatpak-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
