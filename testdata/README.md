@@ -10,6 +10,9 @@ compared at half scale and isn't in `compare-samples.sh`.
 Used by `cargo test` (parsing, round trips, CPU renders against the
 exports), CTest's `--benchmark` runs and `apps/wascawy/compare-samples.sh`.
 
-Samples containing other people's pictures (the placed-image tests) stay
-in the uncommitted `samples/` folder; the tests skip them when it's
-missing.
+Samples containing other people's pictures (the placed-image tests) or
+Mischief's own artwork stay in the uncommitted `samples/` folder; the
+tests skip them when it's missing. `paper_texture` is one: Mischief draws
+its paper from its own `Resources/Paper` images (it ignores the copy saved
+in the file and can't import other paper), so any Mischief export on
+textured paper shows Mischief's artwork.

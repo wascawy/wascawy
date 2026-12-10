@@ -4,8 +4,9 @@
 
 //! Renders the sample .art files and compares them with Mischief's own
 //! exports. Most live in testdata/ (committed); the placed-image samples
-//! hold other people's pictures, so they live in the uncommitted samples/
-//! folder and are skipped when it's missing.
+//! hold other people's pictures and the paper-texture sample holds
+//! Mischief's own paper, so they live in the uncommitted samples/ folder
+//! and are skipped when it's missing.
 
 use std::path::Path;
 
@@ -108,7 +109,7 @@ fn paper_colour() {
 
 #[test]
 fn paper_texture() {
-    check("paper_texture", "paper_texture", false, 47.0); // 49.6 dB
+    check_local("paper_texture", "paper_texture", 47.0); // 49.6 dB
 }
 
 #[test]

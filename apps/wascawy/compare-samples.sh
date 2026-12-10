@@ -5,7 +5,8 @@
 
 # Exports each sample with the GPU renderer and compares it with Mischief's
 # own export. Samples come from testdata/ (committed) or samples/ (local
-# only: the image* samples hold other people's pictures).
+# only: the image* samples hold other people's pictures, paper_texture
+# holds Mischief's own paper).
 #
 #   apps/wascawy/compare-samples.sh [--check] [path/to/wascawy]
 #
