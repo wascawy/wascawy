@@ -501,6 +501,7 @@ ApplicationWindow {
     readonly property string helpUrl: "https://github.com/brendony/kurrawong#readme"
     Action { id: helpAction; text: "Wascawy Help"; shortcut: StandardKey.HelpContents; onTriggered: Qt.openUrlExternally(app.helpUrl) }
     Action { id: shortcutsAction; text: "Shortcut Keys"; onTriggered: shortcutSheet.open() }
+    Action { id: licencesAction; text: "Licences"; onTriggered: licenceSheet.open() }
 
     // The menus: the native menu bar on macOS (Qt 6.8+). Elsewhere (Qt has
     // no native menu bar on Linux or Windows, and none at all on phones and
@@ -734,6 +735,7 @@ ApplicationWindow {
         title: "Help"
         SystemMenuItem { action: helpAction }
         SystemMenuItem { action: shortcutsAction }
+        SystemMenuItem { action: licencesAction }
         // On macOS About moves to the application menu.
         SystemMenuItem { action: aboutAction }
     }
@@ -766,13 +768,15 @@ ApplicationWindow {
         informativeText: "A drawing app that opens and saves Mischief (.art) files.\n\n"
             + "Licensed under the Mozilla Public License 2.0.\n\n"
             + "The .art decompressor and layout come from m1el's mischief-re (MIT). "
-            + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3).\n\n"
+            + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3). "
+            + "Help ▸ Licences lists everything Wascawy is built with and its licences.\n\n"
             + "Mischief is a product of Made With Mischief, Inc. Wascawy is not "
             + "affiliated with it and uses none of its code or assets."
         buttons: MessageDialog.Ok
     }
 
     ShortcutSheet { id: shortcutSheet; macOS: app.macOS; menuButton: app.useMenuButton }
+    LicenceSheet { id: licenceSheet }
     property size exportPixels
     PreferencesDialog {
         id: preferencesDialog

@@ -52,7 +52,7 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace
       - name: Configure
-        run: cmake -S apps/wascawy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+        run: cmake -S apps/wascawy -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DWASCAWY_REQUIRE_QT_SBOM=ON
       - name: Build
         run: cmake --build build
       - name: QML lint (fails on errors, not warnings)
@@ -81,6 +81,7 @@ jobs:
         run: |
           New-Item -ItemType Directory dist/Wascawy | Out-Null
           Copy-Item build/wascawy.exe dist/Wascawy/
+          Copy-Item build/LICENCES.txt dist/Wascawy/Licences.txt
           windeployqt --release --no-translations --qmldir apps/wascawy dist/Wascawy/wascawy.exe
       - uses: actions/upload-artifact@v4
         with:
