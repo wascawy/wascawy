@@ -124,14 +124,48 @@ if(ANDROID)
     set(PLATFORM_SOURCES androidback.h androidback.cpp)
 endif()
 
-qt_add_executable(wascawy MACOSX_BUNDLE main.cpp ${APP_ICON_SOURCES} ${PLATFORM_SOURCES})
+# ---- Licences ---------------------------------------------------------------
+# LICENCES.txt: Wascawy's licence and those of Qt, its third-party parts and
+# the Rust crates (packaging/licences.py). Built into the app for Help >
+# Licences, and beside it in every download. Release builds set
+# WASCAWY_REQUIRE_QT_SBOM, so a Qt without SBOMs (Homebrew's) can't make
+# one that lists too little.
+option(WASCAWY_REQUIRE_QT_SBOM "Fail if Qt's SBOMs (<Qt prefix>/sbom) are missing" OFF)
+# The host's Python, also when cross-compiling.
+find_program(WASCAWY_PYTHON NAMES python3 python NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+set(LICENCES_FILE ${CMAKE_CURRENT_BINARY_DIR}/LICENCES.txt)
+set(_licences_args)
+if(EXISTS "${QT6_INSTALL_PREFIX}/sbom")
+    list(APPEND _licences_args --qt-sbom-dir "${QT6_INSTALL_PREFIX}/sbom")
+endif()
+if(WASCAWY_REQUIRE_QT_SBOM)
+    list(APPEND _licences_args --require-qt-sbom)
+endif()
+file(GLOB _licence_texts CONFIGURE_DEPENDS ${REPO_ROOT}/packaging/licences/*.txt)
+add_custom_command(OUTPUT ${LICENCES_FILE}
+    COMMAND ${WASCAWY_PYTHON} ${REPO_ROOT}/packaging/licences.py --out ${LICENCES_FILE}
+        --app-version ${PROJECT_VERSION} --qt-version ${Qt6_VERSION}
+        --cargo ${Rust_CARGO_CACHED} --rust-target ${Rust_CARGO_TARGET_CACHED} ${_licences_args}
+    DEPENDS ${REPO_ROOT}/packaging/licences.py ${_licence_texts} ${REPO_ROOT}/Cargo.lock ${REPO_ROOT}/LICENSE
+        ${REPO_ROOT}/crates/art-format/NOTICE.md ${CMAKE_CURRENT_SOURCE_DIR}/fonts/LICENSE-Roboto.txt
+    COMMENT "Writing LICENCES.txt"
+    VERBATIM)
+set(LICENCES_SOURCES)
+if(MACOS)
+    # A copy in the bundle's Resources too, readable without the app.
+    set(LICENCES_SOURCES ${LICENCES_FILE})
+    set_source_files_properties(${LICENCES_FILE} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endif()
+
+qt_add_executable(wascawy MACOSX_BUNDLE main.cpp ${APP_ICON_SOURCES} ${PLATFORM_SOURCES} ${LICENCES_SOURCES})
 
 qt_add_qml_module(wascawy
     URI Wascawy
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
-        ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml ShortcutSheet.qml ExportDialog.qml PreferencesDialog.qml
-        theme.js icons.js presets.js palettes.js panels.js
-    SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp)
+        ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml ShortcutSheet.qml LicenceSheet.qml ExportDialog.qml
+        PreferencesDialog.qml theme.js icons.js presets.js palettes.js panels.js
+    SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp licences.h)
+qt_add_resources(wascawy "licences" PREFIX "/" BASE ${CMAKE_CURRENT_BINARY_DIR} FILES ${LICENCES_FILE})
 
 # Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).
 qt_add_resources(wascawy "fonts" PREFIX "/" FILES fonts/Roboto-Regular.ttf)
@@ -210,6 +244,8 @@ if(UNIX AND NOT APPLE)
     install(FILES io.github.wascawy.Wascawy.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages)
     # AppStream metadata (software centres, Flathub).
     install(FILES io.github.wascawy.Wascawy.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+    # Where Flatpak (and distributions) keep an app's licences.
+    install(FILES ${LICENCES_FILE} DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/io.github.wascawy.Wascawy)
     install(FILES icons/wascawy.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME io.github.wascawy.Wascawy.svg)
     foreach(size 16 32 48 64 128 256 512)

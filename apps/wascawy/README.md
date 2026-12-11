@@ -376,6 +376,18 @@ Developer ID and notarised:
   Developer): the downloaded `.p8` file's contents, its key ID and the
   issuer ID shown above the keys.
 
+### Licences
+
+The build writes `LICENCES.txt` (`packaging/licences.py`; Help ▸ Licences
+shows it). Its Qt part comes from the SBOMs official Qt builds install in
+`<Qt prefix>/sbom`, listing the third-party code in the Qt libraries and
+plugins Wascawy bundles. Homebrew's Qt has none, so local builds only name
+Qt's licence; release builds set `-DWASCAWY_REQUIRE_QT_SBOM=ON`
+(`mac-package.sh`, the Windows workflow) and fail without them. When a Qt
+or crate update brings a licence with no text yet, the build stops and
+names it: add `packaging/licences/<SPDX id>.txt` from
+[SPDX's licence list](https://github.com/spdx/license-list-data/tree/main/text).
+
 ## Tests
 
 ```sh

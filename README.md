@@ -52,6 +52,11 @@ Wascawy is licensed under the [Mozilla Public License 2.0](LICENSE)
 (MPL-2.0). Each source file carries the MPL's notice; parts derived from
 other projects keep their own notices (see Credits).
 
+Every build carries `LICENCES.txt`, made by `packaging/licences.py`: this
+licence and those of Qt, the third-party code inside Qt and the Rust
+crates. The app shows it in Help ▸ Licences, and the .dmg, the Windows zip
+and Linux installs have it beside the app.
+
 ## Credits
 
 The `.art` decompressor and layout come from m1el's

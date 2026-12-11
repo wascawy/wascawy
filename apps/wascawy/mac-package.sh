@@ -76,6 +76,7 @@ for arch in $archs; do
         -DCMAKE_OSX_ARCHITECTURES="$arch" \
         -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
         -DWASCAWY_TESTS=OFF \
+        -DWASCAWY_REQUIRE_QT_SBOM=ON \
         -DRust_CARGO_TARGET="$(rust_target "$arch")" \
         -DRust_COMPILER="$(rustup which rustc)" \
         -DRust_CARGO="$(rustup which cargo)"
@@ -125,6 +126,8 @@ stage=$build/dmg-stage
 rm -rf "$stage"
 mkdir -p "$stage"
 cp -R "$app" "$stage/"
+# The licences, readable without opening the app.
+cp "$app/Contents/Resources/LICENCES.txt" "$stage/Licences.txt"
 ln -s /Applications "$stage/Applications"
 dmg=$dist/Wascawy-$version.dmg
 hdiutil create -quiet -volname Wascawy -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
