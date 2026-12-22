@@ -62,11 +62,40 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>it isn&apos;t a Mischief drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>it was saved in a version of the format Wascawy doesn&apos;t know</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>it&apos;s damaged, or uses parts of the format Wascawy can&apos;t read yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The number of available layers has been exceeded</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>An unsupported image file has been selected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Some parts of this drawing may not look as they do in Mischief</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Opening %1…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Couldn&apos;t open: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t open %1: %2</source>
+        <extracomment>%1 is the file&apos;s name, %2 why it couldn&apos;t be opened.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>

@@ -11,6 +11,7 @@
 #include "exportimage.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -37,6 +38,30 @@ QString withSuffix(const QUrl &url, const QString &path, QLatin1String suffix)
     if (!url.isLocalFile() || path.endsWith(suffix, Qt::CaseInsensitive))
         return path;
     return path + suffix;
+}
+
+// The engine's errors are "<code>: <details>" (crates/ffi): the message
+// shown is the code's, translated; the English details go to the log.
+QString bridgeErrorText(const rust::Error &e)
+{
+    const QString error = QString::fromUtf8(e.what());
+    const qsizetype colon = error.indexOf(QLatin1String(": "));
+    const QString code = colon < 0 ? error : error.left(colon);
+    if (colon >= 0)
+        qWarning().noquote() << error;
+    // Opening: the reason in "Couldn't open <file>: <reason>".
+    if (code == QLatin1String("not-art"))
+        return QCoreApplication::translate("DocCanvas", "it isn't a Mischief drawing");
+    if (code == QLatin1String("unknown-version"))
+        return QCoreApplication::translate("DocCanvas", "it was saved in a version of the format Wascawy doesn't know");
+    if (code == QLatin1String("damaged"))
+        return QCoreApplication::translate("DocCanvas", "it's damaged, or uses parts of the format Wascawy can't read yet");
+    // Importing: Mischief's messages.
+    if (code == QLatin1String("too-many-layers"))
+        return QCoreApplication::translate("DocCanvas", "The number of available layers has been exceeded");
+    if (code == QLatin1String("unsupported-image"))
+        return QCoreApplication::translate("DocCanvas", "An unsupported image file has been selected");
+    return error; // a code this doesn't know yet: as it is
 }
 
 std::optional<QByteArray> readFile(const QString &path, QString *error)
@@ -100,10 +125,12 @@ void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
     m_modified = false;
     m_name = name;
     applyTool();
-    QStringList notes;
-    for (const auto &w : m_editor->editor_warnings())
-        notes << str(w);
-    setStatus(notes.join(QStringLiteral("; ")));
+    // What the engine couldn't show or had to repair: the details (in
+    // English) go to the log, and the status says so once.
+    const rust::Vec<rust::String> warnings = m_editor->editor_warnings();
+    for (const auto &w : warnings)
+        qWarning().noquote() << "note:" << str(w);
+    setStatus(warnings.empty() ? QString() : tr("Some parts of this drawing may not look as they do in Mischief"));
     emit savePathChanged();
     emit documentChanged();
     emit viewChanged();
@@ -139,10 +166,11 @@ void DocCanvas::open(const QUrl &url)
                 result->editor.emplace(wy::editor_from_bytes(rust::Slice<const uint8_t>(
                     reinterpret_cast<const uint8_t *>(data->constData()), size_t(data->size()))));
             } else {
-                result->error = error;
+                result->error = DocCanvas::tr("Couldn't open: %1").arg(error);
             }
         } catch (const rust::Error &e) {
-            result->error = name + QStringLiteral(": ") + QString::fromUtf8(e.what());
+            //: %1 is the file's name, %2 why it couldn't be opened.
+            result->error = DocCanvas::tr("Couldn't open %1: %2").arg(name, bridgeErrorText(e));
         }
         QCoreApplication *app = QCoreApplication::instance();
         if (!app)
@@ -151,7 +179,7 @@ void DocCanvas::open(const QUrl &url)
             if (!self || request != self->m_openRequest)
                 return;
             if (!result->editor) {
-                self->setStatus(tr("Couldn't open: %1").arg(result->error));
+                self->setStatus(result->error);
                 return;
             }
             // Opened files are only overwritten after an explicit Save As.
@@ -263,7 +291,7 @@ void DocCanvas::importImage(const QUrl &url)
                                                                size_t(data.size())),
                                     float(window.width()), float(window.height()));
     } catch (const rust::Error &e) {
-        flashStatus(QString::fromUtf8(e.what()));
+        flashStatus(bridgeErrorText(e));
         return;
     }
     // Placed with the selection handles (Mischief's place-image mode).

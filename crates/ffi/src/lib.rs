@@ -4,6 +4,12 @@
 
 //! C++ bridge for the Wascawy app (via `cxx`): opens a document and
 //! hands the GPU renderer its scene (see `wascawy_engine::gpu`).
+//!
+//! Errors are `"<code>: <details>"` (or just the code): the app shows a
+//! translated message for the code and logs the English details, so the
+//! engine needs no translations. The codes: `not-art`, `unknown-version`,
+//! `damaged` (opening); `too-many-layers`, `unsupported-image`
+//! (importing).
 
 use pen_core::Sample;
 use wascawy_engine::affine::Affine;
@@ -129,7 +135,8 @@ mod ffi {
         fn new_editor() -> Box<Editor>;
         fn open_editor(path: &str) -> Result<Box<Editor>>;
         /// An editor for an .art file's contents. The app reads and writes
-        /// files itself (Qt handles Android's content:// URIs).
+        /// files itself (Qt handles Android's content:// URIs). Errors:
+        /// `not-art`, `unknown-version`, `damaged` (see the crate docs).
         fn editor_from_bytes(bytes: &[u8]) -> Result<Box<Editor>>;
         /// The document as an .art file, saving `view` (canvas → output pixels).
         fn save_bytes(self: &mut Editor, view: Xf) -> Vec<u8>;
@@ -223,7 +230,7 @@ mod ffi {
         /// Imports a PNG or JPEG file's bytes onto a new layer, centred in
         /// a window of `width` × `height` output pixels (shrunk to fit
         /// 95% of it). Returns the placed centre and size (x, y, w, h in
-        /// output pixels); errors carry the message to show.
+        /// output pixels). Errors: `too-many-layers`, `unsupported-image`.
         fn import_image(self: &mut Editor, view: Xf, data: &[u8], width: f32, height: f32) -> Result<Rgba>;
         /// Moves or scales the image being placed (centre and size).
         fn place_image(self: &mut Editor, cx: f32, cy: f32, w: f32, h: f32);
@@ -339,7 +346,17 @@ fn open_editor(path: &str) -> Result<Box<Editor>, String> {
 }
 
 fn editor_from_bytes(bytes: &[u8]) -> Result<Box<Editor>, String> {
-    guarded(|| editor::Editor::from_bytes(bytes).map(|e| Box::new(Editor(e))).map_err(|e| e.to_string()))
+    guarded(|| editor::Editor::from_bytes(bytes).map(|e| Box::new(Editor(e))).map_err(|e| open_error(&e)))
+}
+
+/// An .art file that couldn't be read, as `"<code>: <details>"`.
+fn open_error(e: &art_format::Error) -> String {
+    let code = match e {
+        art_format::Error::BadMagic(_) => "not-art",
+        art_format::Error::UnknownVersion(_) => "unknown-version",
+        _ => "damaged",
+    };
+    format!("{code}: {e}")
 }
 
 /// Runs `f`, turning a panic into an error. A panic in a bridge function
@@ -348,7 +365,7 @@ fn editor_from_bytes(bytes: &[u8]) -> Result<Box<Editor>, String> {
 fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|panic| {
         let why = panic.downcast_ref::<&str>().copied().or(panic.downcast_ref::<String>().map(String::as_str)).unwrap_or("unknown error");
-        Err(format!("couldn't read the file ({why})"))
+        Err(format!("damaged: couldn't read the file ({why})"))
     })
 }
 
@@ -551,9 +568,8 @@ impl Editor {
         use wascawy_engine::editor::ImportError;
         match self.0.import_image(&affine(&view), data.to_vec(), (width, height)) {
             Ok([r, g, b, a]) => Ok(ffi::Rgba { r, g, b, a }),
-            // Mischief's messages.
-            Err(ImportError::TooManyLayers) => Err("The number of available layers has been exceeded".into()),
-            Err(ImportError::Unsupported) => Err("An unsupported image file has been selected".into()),
+            Err(ImportError::TooManyLayers) => Err("too-many-layers".into()),
+            Err(ImportError::Unsupported) => Err("unsupported-image".into()),
         }
     }
     fn place_image(&mut self, cx: f32, cy: f32, w: f32, h: f32) {
@@ -679,7 +695,7 @@ fn xf(a: &Affine) -> ffi::Xf {
 fn open_scene(path: &str) -> Result<Box<Scene>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     guarded(|| {
-        let doc = art_format::parse(&bytes).map_err(|e| e.to_string())?.document;
+        let doc = art_format::parse(&bytes).map_err(|e| open_error(&e))?.document;
         let replay = wascawy_engine::replay::replay(&doc);
         let px_per_unit = Affine::from_matrix(&doc.view_matrix).scale();
         Ok(Box::new(Scene(gpu::build(&doc, &replay, px_per_unit))))
