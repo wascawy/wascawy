@@ -21,6 +21,43 @@ const QString kKey = QStringLiteral("preferences/language");
 const QString kSource = QStringLiteral("en_US");
 const QString kPlurals = QStringLiteral(":/i18n/wascawy_en.qm");
 
+// macOS puts a menu item in the application menu by its text (Qt's
+// QCocoaMenuItem): About Wascawy because it starts with "About", and so
+// on, in English or as these words are translated. Qt Quick's menus can't
+// set the role, so each translation gives the words its own menu items
+// use; where it leaves them out, Qt's translation of them counts.
+// tests/check-menu-roles.py checks the menus against them. Listed here,
+// built on every platform, so lupdate collects them on any of them.
+[[maybe_unused]] const char *const kMenuRoleWords[] = {
+    //: macOS: a menu item starting or ending with this word goes into the application menu as About
+    //: (About Wascawy). Use the word your translation of "About Wascawy" starts or ends with.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "About"),
+    //: macOS: a menu item starting with this word goes into the application menu as Preferences.
+    //: Use the word your translation of "Preferences…" starts with.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Preference"),
+    //: macOS: also Preferences; translate only if your "Preferences…" starts with this word.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Config"),
+    //: macOS: also Preferences; translate only if your "Preferences…" starts with this word.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Options"),
+    //: macOS: also Preferences; translate only if your "Preferences…" starts with this word.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Setting"),
+    //: macOS: also Preferences; translate only if your "Preferences…" starts with this word.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Setup"),
+    //: macOS: a menu item starting with this word goes into the application menu as Quit.
+    //: Use the word your translation of "Quit" starts with.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Quit"),
+    //: macOS: also Quit; translate only if your "Quit" starts with this word.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Exit"),
+    //: macOS: the Edit menu's Cut, if your translation of "Cut" is exactly this.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Cut"),
+    //: macOS: the Edit menu's Copy, if your translation of "Copy" is exactly this.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Copy"),
+    //: macOS: the Edit menu's Paste, if your translation of "Paste" is exactly this.
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Paste"),
+    //: macOS: an Edit menu item Select All, if exactly this (Wascawy has none).
+    QT_TRANSLATE_NOOP("QCocoaMenuItem", "Select All"),
+};
+
 // A language's name in that language, capitalised for a list ("Deutsch",
 // "Français", "Australian English").
 QString nativeName(const QString &code)

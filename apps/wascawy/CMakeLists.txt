@@ -302,6 +302,11 @@ if(WASCAWY_TESTS)
         -DVERSION=${PROJECT_VERSION}
         -DMETAINFO=${CMAKE_CURRENT_SOURCE_DIR}/io.github.wascawy.Wascawy.metainfo.xml
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-metainfo-version.cmake)
+    # macOS puts About, Preferences and Quit in the application menu by
+    # their text, in every language, and nothing else.
+    file(GLOB _ts_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/i18n/*.ts)
+    add_test(NAME menu_roles COMMAND ${WASCAWY_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-menu-roles.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/Main.qml ${_ts_files})
 
     # The GPU renderer's cached drawing against a full redraw, on every
     # sample in testdata/ and the uncommitted samples/ (see --benchmark).

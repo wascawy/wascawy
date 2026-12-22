@@ -700,6 +700,69 @@
     </message>
 </context>
 <context>
+    <name>QCocoaMenuItem</name>
+    <message>
+        <source>About</source>
+        <extracomment>macOS: a menu item starting or ending with this word goes into the application menu as About (About Wascawy). Use the word your translation of &quot;About Wascawy&quot; starts or ends with.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Preference</source>
+        <extracomment>macOS: a menu item starting with this word goes into the application menu as Preferences. Use the word your translation of &quot;Preferences…&quot; starts with.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Config</source>
+        <extracomment>macOS: also Preferences; translate only if your &quot;Preferences…&quot; starts with this word.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <extracomment>macOS: also Preferences; translate only if your &quot;Preferences…&quot; starts with this word.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Setting</source>
+        <extracomment>macOS: also Preferences; translate only if your &quot;Preferences…&quot; starts with this word.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Setup</source>
+        <extracomment>macOS: also Preferences; translate only if your &quot;Preferences…&quot; starts with this word.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <extracomment>macOS: a menu item starting with this word goes into the application menu as Quit. Use the word your translation of &quot;Quit&quot; starts with.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exit</source>
+        <extracomment>macOS: also Quit; translate only if your &quot;Quit&quot; starts with this word.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <extracomment>macOS: the Edit menu&apos;s Cut, if your translation of &quot;Cut&quot; is exactly this.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <extracomment>macOS: the Edit menu&apos;s Copy, if your translation of &quot;Copy&quot; is exactly this.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <extracomment>macOS: the Edit menu&apos;s Paste, if your translation of &quot;Paste&quot; is exactly this.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select All</source>
+        <extracomment>macOS: an Edit menu item Select All, if exactly this (Wascawy has none).</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>ShortcutSheet</name>
     <message>
         <source>Tools</source>
