@@ -3,12 +3,13 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Windows: build, test and a portable zip (windeployqt). Its own workflow
-# so it can be made manual-only: Windows minutes cost twice Linux's on
-# private repositories.
+# so it runs only on pushes to main (and by hand), not on every pull
+# request: Windows minutes cost twice Linux's on private repositories.
 name: Windows
 
 on:
-  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
   # The release workflow (release.yml) builds the zip it publishes here.
   workflow_call:
