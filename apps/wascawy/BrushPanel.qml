@@ -6,6 +6,7 @@ import QtQuick
 import "theme.js" as T
 import "icons.js" as Icons
 import "presets.js" as Presets
+import "numbers.js" as Numbers
 
 // Brushes and erasers: six slots each. Compact: slots plus size and
 // opacity buttons. Full: preview, size range and opacity, slots, presets.
@@ -14,7 +15,11 @@ KPanel {
     required property var app
     readonly property var s: app.slot
 
-    function sizeText(px) { return px < 10 ? Math.round(px * 10) / 10 : Math.round(px) }
+    // A brush size: one decimal place below 10 px, in the system's format.
+    function sizeText(px) {
+        const v = px < 10 ? Math.round(px * 10) / 10 : Math.round(px)
+        return Numbers.text(v, 1, true)
+    }
 
     component Tab: Rectangle {
         id: tab
@@ -146,11 +151,11 @@ KPanel {
                     spacing: 8
                     KField {
                         text: panel.sizeText(panel.s.size * (1 - panel.s.sizeMin))
-                        onCommitted: v => app.setMinSize(Number(v))
+                        onCommitted: v => app.setMinSize(Numbers.parse(v))
                     }
                     KField {
                         text: panel.sizeText(panel.s.size)
-                        onCommitted: v => app.updateSlot({ size: Math.max(0.5, Number(v) || panel.s.size) })
+                        onCommitted: v => app.updateSlot({ size: Math.max(0.5, Numbers.parse(v) || panel.s.size) })
                     }
                 }
             }
@@ -170,7 +175,7 @@ KPanel {
                 KField {
                     anchors.right: parent.right
                     text: Math.round(panel.s.opacity * 100)
-                    onCommitted: v => app.updateSlot({ opacity: Math.max(0.01, Math.min(1, Number(v) / 100)) })
+                    onCommitted: v => { const n = Numbers.parse(v); if (!isNaN(n)) app.updateSlot({ opacity: Math.max(0.01, Math.min(1, n / 100)) }) }
                 }
             }
             KSlider {

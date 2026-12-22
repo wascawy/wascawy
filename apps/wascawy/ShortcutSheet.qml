@@ -79,6 +79,21 @@ Popup {
             .concat(menuButton ? [["F10", qsTr("Menu")]] : []) }
     ]
 
+    // Mischief's column widths, wider for longer text (translations): the
+    // keys right-aligned in one width, so every group lines up.
+    FontMetrics { id: keyFont; font.pixelSize: 12; font.bold: true }
+    FontMetrics { id: actionFont; font.pixelSize: 12 }
+    // The widest of column `i` (0 keys, 1 what they do) in `metrics`.
+    function widest(i, metrics) {
+        let w = 0
+        for (const g of groups)
+            for (const k of g.keys)
+                w = Math.max(w, metrics.advanceWidth(i === 0 ? keyText(k[0]) : k[1]))
+        return Math.ceil(w)
+    }
+    readonly property real keyWidth: Math.max(120, widest(0, keyFont))
+    readonly property real columnWidth: Math.max(260, keyWidth + 8 + widest(1, actionFont))
+
     background: Rectangle {
         color: T.panel
         radius: 7
@@ -90,13 +105,13 @@ Popup {
         spacing: 14
         Text { text: qsTr("Shortcut Keys"); font.pixelSize: 17; font.bold: true; color: T.text }
         Flow {
-            width: 3 * 260 + 2 * 24
+            width: 3 * sheet.columnWidth + 2 * 24
             spacing: 24
             Repeater {
                 model: sheet.groups
                 Column {
                     required property var modelData
-                    width: 260
+                    width: sheet.columnWidth
                     spacing: 3
                     Text { text: modelData.title; font.pixelSize: 13; font.bold: true; color: T.accent; bottomPadding: 2 }
                     Repeater {
@@ -105,7 +120,7 @@ Popup {
                             required property var modelData
                             spacing: 8
                             Text {
-                                width: 120
+                                width: sheet.keyWidth
                                 horizontalAlignment: Text.AlignRight
                                 text: sheet.keyText(modelData[0])
                                 font.pixelSize: 12

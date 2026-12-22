@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "theme.js" as T
+import "numbers.js" as Numbers
 
 // File ▸ Export, first step: the image size, like Mischief's Export
 // Document Size dialog (SketchImageWidth.nib): pixels, or inches at a
@@ -34,11 +35,11 @@ Popup {
         open()
     }
     function shown(px) {
-        return inches ? (px / resolution).toFixed(2) : String(px)
+        return inches ? Numbers.text(px / resolution, 2) : String(px)
     }
     // A width or height typed in the current units.
     function setSide(text, side) {
-        const v = Number(text)
+        const v = Numbers.parse(text)
         if (!(v > 0))
             return
         const px = inches ? v * resolution : v
@@ -73,12 +74,13 @@ Popup {
         property string label
         property bool chosen
         signal clicked()
-        width: 80
+        // Wider for a longer label (translations).
+        width: Math.max(80, choiceText.implicitWidth + 16)
         height: 26
         radius: 4
         color: chosen ? T.selectedFill : T.button
         border.color: chosen ? T.accent : T.buttonBorder
-        Text { anchors.centerIn: parent; text: choice.label; font.pixelSize: 13; color: T.text }
+        Text { id: choiceText; anchors.centerIn: parent; text: choice.label; font.pixelSize: 13; color: T.text }
         MouseArea { anchors.fill: parent; onClicked: choice.clicked() }
     }
 
@@ -87,12 +89,12 @@ Popup {
         property string label
         property bool primary: false
         signal clicked()
-        width: 90
+        width: Math.max(90, buttonText.implicitWidth + 24)
         height: 28
         radius: 5
         color: primary ? (area.pressed ? Qt.darker(T.accent, 1.15) : T.accent) : (area.pressed ? T.tab : T.button)
         border.color: primary ? Qt.darker(T.accent, 1.2) : T.buttonBorder
-        Text { anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
+        Text { id: buttonText; anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
         MouseArea { id: area; anchors.fill: parent; onClicked: button.clicked() }
     }
 
@@ -125,8 +127,8 @@ Popup {
             Label { text: qsTr("Resolution:"); visible: dialog.inches }
             Field {
                 visible: dialog.inches
-                text: String(dialog.resolution)
-                onEditingFinished: if (Number(text) > 0) dialog.resolution = Number(text)
+                text: Numbers.text(dialog.resolution, 2, true)
+                onEditingFinished: if (Numbers.parse(text) > 0) dialog.resolution = Numbers.parse(text)
             }
             Label { text: qsTr("pixels/inch"); visible: dialog.inches }
         }

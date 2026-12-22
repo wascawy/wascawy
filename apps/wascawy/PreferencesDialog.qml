@@ -72,12 +72,12 @@ Popup {
         property string label
         property bool primary: false
         signal clicked()
-        width: 90
+        width: Math.max(90, buttonText.implicitWidth + 24)
         height: 28
         radius: 5
         color: primary ? (area.pressed ? Qt.darker(T.accent, 1.15) : T.accent) : (area.pressed ? T.tab : T.button)
         border.color: primary ? Qt.darker(T.accent, 1.2) : T.buttonBorder
-        Text { anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
+        Text { id: buttonText; anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
         MouseArea { id: area; anchors.fill: parent; onClicked: button.clicked() }
     }
 
@@ -86,6 +86,7 @@ Popup {
         Text { text: qsTr("Preferences"); font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
         Heading { text: qsTr("Cursor") }
         Row {
+            id: cursorRow
             spacing: 6
             Repeater {
                 model: [qsTr("Brush Size"), qsTr("Crosshair"), qsTr("None"), qsTr("System")]
@@ -101,6 +102,7 @@ Popup {
         }
         Heading { text: qsTr("Freehand curve smoothing"); topPadding: 6 }
         Row {
+            id: smoothingRow
             spacing: 6
             Repeater {
                 model: [qsTr("Default"), qsTr("Smooth"), qsTr("Smoother"), qsTr("Smoothest")]
@@ -122,6 +124,7 @@ Popup {
         }
         Heading { text: qsTr("Language"); topPadding: 6 }
         Row {
+            id: languageRow
             spacing: 6
             Choice { label: qsTr("System"); chosen: dialog.language === ""; onClicked: dialog.language = "" }
             Repeater {
@@ -137,9 +140,12 @@ Popup {
         }
         Item { width: 1; height: 6 }
         Item {
-            width: 4 * 92 + 3 * 6
+            // As wide as the widest row of choices, and the buttons.
+            width: Math.max(cursorRow.width, smoothingRow.width, languageRow.width,
+                            defaultsButton.width + buttonRow.width + 24)
             height: 28
             DialogButton {
+                id: defaultsButton
                 label: qsTr("Defaults")
                 onClicked: {
                     dialog.cursorStyle = 3
@@ -149,6 +155,7 @@ Popup {
                 }
             }
             Row {
+                id: buttonRow
                 spacing: 8
                 anchors.right: parent.right
                 DialogButton { label: qsTr("Cancel"); onClicked: dialog.close() }

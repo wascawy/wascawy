@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "theme.js" as T
 import "icons.js" as Icons
+import "numbers.js" as Numbers
 
 // Layers and pins (saved views). Compact form: two buttons that open it.
 KPanel {
@@ -105,7 +106,7 @@ KPanel {
                         //: A percentage, as in the layer opacity field.
                         text: panel.activeInfo ? qsTr("%1%").arg(Math.round(panel.activeInfo.opacity * 100)) : ""
                         onCommitted: v => {
-                            const n = parseFloat(v)
+                            const n = Numbers.parse(v)
                             if (!isNaN(n)) canvas.setLayerOpacity(canvas.activeLayer, Math.max(0, Math.min(100, n)) / 100)
                         }
                     }
