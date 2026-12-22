@@ -73,6 +73,9 @@ and Linux installs have it beside the app.
 
 The `.art` decompressor and layout come from m1el's
 [mischief-re](https://github.com/m1el/mischief-re) (MIT); see
-`crates/art-format/NOTICE.md`. Mischief is a product of Made With
-Mischief, Inc.; this project is not affiliated with it and uses none of its
-code or assets.
+`crates/art-format/NOTICE.md`. Mischief is a trademark of Foundry; this
+project is not affiliated with Foundry and uses none of Mischief's code or
+assets.
+
+Wascawy is provided as is, without warranty of any kind (see sections 6
+and 7 of the [licence](LICENSE)). Back up your artwork.
