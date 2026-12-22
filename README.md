@@ -1,23 +1,35 @@
 # Wascawy
 
-A remake of the Mischief drawing app (infinite canvas, pressure-sensitive
-strokes) that runs natively on macOS, Linux, Android and iPadOS, with
-Windows later. It draws with a pen (pressure from Wacom-style tablets,
-Apple Pencil, Sidecar and Boox e-ink pens), the mouse or a finger; two
-fingers pan, zoom and rotate the canvas.
+Still making mischief in 2027.
 
-The name is *rascally* the way a cartoon hunter says it: a nod to
-Mischief. The app ID is `io.github.wascawy.Wascawy`.
+> “I aim to misbehave.”\
+> — Malcolm Reynolds, *Serenity*
+
+Wascawy is a digital art programme with infinite zoom and infinite canvas - it aims to work like the Mischief app, without using any of the original’s code or assets. (In particular, it does not use Adaptively Sampled Distance Fields.)
+
+Pressure sensitivity has been confirmed in development on these platforms:
+- macOS with a Sidecar iPad and Apple Pencil
+- Linux (Bluefin on a Dell Latitude 7320 2-in-1) with matching stylus
+- (Coming soon) Boox Nova with Wacom stylus
+- (Coming soon) iPad with Apple Pencil
+
+You can also draw with the mouse or a finger, and two fingers pan, zoom and rotate the canvas.
+
+It faithfully reads and writes .art files, and should work on historical Mischief files. Please ensure you back up any existing artwork before opening in Wascawy!
+
+Wascawy should work on macOS, Linux and probably Windows (I have briefly checked this platform runs but I don’t have any Windows machines). Android and iPadOS are absolutely on the roadmap, so watch this space!
+
+The app ID is `io.github.wascawy.Wascawy`.
 
 ## Platforms
 
-| Platform | Status | How to build |
-|---|---|---|
-| macOS 14.4+ (Apple silicon and Intel) | The main development platform. Universal `.dmg` and `.pkg`, signed ad hoc until a Developer ID is set up | Homebrew Qt for development; `apps/wascawy/mac-package.sh` for packages |
-| Linux | Built and tested in CI (Fedora); a Flatpak bundle | CMake; `packaging/flatpak` |
-| Android 9+ (arm64) | Runs on phones, tablets and Boox e-ink tablets (tested on a Nova3); not on Google Play yet | `apps/wascawy/android-build.sh` |
-| iPadOS 17+ | Runs on iPads (iPadOS 17 needs Qt 6.11; Qt 6.12 needs 18) and the simulator; not on the App Store yet | `apps/wascawy/ios-build.sh` |
-| Windows | Later | |
+| Platform | Status | How to build | Installation |
+|---|---|---|---|
+| macOS 14.4+ (Apple silicon and Intel) | The main development platform. Universal `.dmg` and `.pkg` | Homebrew Qt for development; `apps/wascawy/mac-package.sh` for packages | Download and install the .dmg or .pkg |
+| Linux | Built and tested in CI (Fedora); a Flatpak bundle | CMake; `packaging/flatpak` | `flatpak install --user <flatpak>` |
+| Android 9+ (arm64) | In development - tested on a Boox Nova3 e-ink tablet; not on Google Play yet | `apps/wascawy/android-build.sh` | TBD |
+| iPadOS 17+ | In development - tested on an iPad; not on the App Store yet | `apps/wascawy/ios-build.sh` | TBD |
+| Windows | Built in CI, but barely tested; a portable app | | Unzip package and run the .exe |
 
 Build steps, requirements and platform notes are in
 [`apps/wascawy/README.md`](apps/wascawy/README.md).
@@ -61,6 +73,9 @@ and Linux installs have it beside the app.
 
 The `.art` decompressor and layout come from m1el's
 [mischief-re](https://github.com/m1el/mischief-re) (MIT); see
-`crates/art-format/NOTICE.md`. Mischief is a product of Made With
-Mischief, Inc.; this project is not affiliated with it and uses none of its
-code or assets.
+`crates/art-format/NOTICE.md`. Mischief is a trademark of Foundry; this
+project is not affiliated with Foundry and uses none of Mischief's code or
+assets.
+
+Wascawy is provided as is, without warranty of any kind (see sections 6
+and 7 of the [licence](LICENSE)). Back up your artwork.
