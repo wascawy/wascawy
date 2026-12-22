@@ -180,6 +180,7 @@ jobs:
           name: wascawy-macos
           path: target/mac-release/dist/*.dmg
           if-no-files-found: error
+          retention-days: 7
       - name: Remove the signing keychain
         if: always() && env.SIGNED == 'true'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
@@ -241,6 +242,7 @@ jobs:
           path: |
             release
             notes.md
+          retention-days: 30
       - name: Create or rebuild the draft release
         if: needs.check.outputs.mode == 'release'
         run: |

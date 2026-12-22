@@ -78,6 +78,7 @@ jobs:
           name: linux-gpu-export
           path: target/gpu-export
           if-no-files-found: ignore
+          retention-days: 7
 
   macos:
     name: macOS build and test
@@ -113,3 +114,4 @@ jobs:
           name: macos-gpu-export
           path: target/gpu-export
           if-no-files-found: ignore
+          retention-days: 7
