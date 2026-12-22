@@ -584,7 +584,11 @@
         <translation>The .art decompressor and layout come from m1el&apos;s mischief-re (MIT). Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3). Help ▸ Licences lists everything Wascawy is built with and its licences.</translation>
     </message>
     <message>
-        <source>Mischief is a product of Made With Mischief, Inc. Wascawy is not affiliated with it and uses none of its code or assets.</source>
+        <source>Provided as is, without warranty of any kind.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mischief is a trademark of Foundry. Wascawy is not affiliated with Foundry and uses none of Mischief&apos;s code or assets.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

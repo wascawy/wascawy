@@ -775,8 +775,9 @@ ApplicationWindow {
             qsTr("The .art decompressor and layout come from m1el's mischief-re (MIT). "
                  + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3). "
                  + "Help ▸ Licenses lists everything Wascawy is built with and its licenses."),
-            qsTr("Mischief is a product of Made With Mischief, Inc. Wascawy is not "
-                 + "affiliated with it and uses none of its code or assets.")
+            qsTr("Provided as is, without warranty of any kind."),
+            qsTr("Mischief is a trademark of Foundry. Wascawy is not affiliated "
+                 + "with Foundry and uses none of Mischief's code or assets.")
         ].join("\n\n")
         buttons: MessageDialog.Ok
     }
