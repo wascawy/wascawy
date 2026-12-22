@@ -58,8 +58,12 @@ endif()
 
 # QRhi (<rhi/qrhi.h>) is semi-public and needs GuiPrivate; that's deliberate.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 ShaderTools GuiPrivate)
-qt_standard_project_setup(REQUIRES 6.8)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 ShaderTools GuiPrivate LinguistTools)
+# The UI's strings are US English; translations are in i18n/ (see
+# "Translations" below).
+qt_standard_project_setup(REQUIRES 6.8
+    I18N_SOURCE_LANGUAGE en
+    I18N_TRANSLATED_LANGUAGES en_AU)
 
 # ---- Rust engine via Corrosion + cxx ----------------------------------------
 include(FetchContent)
@@ -164,7 +168,8 @@ qt_add_qml_module(wascawy
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
         ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml ShortcutSheet.qml LicenceSheet.qml ExportDialog.qml
         PreferencesDialog.qml theme.js icons.js presets.js palettes.js panels.js
-    SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp licences.h)
+    SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp licences.h
+        translations.h translations.cpp)
 qt_add_resources(wascawy "licences" PREFIX "/" BASE ${CMAKE_CURRENT_BINARY_DIR} FILES ${LICENCES_FILE})
 
 # Roboto, the typeface Mischief uses (Apache 2.0, from googlefonts/roboto-2).
@@ -174,6 +179,20 @@ qt_add_resources(wascawy "icons" PREFIX "/" FILES
     icons/png/wascawy-128.png icons/png/wascawy-256.png icons/png/wascawy-512.png)
 
 wascawy_add_shaders(wascawy)
+
+# ---- Translations -----------------------------------------------------------
+# i18n/wascawy_<lang>.ts, one per language in qt_standard_project_setup
+# above, built into the app as :/i18n/wascawy_<lang>.qm (translations.cpp
+# loads them). wascawy_en.ts holds only the English plural forms of
+# strings with %n. After changing the UI's strings, collect them with
+#   cmake --build target/wascawy-build --target update_translations
+# (CI fails when that would change a .ts file). The .ts files leave out
+# line numbers, so they change only when strings do.
+qt_add_translations(TARGETS wascawy
+    TS_FILE_DIR i18n
+    PLURALS_TS_FILE i18n/wascawy_en.ts
+    RESOURCE_PREFIX /i18n
+    LUPDATE_OPTIONS -locations none)
 
 target_link_libraries(wascawy PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate wy_bridge)
 target_compile_definitions(wascawy PRIVATE WASCAWY_VERSION="${PROJECT_VERSION}" WASCAWY_BUILD=${BUILD_NUMBER})

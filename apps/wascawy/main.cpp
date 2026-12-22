@@ -45,6 +45,7 @@
 #include "macmenu.h"
 #include "macpen.h"
 #include "scenerenderer.h"
+#include "translations.h"
 
 namespace {
 
@@ -400,6 +401,8 @@ int main(int argc, char *argv[])
     // Deliver every tablet sample, and read native pen pressure on macOS.
     QCoreApplication::setAttribute(Qt::AA_CompressTabletEvents, false);
     macPenInstall();
+    // Before the engine, so QML starts in the right language.
+    Translations translations;
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brush"), new BrushPreviewProvider);
     engine.addImageProvider(QStringLiteral("thumb"), new ThumbnailProvider);
@@ -415,6 +418,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("devReload"), devReload);
     // The build number, for About (CMakeLists.txt, "The build number").
     engine.rootContext()->setContextProperty(QStringLiteral("appBuild"), WASCAWY_BUILD);
+    engine.rootContext()->setContextProperty(QStringLiteral("translations"), &translations);
     // WASCAWY_MENU_BUTTON=1: the menu button instead of macOS's menu bar,
     // to try the Linux/Windows menus on a Mac.
     engine.rootContext()->setContextProperty(QStringLiteral("forceMenuButton"),

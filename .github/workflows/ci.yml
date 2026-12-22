@@ -40,7 +40,7 @@ jobs:
         run: >
           dnf install -y --setopt=install_weak_deps=False
           git gcc-c++ cmake ninja-build rust cargo
-          qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel
+          qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel qt6-qttools-devel
           xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts
       - uses: actions/checkout@v4
         with:

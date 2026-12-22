@@ -425,7 +425,7 @@ ApplicationWindow {
     // On macOS Qt moves this to the application menu (by its text).
     Action {
         id: preferencesAction; text: "Preferences…"; shortcut: "Ctrl+K"
-        onTriggered: preferencesDialog.show(prefs.cursor, prefs.smoothing, prefs.scaleBrushWithZoom)
+        onTriggered: preferencesDialog.show(prefs.cursor, prefs.smoothing, prefs.scaleBrushWithZoom, translations.language)
     }
     Action { id: quitAction; text: "Quit"; shortcut: StandardKey.Quit; onTriggered: app.quit() }
     Action { id: newAction; text: "New"; shortcut: StandardKey.New; onTriggered: app.confirmUnsaved(() => canvas.newDocument()) }
@@ -780,10 +780,13 @@ ApplicationWindow {
     property size exportPixels
     PreferencesDialog {
         id: preferencesDialog
-        onAccepted: (cursor, smoothing, scale) => {
+        languages: translations.languages
+        onAccepted: (cursor, smoothing, scale, language) => {
             prefs.cursor = cursor
             prefs.smoothing = smoothing
             prefs.scaleBrushWithZoom = scale
+            // Switches the UI's language at once (translations.cpp).
+            translations.language = language
         }
     }
     ExportDialog {
