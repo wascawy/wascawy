@@ -888,7 +888,7 @@ private slots:
     {
         m_canvas->open(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("missing.art"))));
         QTRY_VERIFY(m_canvas->status().startsWith(QStringLiteral("Couldn't open")));
-        QCOMPARE(m_canvas->documentName(), QStringLiteral("Untitled"));
+        QVERIFY(m_canvas->documentName().isEmpty()); // a new drawing
     }
 
     // Only the latest request counts: an older open finishing later, or one
@@ -904,7 +904,7 @@ private slots:
         m_canvas->open(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("missing.art"))));
         QTRY_VERIFY(m_canvas->status().startsWith(QStringLiteral("Couldn't open")));
         QTest::qWait(300);
-        QCOMPARE(m_canvas->documentName(), QStringLiteral("Untitled"));
+        QVERIFY(m_canvas->documentName().isEmpty()); // a new drawing
 
         m_canvas->open(QUrl::fromLocalFile(path));
         m_canvas->newDocument();

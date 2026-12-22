@@ -29,7 +29,6 @@ DocCanvas::DocCanvas()
     setAcceptTouchEvents(true);
     setFlag(ItemAcceptsInputMethod, false);
     setFocus(true);
-    m_name = QStringLiteral("Untitled");
     m_thumbTimer = new QTimer(this);
     m_thumbTimer->setSingleShot(true);
     m_thumbTimer->setInterval(300);
@@ -309,7 +308,7 @@ void DocCanvas::viewAllStrokes()
 {
     const wy::Rgba b = m_editor->content_bounds(toXf(view()));
     if (!fitOutputRect(QRectF(QPointF(b.r, b.g), QPointF(b.b, b.a))))
-        flashStatus(QStringLiteral("Maximum zoom reached. Pan around to find strokes or choose a pin."));
+        flashStatus(tr("Maximum zoom reached. Pan around to find strokes or choose a pin."));
 }
 
 void DocCanvas::viewAllPins()
@@ -323,7 +322,7 @@ void DocCanvas::viewAllPins()
         y0 = std::min(y0, toWindow.ty), y1 = std::max(y1, toWindow.ty);
     }
     if (x0 <= x1 && !fitOutputRect(QRectF(QPointF(x0, y0), QPointF(x1, y1))))
-        flashStatus(QStringLiteral("Maximum zoom reached. Pan around to find pins or choose a pin."));
+        flashStatus(tr("Maximum zoom reached. Pan around to find pins or choose a pin."));
 }
 
 void DocCanvas::zoomAt(QPointF itemPos, double factor)

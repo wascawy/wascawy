@@ -86,6 +86,8 @@ public:
     ~DocCanvas() override;
 
     QString status() const { return m_status; }
+    // The file's name, or "" for a new drawing (QML shows "Untitled", so it
+    // follows the UI's language).
     QString documentName() const { return m_name; }
     QUrl savePath() const { return m_savePath; }
     bool canUndo() const;

@@ -19,7 +19,10 @@ QPointF rotated(QPointF p, double angle)
     const double c = std::cos(angle), s = std::sin(angle);
     return {c * p.x() - s * p.y(), s * p.x() + c * p.y()};
 }
-const QString kNothingSelected = QStringLiteral("Nothing on this layer is in the selection");
+QString nothingSelectedText()
+{
+    return QCoreApplication::translate("DocCanvas", "Nothing on this layer is in the selection");
+}
 } // namespace
 
 std::array<QPointF, 4> DocCanvas::boxCorners(const Box &b) const
@@ -172,7 +175,7 @@ void DocCanvas::selectPointer(Phase phase, QPointF pos)
 bool DocCanvas::beginSelectionTransform()
 {
     if (!m_editor->begin_selection_transform(toXf(view()), rectOf(m_selection))) {
-        flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
+        flashStatus(activeLayerVisible() ? nothingSelectedText() : hiddenLayerText());
         return false;
     }
     m_moving = true;
@@ -215,13 +218,13 @@ void DocCanvas::finishSelection()
 void DocCanvas::cutSelection()
 {
     if (m_moving) {
-        flashStatus(QStringLiteral("Finish moving the selection first"));
+        flashStatus(tr("Finish moving the selection first"));
         return;
     }
     if (m_selection.isEmpty())
         return;
     if (!m_editor->cut_selection(toXf(view()), rectOf(m_selection))) {
-        flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
+        flashStatus(activeLayerVisible() ? nothingSelectedText() : hiddenLayerText());
         return;
     }
     finishSelection();
@@ -231,13 +234,13 @@ void DocCanvas::cutSelection()
 void DocCanvas::copySelection()
 {
     if (m_moving) {
-        flashStatus(QStringLiteral("Finish moving the selection first"));
+        flashStatus(tr("Finish moving the selection first"));
         return;
     }
     if (m_selection.isEmpty())
         return;
     if (!m_editor->copy_selection(toXf(view()), rectOf(m_selection))) {
-        flashStatus(activeLayerVisible() ? kNothingSelected : kHiddenLayer);
+        flashStatus(activeLayerVisible() ? nothingSelectedText() : hiddenLayerText());
         return;
     }
     finishSelection();
@@ -248,7 +251,7 @@ void DocCanvas::pasteSelection()
     finishSelection();
     const float w = m_editor->clipboard_width(), h = m_editor->clipboard_height();
     if (w <= 0) {
-        flashStatus(QStringLiteral("Nothing to paste"));
+        flashStatus(tr("Nothing to paste"));
         return;
     }
     // Centred in the window, like Mischief, on a new layer, with the

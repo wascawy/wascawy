@@ -9,6 +9,7 @@
 
 #include "scenerenderer.h"
 
+#include <QCoreApplication>
 #include <QRectF>
 #include <QString>
 #include <QUrl>
@@ -36,5 +37,7 @@ inline wy::Rgba rectOf(const QRectF &r)
 }
 
 // Shown when a command needs the layer visible (Mischief refuses too).
-inline const QString kHiddenLayer =
-    QStringLiteral("The selected layer is hidden; show it to do that");
+inline QString hiddenLayerText()
+{
+    return QCoreApplication::translate("DocCanvas", "The selected layer is hidden; show it to do that");
+}

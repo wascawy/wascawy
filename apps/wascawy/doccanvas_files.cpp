@@ -114,7 +114,7 @@ void DocCanvas::newDocument()
 {
     ++m_openRequest; // a file still opening no longer replaces this
     m_savePath = QUrl();
-    setEditor(wy::new_editor(), QStringLiteral("Untitled"));
+    setEditor(wy::new_editor(), QString());
 }
 
 // Opens on a worker thread (decompressing and replaying a big drawing
@@ -125,7 +125,7 @@ void DocCanvas::open(const QUrl &url)
     const QString path = localPath(url);
     const QString name = QFileInfo(path).fileName();
     const quint64 request = ++m_openRequest;
-    setStatus(QStringLiteral("Opening %1…").arg(name));
+    setStatus(tr("Opening %1…").arg(name));
     QPointer<DocCanvas> self(this);
     QThreadPool::globalInstance()->start([self, request, path, name] {
         struct Result {
@@ -151,7 +151,7 @@ void DocCanvas::open(const QUrl &url)
             if (!self || request != self->m_openRequest)
                 return;
             if (!result->editor) {
-                self->setStatus(QStringLiteral("Couldn't open: ") + result->error);
+                self->setStatus(tr("Couldn't open: %1").arg(result->error));
                 return;
             }
             // Opened files are only overwritten after an explicit Save As.
@@ -167,7 +167,7 @@ bool DocCanvas::saveAs(const QUrl &url)
     const QString path = withSuffix(url, localPath(url), QLatin1String(".art"));
     QString error;
     if (!writeFile(path, m_editor->save_bytes(toXf(view())), &error)) {
-        setStatus(QStringLiteral("Couldn't save: ") + error);
+        setStatus(tr("Couldn't save: %1").arg(error));
         return false;
     }
     m_savePath = fileUrl(path);
@@ -187,18 +187,18 @@ bool DocCanvas::saveSelectionAs(const QUrl &url)
     const QString path = withSuffix(url, localPath(url), QLatin1String(".art"));
     const rust::Vec<uint8_t> bytes = m_editor->selection_bytes(toXf(view()), rectOf(m_selection));
     if (bytes.empty()) {
-        flashStatus(QStringLiteral("Nothing is in the selection"));
+        flashStatus(tr("Nothing is in the selection"));
         return false;
     }
     QString error;
     if (!writeFile(path, bytes, &error)) {
-        setStatus(QStringLiteral("Couldn't save: ") + error);
+        setStatus(tr("Couldn't save: %1").arg(error));
         return false;
     }
     emit fileUsed(fileUrl(path));
     // Mischief: "Saving selection does not save pins. Sorry."
     if (!m_editor->pins().empty())
-        flashStatus(QStringLiteral("Saved without pins: they aren't saved with a selection"));
+        flashStatus(tr("Saved without pins: they aren't saved with a selection"));
     return true;
 }
 
@@ -225,17 +225,17 @@ bool DocCanvas::exportImage(const QUrl &url, int w, int h)
     const Affine2 v = Affine2::scale(double(w) / window.width()) * view();
     QImage img = renderSceneImage(m_editor->snapshot(), &v, QSize(w, h), &error);
     if (img.isNull()) {
-        setStatus(QStringLiteral("Couldn't export: ") + error);
+        setStatus(tr("Couldn't export: %1").arg(error));
         return false;
     }
     // Quality 95 for JPEG; PNG keeps Qt's default compression (its
     // "quality" is the inverse of compression). The paper is opaque, so
     // JPEG's lack of alpha doesn't matter.
     if (!img.save(path, jpeg ? "JPEG" : "PNG", jpeg ? 95 : -1)) {
-        setStatus(QStringLiteral("Couldn't write ") + path);
+        setStatus(tr("Couldn't write %1").arg(path));
         return false;
     }
-    flashStatus(QStringLiteral("Exported %1").arg(QFileInfo(path).fileName()));
+    flashStatus(tr("Exported %1").arg(QFileInfo(path).fileName()));
     return true;
 }
 
@@ -244,11 +244,11 @@ void DocCanvas::importImage(const QUrl &url)
     const QString path = localPath(url);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        setStatus(QStringLiteral("Couldn't open ") + QFileInfo(path).fileName());
+        setStatus(tr("Couldn't open %1").arg(QFileInfo(path).fileName()));
         return;
     }
     if (file.size() > 140000000) { // Mischief's limit
-        flashStatus(QStringLiteral("The image file is too large!"));
+        flashStatus(tr("The image file is too large!"));
         return;
     }
     const QByteArray data = file.readAll();

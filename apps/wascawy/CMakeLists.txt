@@ -188,6 +188,9 @@ wascawy_add_shaders(wascawy)
 #   cmake --build target/wascawy-build --target update_translations
 # (CI fails when that would change a .ts file). The .ts files leave out
 # line numbers, so they change only when strings do.
+# Only the sources: not what the build generates (LICENCES.txt, Qt's
+# generated C++).
+set_property(TARGET wascawy APPEND PROPERTY QT_EXCLUDE_SOURCES_FROM_TRANSLATION "${CMAKE_CURRENT_BINARY_DIR}/*")
 qt_add_translations(TARGETS wascawy
     TS_FILE_DIR i18n
     PLURALS_TS_FILE i18n/wascawy_en.ts

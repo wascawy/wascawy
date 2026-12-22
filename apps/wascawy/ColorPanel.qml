@@ -333,7 +333,7 @@ KPanel {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         icon: Icons.trash
-                        tip: "Delete palette"
+                        tip: qsTr("Delete palette")
                         onClicked: panel.app.deletePalette(pal.index)
                     }
                 }
@@ -355,7 +355,7 @@ KPanel {
                 spacing: 8
                 KIcon { visible: !parent.parent.full; path: Icons.plus; width: 18; height: 18; lineWidth: 1.6; anchors.verticalCenter: parent.verticalCenter }
                 Text {
-                    text: parent.parent.full ? "Maximum " + panel.app.maxPalettes + " palettes" : "Add New Palette"
+                    text: parent.parent.full ? qsTr("Maximum %n palette(s)", "", panel.app.maxPalettes) : qsTr("Add New Palette")
                     font.pixelSize: panel.fontSize
                     color: parent.parent.full ? "#8b8984" : T.text
                     anchors.verticalCenter: parent.verticalCenter

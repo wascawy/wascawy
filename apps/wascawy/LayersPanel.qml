@@ -53,12 +53,12 @@ KPanel {
         bottomPadding: 6
         KButton {
             anchors.horizontalCenter: parent.horizontalCenter
-            icon: Icons.pin; tip: "Pins"
+            icon: Icons.pin; tip: qsTr("Pins")
             onClicked: { panel.tab = 1; panel.expanded = true }
         }
         KButton {
             anchors.horizontalCenter: parent.horizontalCenter
-            icon: Icons.layers; tip: "Layers"
+            icon: Icons.layers; tip: qsTr("Layers")
             onClicked: { panel.tab = 0; panel.expanded = true }
         }
     }
@@ -68,8 +68,8 @@ KPanel {
         visible: panel.expanded
         width: 330
         Row {
-            Tab { active: panel.tab === 0; icon: Icons.layers; label: "Layers"; onClicked: panel.tab = 0 }
-            Tab { active: panel.tab === 1; icon: Icons.pin; label: "Pins"; onClicked: panel.tab = 1 }
+            Tab { active: panel.tab === 0; icon: Icons.layers; label: qsTr("Layers"); onClicked: panel.tab = 0 }
+            Tab { active: panel.tab === 1; icon: Icons.pin; label: qsTr("Pins"); onClicked: panel.tab = 1 }
         }
 
         // Layers
@@ -77,20 +77,20 @@ KPanel {
             visible: panel.tab === 0
             Row {
                 leftPadding: 6
-                Bar { icon: Icons.plus; tip: "New layer"; onClicked: canvas.addLayer() }
+                Bar { icon: Icons.plus; tip: qsTr("New layer"); onClicked: canvas.addLayer() }
                 // Layer tools: drag on the canvas (they pivot on its centre).
-                Bar { icon: Icons.fit; tip: "Scale layer: drag up or down"; checked: canvas.mode === 4; onClicked: canvas.mode = 4 }
-                Bar { icon: Icons.pan; tip: "Move layer: drag, or arrow keys"; checked: canvas.mode === 5; onClicked: canvas.mode = 5 }
-                Bar { icon: Icons.rotate; tip: "Rotate layer: drag around the centre"; checked: canvas.mode === 6; onClicked: canvas.mode = 6 }
+                Bar { icon: Icons.fit; tip: qsTr("Scale layer: drag up or down"); checked: canvas.mode === 4; onClicked: canvas.mode = 4 }
+                Bar { icon: Icons.pan; tip: qsTr("Move layer: drag, or arrow keys"); checked: canvas.mode === 5; onClicked: canvas.mode = 5 }
+                Bar { icon: Icons.rotate; tip: qsTr("Rotate layer: drag around the center"); checked: canvas.mode === 6; onClicked: canvas.mode = 6 }
                 Bar {
-                    icon: Icons.mergeDown; tip: "Merge down"
+                    icon: Icons.mergeDown; tip: qsTr("Merge down")
                     // Not on the bottom layer (the list runs top to bottom).
                     enabled: canvas.layers.length > 1
                              && canvas.layers[canvas.layers.length - 1].index !== canvas.activeLayer
                     onClicked: canvas.mergeActiveLayerDown()
                 }
-                Bar { icon: Icons.clearLayer; tip: "Clear layer"; onClicked: canvas.clearActiveLayer() }
-                Bar { icon: Icons.trash; tip: "Delete layer"; onClicked: canvas.deleteActiveLayer() }
+                Bar { icon: Icons.clearLayer; tip: qsTr("Clear layer"); onClicked: canvas.clearActiveLayer() }
+                Bar { icon: Icons.trash; tip: qsTr("Delete layer"); onClicked: canvas.deleteActiveLayer() }
             }
             Divider {}
             Column {
@@ -99,10 +99,11 @@ KPanel {
                 Item {
                     width: 302
                     height: 28
-                    Text { text: "Opacity:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: qsTr("Opacity:"); font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                     KField {
                         anchors.right: parent.right
-                        text: panel.activeInfo ? Math.round(panel.activeInfo.opacity * 100) + "%" : ""
+                        //: A percentage, as in the layer opacity field.
+                        text: panel.activeInfo ? qsTr("%1%").arg(Math.round(panel.activeInfo.opacity * 100)) : ""
                         onCommitted: v => {
                             const n = parseFloat(v)
                             if (!isNaN(n)) canvas.setLayerOpacity(canvas.activeLayer, Math.max(0, Math.min(100, n)) / 100)
@@ -144,7 +145,7 @@ KPanel {
                         x: 6
                         anchors.verticalCenter: parent.verticalCenter
                         icon: row.modelData.visible ? Icons.eye : Icons.eyeOff
-                        tip: row.modelData.visible ? "Hide layer" : "Show layer"
+                        tip: row.modelData.visible ? qsTr("Hide layer") : qsTr("Show layer")
                         onClicked: canvas.setLayerVisible(row.modelData.index, !row.modelData.visible)
                     }
                     Rectangle {
@@ -195,13 +196,13 @@ KPanel {
                     color: "white"
                     border.color: "#8b8984"
                 }
-                Text { x: 88; anchors.verticalCenter: parent.verticalCenter; text: "Paper"; font.pixelSize: panel.fontSize; color: T.text }
+                Text { x: 88; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Paper"); font.pixelSize: panel.fontSize; color: T.text }
             }
             Divider {}
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                KButton { width: 36; height: 30; iconSize: 20; icon: Icons.up; tip: "Move layer up"; onClicked: canvas.moveActiveLayer(true) }
-                KButton { width: 36; height: 30; iconSize: 20; icon: Icons.down; tip: "Move layer down"; onClicked: canvas.moveActiveLayer(false) }
+                KButton { width: 36; height: 30; iconSize: 20; icon: Icons.up; tip: qsTr("Move layer up"); onClicked: canvas.moveActiveLayer(true) }
+                KButton { width: 36; height: 30; iconSize: 20; icon: Icons.down; tip: qsTr("Move layer down"); onClicked: canvas.moveActiveLayer(false) }
             }
         }
 
@@ -211,24 +212,24 @@ KPanel {
             readonly property int count: canvas.pins.length
             Row {
                 leftPadding: 6
-                Bar { icon: Icons.plus; tip: "Pin this view"; onClicked: app.newPin() }
+                Bar { icon: Icons.plus; tip: qsTr("Pin this view"); onClicked: app.newPin() }
                 Bar {
-                    icon: Icons.trash; tip: "Delete pin"
+                    icon: Icons.trash; tip: qsTr("Delete pin")
                     enabled: canvas.pins.length > 0
                     onClicked: { canvas.removePin(app.selectedPin); app.selectedPin = Math.max(0, app.selectedPin - 1) }
                 }
-                Bar { icon: Icons.goToPin; tip: "Go to pin"; enabled: canvas.pins.length > 0; onClicked: app.goToPin(app.selectedPin) }
-                Bar { icon: Icons.first; tip: "First pin"; enabled: canvas.pins.length > 0; onClicked: app.goToPin(0) }
+                Bar { icon: Icons.goToPin; tip: qsTr("Go to pin"); enabled: canvas.pins.length > 0; onClicked: app.goToPin(app.selectedPin) }
+                Bar { icon: Icons.first; tip: qsTr("First pin"); enabled: canvas.pins.length > 0; onClicked: app.goToPin(0) }
                 Bar {
-                    icon: Icons.prev; tip: "Previous pin"; enabled: canvas.pins.length > 0
+                    icon: Icons.prev; tip: qsTr("Previous pin"); enabled: canvas.pins.length > 0
                     onClicked: app.goToPin(app.selectedPin - 1)
                 }
                 Bar {
-                    icon: Icons.next; tip: "Next pin"; enabled: canvas.pins.length > 0
+                    icon: Icons.next; tip: qsTr("Next pin"); enabled: canvas.pins.length > 0
                     onClicked: app.goToPin(app.selectedPin + 1)
                 }
                 Bar {
-                    icon: Icons.last; tip: "Last pin"; enabled: canvas.pins.length > 0
+                    icon: Icons.last; tip: qsTr("Last pin"); enabled: canvas.pins.length > 0
                     onClicked: app.goToPin(canvas.pins.length - 1)
                 }
             }

@@ -98,49 +98,49 @@ Popup {
 
     contentItem: Column {
         spacing: 12
-        Text { text: "Export Image"; font.pixelSize: 17; font.bold: true; color: T.text }
+        Text { text: qsTr("Export Image"); font.pixelSize: 17; font.bold: true; color: T.text }
         Row {
             spacing: 6
-            Choice { label: "Pixels"; chosen: !dialog.inches; onClicked: dialog.inches = false }
-            Choice { label: "Inches"; chosen: dialog.inches; onClicked: dialog.inches = true }
+            Choice { label: qsTr("Pixels"); chosen: !dialog.inches; onClicked: dialog.inches = false }
+            Choice { label: qsTr("Inches"); chosen: dialog.inches; onClicked: dialog.inches = true }
         }
         Grid {
             columns: 3
             columnSpacing: 10
             rowSpacing: 8
-            Label { text: "Width:" }
+            Label { text: qsTr("Width:") }
             Field {
                 id: widthField
                 text: dialog.shown(dialog.pixelWidth)
                 onEditingFinished: dialog.setSide(text, dialog.windowSize.width)
             }
-            Label { text: dialog.inches ? "in" : "px" }
-            Label { text: "Height:" }
+            Label { text: dialog.inches ? qsTranslate("Units", "in", "inches") : qsTranslate("Units", "px", "pixels") }
+            Label { text: qsTr("Height:") }
             Field {
                 id: heightField
                 text: dialog.shown(dialog.pixelHeight)
                 onEditingFinished: dialog.setSide(text, dialog.windowSize.height)
             }
-            Label { text: dialog.inches ? "in" : "px" }
-            Label { text: "Resolution:"; visible: dialog.inches }
+            Label { text: dialog.inches ? qsTranslate("Units", "in", "inches") : qsTranslate("Units", "px", "pixels") }
+            Label { text: qsTr("Resolution:"); visible: dialog.inches }
             Field {
                 visible: dialog.inches
                 text: String(dialog.resolution)
                 onEditingFinished: if (Number(text) > 0) dialog.resolution = Number(text)
             }
-            Label { text: "pixels/inch"; visible: dialog.inches }
+            Label { text: qsTr("pixels/inch"); visible: dialog.inches }
         }
         Label {
             visible: dialog.inches
-            text: dialog.pixelWidth + " × " + dialog.pixelHeight + " pixels"
+            text: qsTr("%1 × %2 pixels").arg(dialog.pixelWidth).arg(dialog.pixelHeight)
             color: "#6a6966"
         }
         Row {
             spacing: 8
             anchors.right: parent.right
-            DialogButton { label: "Cancel"; onClicked: dialog.close() }
+            DialogButton { label: qsTr("Cancel"); onClicked: dialog.close() }
             DialogButton {
-                label: "Next…"
+                label: qsTr("Next…")
                 primary: true
                 onClicked: {
                     // Take a value still being typed.

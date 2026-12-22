@@ -34,7 +34,7 @@ Popup {
 
     contentItem: Column {
         spacing: 14
-        Text { id: title; text: "Licences"; font.pixelSize: 17; font.bold: true; color: T.text }
+        Text { id: title; text: qsTr("Licenses"); font.pixelSize: 17; font.bold: true; color: T.text }
         ScrollView {
             width: parent.width
             height: parent.height - title.height - parent.spacing

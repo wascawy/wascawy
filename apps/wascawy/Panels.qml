@@ -45,7 +45,7 @@ Item {
             anchors.fill: parent
             icon: Icons.menu
             iconSize: 22
-            tip: "Menu (F10)"
+            tip: qsTr("Menu (F10)")
             onClicked: app.openMainMenu(floatingMenu)
         }
     }

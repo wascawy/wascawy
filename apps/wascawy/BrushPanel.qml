@@ -101,12 +101,13 @@ KPanel {
             spacing: 10
             ValueButton {
                 id: sizeButton
-                label: panel.sizeText(panel.s.size) + " px"
+                label: qsTranslate("Units", "%1 px").arg(panel.sizeText(panel.s.size))
                 onClicked: app.toggleFlyout(sizeButton, "size")
             }
             ValueButton {
                 id: opacityButton
-                label: Math.round(panel.s.opacity * 100) + " %"
+                //: A percentage, as on the brush panel's opacity button.
+                label: qsTr("%1 %").arg(Math.round(panel.s.opacity * 100))
                 onClicked: app.toggleFlyout(opacityButton, "opacity")
             }
         }
@@ -117,8 +118,8 @@ KPanel {
         visible: panel.expanded
         width: 372
         Row {
-            Tab { width: 186; active: !app.erasing; icon: Icons.brush; label: "Brushes"; onClicked: app.erasing = false }
-            Tab { width: 186; active: app.erasing; icon: Icons.eraser; label: "Erasers"; onClicked: app.erasing = true }
+            Tab { width: 186; active: !app.erasing; icon: Icons.brush; label: qsTr("Brushes"); onClicked: app.erasing = false }
+            Tab { width: 186; active: app.erasing; icon: Icons.eraser; label: qsTr("Erasers"); onClicked: app.erasing = true }
         }
         Column {
             padding: 16
@@ -139,7 +140,7 @@ KPanel {
             Item {
                 width: 340
                 height: 30
-                Text { text: "Size:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: qsTr("Size:"); font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                 Row {
                     anchors.right: parent.right
                     spacing: 8
@@ -165,7 +166,7 @@ KPanel {
             Item {
                 width: 340
                 height: 30
-                Text { text: "Opacity:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: qsTr("Opacity:"); font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                 KField {
                     anchors.right: parent.right
                     text: Math.round(panel.s.opacity * 100)
@@ -197,7 +198,7 @@ KPanel {
             }
         }
         Divider {}
-        Text { text: "Presets"; font.pixelSize: panel.fontSize; color: T.text; leftPadding: 16; topPadding: 12; bottomPadding: 12 }
+        Text { text: qsTr("Presets"); font.pixelSize: panel.fontSize; color: T.text; leftPadding: 16; topPadding: 12; bottomPadding: 12 }
         Divider {}
         Grid {
             columns: 3

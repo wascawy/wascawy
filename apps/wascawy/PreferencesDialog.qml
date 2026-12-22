@@ -83,12 +83,12 @@ Popup {
 
     contentItem: Column {
         spacing: 10
-        Text { text: "Preferences"; font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
-        Heading { text: "Cursor" }
+        Text { text: qsTr("Preferences"); font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
+        Heading { text: qsTr("Cursor") }
         Row {
             spacing: 6
             Repeater {
-                model: ["Brush Size", "Crosshair", "None", "System"]
+                model: [qsTr("Brush Size"), qsTr("Crosshair"), qsTr("None"), qsTr("System")]
                 Choice {
                     id: cursorChoice
                     required property int index
@@ -99,11 +99,11 @@ Popup {
                 }
             }
         }
-        Heading { text: "Freehand curve smoothing"; topPadding: 6 }
+        Heading { text: qsTr("Freehand curve smoothing"); topPadding: 6 }
         Row {
             spacing: 6
             Repeater {
-                model: ["Default", "Smooth", "Smoother", "Smoothest"]
+                model: [qsTr("Default"), qsTr("Smooth"), qsTr("Smoother"), qsTr("Smoothest")]
                 Choice {
                     id: smoothChoice
                     required property int index
@@ -114,11 +114,11 @@ Popup {
                 }
             }
         }
-        Heading { text: "Scale brush width with canvas zoom"; topPadding: 6 }
+        Heading { text: qsTr("Scale brush width with canvas zoom"); topPadding: 6 }
         Row {
             spacing: 6
-            Choice { label: "On"; chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
-            Choice { label: "Off"; chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
+            Choice { label: qsTr("On"); chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
+            Choice { label: qsTr("Off"); chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
         }
         Heading { text: qsTr("Language"); topPadding: 6 }
         Row {
@@ -140,7 +140,7 @@ Popup {
             width: 4 * 92 + 3 * 6
             height: 28
             DialogButton {
-                label: "Defaults"
+                label: qsTr("Defaults")
                 onClicked: {
                     dialog.cursorStyle = 3
                     dialog.smoothing = 0
@@ -151,9 +151,9 @@ Popup {
             Row {
                 spacing: 8
                 anchors.right: parent.right
-                DialogButton { label: "Cancel"; onClicked: dialog.close() }
+                DialogButton { label: qsTr("Cancel"); onClicked: dialog.close() }
                 DialogButton {
-                    label: "OK"
+                    label: qsTr("OK")
                     primary: true
                     onClicked: {
                         dialog.close()
