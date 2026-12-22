@@ -229,7 +229,7 @@
     </message>
     <message>
         <source>Rotate layer: drag around the center</source>
-        <translation type="unfinished"></translation>
+        <translation>Rotate layer: drag around the centre</translation>
     </message>
     <message>
         <source>Merge down</source>
@@ -305,14 +305,14 @@
     <name>LicenceSheet</name>
     <message>
         <source>Licenses</source>
-        <translation type="unfinished"></translation>
+        <translation>Licences</translation>
     </message>
 </context>
 <context>
     <name>Licences</name>
     <message>
         <source>The licenses file is missing from this build.</source>
-        <translation type="unfinished"></translation>
+        <translation>The licences file is missing from this build.</translation>
     </message>
 </context>
 <context>
@@ -336,7 +336,7 @@
     </message>
     <message>
         <source>Quit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quit</translation>
     </message>
     <message>
         <source>New</source>
@@ -468,7 +468,7 @@
     </message>
     <message>
         <source>Color Panel</source>
-        <translation type="unfinished"></translation>
+        <translation>Colour Panel</translation>
     </message>
     <message>
         <source>Brush Panel</source>
@@ -492,7 +492,7 @@
     </message>
     <message>
         <source>Licenses</source>
-        <translation type="unfinished"></translation>
+        <translation>Licences</translation>
     </message>
     <message>
         <source>File</source>
@@ -581,7 +581,7 @@
     </message>
     <message>
         <source>The .art decompressor and layout come from m1el&apos;s mischief-re (MIT). Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3). Help ▸ Licenses lists everything Wascawy is built with and its licenses.</source>
-        <translation type="unfinished"></translation>
+        <translation>The .art decompressor and layout come from m1el&apos;s mischief-re (MIT). Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3). Help ▸ Licences lists everything Wascawy is built with and its licences.</translation>
     </message>
     <message>
         <source>Mischief is a product of Made With Mischief, Inc. Wascawy is not affiliated with it and uses none of its code or assets.</source>
@@ -704,12 +704,12 @@
     <message>
         <source>About</source>
         <extracomment>macOS: a menu item starting or ending with this word goes into the application menu as About (About Wascawy). Use the word your translation of &quot;About Wascawy&quot; starts or ends with.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>About</translation>
     </message>
     <message>
         <source>Preference</source>
         <extracomment>macOS: a menu item starting with this word goes into the application menu as Preferences. Use the word your translation of &quot;Preferences…&quot; starts with.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Preference</translation>
     </message>
     <message>
         <source>Config</source>
@@ -734,7 +734,7 @@
     <message>
         <source>Quit</source>
         <extracomment>macOS: a menu item starting with this word goes into the application menu as Quit. Use the word your translation of &quot;Quit&quot; starts with.</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Quit</translation>
     </message>
     <message>
         <source>Exit</source>
@@ -778,7 +778,7 @@
     </message>
     <message>
         <source>Color picker</source>
-        <translation type="unfinished"></translation>
+        <translation>Colour picker</translation>
     </message>
     <message>
         <source>Shapes</source>
@@ -1012,7 +1012,7 @@
     </message>
     <message>
         <source>Color picker (I)</source>
-        <translation type="unfinished"></translation>
+        <translation>Colour picker (I)</translation>
     </message>
     <message>
         <source>Shapes (U)</source>
@@ -1028,7 +1028,7 @@
     </message>
     <message>
         <source>Ellipse from the center (Shift: circle)</source>
-        <translation type="unfinished"></translation>
+        <translation>Ellipse from the centre (Shift: circle)</translation>
     </message>
     <message>
         <source>Polyline: click points, double-click or Return to finish</source>
