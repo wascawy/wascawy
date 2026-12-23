@@ -107,6 +107,9 @@ function(wascawy_add_shaders target)
             shaders/layer.vert shaders/layer.frag)
 endfunction()
 
+# The copyright line macOS's Get Info and Windows Explorer show.
+set(WASCAWY_COPYRIGHT "Copyright © 2026 Wascawy contributors. MPL-2.0.")
+
 # The icon: macOS bundle icon, Windows resource, PNGs for Qt's window icon.
 # Regenerate them from icons/wascawy.svg with icons/make-icons.sh.
 set(APP_ICON_SOURCES)
@@ -181,7 +184,8 @@ set_target_properties(wascawy PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME Wascawy
     MACOSX_BUNDLE_GUI_IDENTIFIER io.github.wascawy.Wascawy
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-    MACOSX_BUNDLE_BUNDLE_VERSION ${BUILD_NUMBER})
+    MACOSX_BUNDLE_BUNDLE_VERSION ${BUILD_NUMBER}
+    MACOSX_BUNDLE_COPYRIGHT "${WASCAWY_COPYRIGHT}")
 if(MACOS)
     set_target_properties(wascawy PROPERTIES
         MACOSX_BUNDLE_ICON_FILE wascawy.icns
