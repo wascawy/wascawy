@@ -1,0 +1,15 @@
+# Dependabot version updates: GitHub Actions only, once a month, as one PR.
+# Cargo crates get security updates only (switched on in the repository's
+# settings): a Cargo.lock change also needs packaging/flatpak/cargo-sources.py
+# run and its output committed, which Dependabot can't do.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: CI

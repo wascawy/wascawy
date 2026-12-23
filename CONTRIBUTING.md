@@ -66,6 +66,11 @@ cargo test && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt
 ctest --test-dir target/wascawy-build --output-on-failure
 ```
 
+If your change touches `Cargo.lock` (a new or updated crate), run
+`python3 packaging/flatpak/cargo-sources.py` and commit the
+`cargo-sources.json` it writes: the Flatpak builds offline from it, and
+CI checks it matches. That includes Dependabot's security updates.
+
 If you change the renderer, also run `apps/wascawy/compare-samples.sh
 --check`: drawing must stay identical to a full redraw and as close as
 before to Mischief's exports.
