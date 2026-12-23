@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Manual runs (Actions tab or `gh workflow run ci.yml --ref <branch>`)
-  # and the weekly run also build and test on macOS, which costs 10x the
-  # minutes. Weekly catches Metal-specific regressions on main.
+  # Manual runs: Actions tab or `gh workflow run ci.yml --ref <branch>`.
+  # The weekly run catches breakage from new runner images or Homebrew's
+  # Qt in weeks with no commits.
   workflow_dispatch:
   schedule:
     - cron: '0 4 * * 1' # Mondays, 04:00 UTC
@@ -82,7 +82,6 @@ jobs:
 
   macos:
     name: macOS build and test
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
