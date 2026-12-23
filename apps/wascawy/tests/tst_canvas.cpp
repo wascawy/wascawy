@@ -241,6 +241,7 @@ private slots:
         m_canvas->setCursorStyle(3);
         m_canvas->setSmoothing(0);
         m_canvas->setScaleBrushWithZoom(false);
+        m_canvas->setPressureCurve({});
         m_canvas->setMode(0);
         m_canvas->newDocument();
         m_canvas->setShapeKind(1);
@@ -743,6 +744,78 @@ private slots:
         m_canvas->newDocument();
         QCOMPARE(m_canvas->smoothing(), 2);
         m_canvas->setSmoothing(0);
+    }
+
+    // The pressure curve maps pen pressure before the stroke is recorded;
+    // mouse strokes keep pressure 1, and with no curve pen pressure is
+    // recorded exactly as it came.
+    void pressureCurveMapsPenPressureOnly()
+    {
+        QPointingDevice pen(QStringLiteral("test pen"), 1, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+                            QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+        std::vector<QPoint> path;
+        std::vector<float> raw;
+        for (int i = 0; i <= 30; ++i) {
+            path.emplace_back(60 + 9 * i, 150 + int(40 * std::sin(i * 0.2)));
+            raw.push_back(0.1f + 0.8f * float(i) / 30);
+        }
+        auto penStroke = [&] {
+            auto send = [&](QEvent::Type type, size_t i) {
+                const QPointF p(path[i]), g = m_win->mapToGlobal(p);
+                const Qt::MouseButtons held = type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton;
+                QTabletEvent e(type, &pen, p, g, raw[i], 0, 0, 0, 0, 0, {}, Qt::LeftButton, held);
+                QCoreApplication::sendEvent(m_win, &e);
+            };
+            send(QEvent::TabletPress, 0);
+            for (size_t i = 1; i < path.size(); ++i)
+                send(QEvent::TabletMove, i);
+            send(QEvent::TabletRelease, path.size() - 1); // repeats the last point
+        };
+        auto mouseStroke = [&] {
+            press(path[0]);
+            for (size_t i = 1; i < path.size(); ++i)
+                move(path[i]);
+            release(path.back());
+        };
+        // A reference drawn with pressure f(raw).
+        auto reference = [&](auto f) {
+            auto e = wy::new_editor();
+            e->set_tool(ed().tool());
+            e->set_smoothing(4);
+            e->begin_stroke(toXf(view()), float(out(path[0]).x()), float(out(path[0]).y()), f(raw[0]));
+            for (size_t i = 1; i < path.size(); ++i)
+                e->add_sample(float(out(path[i]).x()), float(out(path[i]).y()), f(raw[i]));
+            e->end_stroke();
+            return e;
+        };
+        const auto unchanged = [](float p) { return p; };
+
+        // No curve: exactly the raw pressure.
+        penStroke();
+        QCOMPARE(geometryDiff(ed(), *reference(unchanged)), 0.0);
+        m_canvas->newDocument();
+
+        // A curve that never reaches full output, so mouse pressure 1
+        // shows whether it was mapped.
+        const std::vector<float> points{0, 0, 0.5f, 0.4f, 1, 0.5f};
+        m_canvas->setPressureCurve({0, 0, 0.5, 0.4, 1, 0.5});
+        const rust::Vec<float> table = wy::pressure_curve_table(rust::Slice<const float>(points.data(), points.size()));
+        const auto mapped = [&](float p) { return wy::map_pressure(rust::Slice<const float>(table.data(), table.size()), p); };
+        QVERIFY(std::abs(mapped(1.0f) - 0.5f) < 1e-6);
+        penStroke();
+        QCOMPARE(geometryDiff(ed(), *reference(mapped)), 0.0);
+        QVERIFY(geometryDiff(ed(), *reference(unchanged)) > 0.1);
+        m_canvas->newDocument();
+
+        mouseStroke();
+        QCOMPARE(geometryDiff(ed(), *reference([](float) { return 1.0f; })), 0.0);
+        m_canvas->newDocument();
+
+        // A new drawing keeps the curve; an empty list clears it.
+        QCOMPARE(m_canvas->pressureCurve().size(), 6);
+        m_canvas->setPressureCurve({});
+        penStroke();
+        QCOMPARE(geometryDiff(ed(), *reference(unchanged)), 0.0);
     }
 
     // The cursor preference applies while drawing (brush and shapes); the
