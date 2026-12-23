@@ -1,0 +1,16 @@
+name: Feature request
+description: Something Mischief does that Wascawy doesn't yet, or a new idea
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: If it's something Mischief does, say how it works there.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it would let you do.

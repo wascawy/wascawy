@@ -1,7 +1,6 @@
 # Mischief reverse-engineering notes
 
-Target: Mischief 2.1.5 (`com.madewithmischief.mischief`), x86_64 Mach-O,
-SHA-256 `5c45fab269fd7da6dbe0e0b2434813b5a39521d90f35431a7483e532cef199c6`.
+Target: Mischief 2.1.5 (`com.madewithmischief.mischief`), x86_64 Mach-O.
 Tools: `nm`/`c++filt` for symbols; Ghidra 12.2 via REA for decompiling.
 
 These notes describe **behavior in our own words** so it can be
@@ -37,13 +36,13 @@ Labels: **observed** = read directly from code or strings;
 ## File compression (observed)
 
 `.art` bodies are **standard LZMA1** (lc=3, lp=0, pb=2) via the LZMA SDK
-(`LzmaCompress`/`LzmaUncompress`, used by `gfxCompressByteStream` at
-`0x1000b7d80` and `gfxDecompressByteStream` at `0x1000b7ff0`). Python's
-`lzma` decodes the sample with a synthetic header. See `art-format.md`.
+(`LzmaCompress`/`LzmaUncompress`, used by `gfxCompressByteStream` and
+`gfxDecompressByteStream`). Python's `lzma` decodes the sample with a
+synthetic header. See `art-format.md`.
 
 ## Brush size curve (observed)
 
-`BrushSizeCurve` (`0x100068b40`) maps the size slider `x` in 0..1 to a width:
+`BrushSizeCurve` maps the size slider `x` in 0..1 to a width:
 
 | x | width |
 |---|---|
@@ -52,9 +51,9 @@ Labels: **observed** = read directly from code or strings;
 | (0.05, 0.08) | 2 |
 | otherwise | 2^(6x + 1), so 2..128 |
 
-`InverseBrushSizeCurve` (`0x100068bb0`) is approximately
+`InverseBrushSizeCurve` is approximately
 `(log2(0.984375·w + 2) − 1) / 6`. It is not an exact inverse of the
-above (the 0.984375 = 63/64 factor). `ZoomPenWidth` (`0x100020250`) clamps
+above (the 0.984375 = 63/64 factor). `ZoomPenWidth` clamps
 the pen width to 2..128.
 
 ## Rendering model
@@ -63,14 +62,14 @@ the pen width to 2..128.
 
 Mischief is a **GPU vector renderer**, not a pixel painter. Each operation
 (stroke, shape, image) is turned into triangles in per-layer vertex buffers
-(`gfxAddDrawingOpToLayerVBO`, `0x1000ffa20`), and every frame redraws them
+(`gfxAddDrawingOpToLayerVBO`), and every frame redraws them
 through pen shaders. Cell geometry depends on the zoom scale, so strokes
 stay sharp at any zoom (inferred: geometry is rebuilt when zoom changes
 enough; unknown: the exact trigger).
 
 ### Stroke centerline (observed)
 
-`GetVexelFromPointList` (`0x100038360`) turns consecutive recorded points
+`GetVexelFromPointList` turns consecutive recorded points
 into **cubic Bézier segments** ("vexels") of (x, y, pressure):
 
 - Segments shorter than 11 units are straight (control points = endpoints).
@@ -80,14 +79,13 @@ into **cubic Bézier segments** ("vexels") of (x, y, pressure):
 - If the turn into the next segment has direction dot product < 0.2, the
   point is a corner and isn't smoothed.
 
-`gfxTessellatePointList` (`0x100038260`) / `TessellateVexel`
-(`0x100038710`) flatten the curves with a tolerance of
-`max(0.25 / scale, 0.0002)` where `scale` is the current zoom scale
-(observed in `MakeCellVertices`).
+`gfxTessellatePointList` / `TessellateVexel` flatten the curves with a
+tolerance of `max(0.25 / scale, 0.0002)` where `scale` is the current
+zoom scale (observed in `MakeCellVertices`).
 
 ### Input smoothing: `CurveFitPointList` (observed)
 
-`CurveFitPointList` (`0x100038b90`) rewrites a stroke's point list in place.
+`CurveFitPointList` rewrites a stroke's point list in place.
 It is called from `gfxUpdateDrawing` (while drawing) and
 `gfxFinalizeDrawing` (at pen-up), so it shapes what is stored in the file.
 
@@ -128,7 +126,7 @@ Unknown: what `gfxUpdateDrawing` does to raw input first.
 
 | `kind` | Shader | Cells |
 |---|---|---|
-| 0 | marker | Line cells along the stroke plus square corner cells (`MakeMarkerCellVertices`, `0x100104250`, not yet read) |
+| 0 | marker | Line cells along the stroke plus square corner cells (`MakeMarkerCellVertices`, not yet read) |
 | 1 | pencil | Axis-aligned square stamps along the centerline |
 | 2 | marker | Chisel/calligraphy nib on a fixed 45° diagonal (see "Chisel pen") |
 
@@ -192,10 +190,9 @@ are interpolated linearly between points.
   2⁻¹⁵ = `VBO_Z_BAND_INCREMENT`) and writes depth `zOffset + density ×
   band`. With a depth test, overlapping parts of one stroke keep the
   denser fragment instead of blending twice. Inferred: depth test is
-  `GREATER` or similar; unknown: confirm in `RenderDrawingOperation`
-  (`0x100103a80`).
+  `GREATER` or similar; unknown: confirm in `RenderDrawingOperation`.
 
-### Blending (observed, `SetOpenGLColorAndBlendState`, `0x1001038b0`)
+### Blending (observed, `SetOpenGLColorAndBlendState`)
 
 - Pen: vertex color premultiplied by alpha; blend `ADD` with
   `(ONE, ONE_MINUS_SRC_ALPHA)` (premultiplied "over").
@@ -344,10 +341,9 @@ rectangle by centre and size in that layer, through the pen transform.
   the display order (as merged layers do) and clear appends a cut
   covering the whole layer.
 
-**Selections** (`_gfxCopySelection` `0x100069550`, `_gfxCutSelection`
-`0x1000699d0`, `_gfxPasteSelection` `0x100069ac0`, the selection-transform
-trio at `0x10006a470`…, and `_appProcessMouseDown`/`Motion`/`MouseUp` tool
-cases 0 and 15):
+**Selections** (`_gfxCopySelection`, `_gfxCutSelection`,
+`_gfxPasteSelection`, the selection-transform functions, and
+`_appProcessMouseDown`/`Motion`/`MouseUp` tool cases 0 and 15):
 
 - The marquee (tool 0) is a rectangle in window coordinates: press sets a
   corner, drags set the size (Shift makes it square, keeping the signs),
@@ -619,9 +615,9 @@ Dialogs:
 
 ## Not yet examined
 
-- `ReadOpFromByteStream` (`0x10002dfa0`, ~30k chars decompiled): confirm
+- `ReadOpFromByteStream` (a long function): confirm
   action layouts, `0x08`, `0x03` vs `0x04`.
-- `ReadCanvasFromByteStream` (`0x10002ceb0`): header and unknown fields.
+- `ReadCanvasFromByteStream`: header and unknown fields.
 - `MakeMarkerCellVertices`, `RenderDrawingOperation`, `RenderDrawingLayer`,
   `RenderCanvasLayer`, `RenderCanvasPaper`, `GetPaperTexture`: depth setup,
   layer compositing, paper.
