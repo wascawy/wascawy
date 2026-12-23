@@ -1,0 +1,53 @@
+name: Bug report
+description: Something doesn't work, crashes, or a drawing looks wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Wascawy is an alpha, looked after in spare time, so replies can take a while.
+        Security problems: please don't use an issue; see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Wascawy version
+      description: From Help ▸ About (or the app menu on macOS), including the build number.
+      placeholder: 0.1.0 (build 70)
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS
+        - Windows
+        - Linux (Flatpak)
+        - Linux (built from source)
+        - Android
+        - iPadOS
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and input device
+      description: OS version, and the pen or tablet if it matters.
+      placeholder: macOS 26.2, Sidecar iPad with Apple Pencil
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1. Open the attached drawing
+        2. Zoom in on the top left
+        3. The pencil strokes disappear
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: |
+        If a drawing opens or looks wrong, attach the .art file if you're happy to share it (zip it first: GitHub doesn't accept .art), ideally with Mischief's export of it. Screenshots help too.

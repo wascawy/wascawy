@@ -21,6 +21,29 @@ Wascawy should work on macOS, Linux and probably Windows (I have briefly checked
 
 The app ID is `io.github.wascawy.Wascawy`.
 
+## Download
+
+Builds for macOS, Windows and Linux are on the
+[Releases](https://github.com/wascawy/wascawy/releases) page:
+
+- macOS: a `.dmg`, signed and notarised by Apple.
+- Windows: a portable `.zip`. It isn't signed yet, so Windows SmartScreen
+  may warn you before it runs.
+- Linux: a Flatpak bundle (`flatpak install --user <file>.flatpak`).
+
+`SHA256SUMS` lists each file's checksum.
+
+## Status and support
+
+Wascawy is in **alpha** and is a personal project, supported on a best-effort
+basis. Expect rough edges, and keep copies of any drawings you care about.
+
+- Found a bug, or a drawing that opens or looks wrong? Please
+  [open an issue](https://github.com/wascawy/wascawy/issues/new/choose).
+- Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+- Security problems: see [SECURITY.md](SECURITY.md); please don't open a
+  public issue.
+
 ## Platforms
 
 | Platform | Status | How to build | Installation |
