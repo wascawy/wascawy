@@ -20,13 +20,13 @@
 
   <description>
     <p>
-      Wascawy is a drawing app with an infinite canvas. It allows you to
+      Wascawy is a drawing app with an infinite canvas, allowing you to
       zoom in or out as far as you like and keep drawing.
-      Strokes follow your pen’s pressure and stay sharp at any zoom.
+      Pressure-sensitive lines are rendered sharply at any zoom.
     </p>
     <p>
-      It is a remake of the Mischief drawing app. It opens and saves Mischief’s
-      .art files and works with pen tablets.
+      Wascawy is a remake of the Mischief drawing app. It opens and saves
+      Mischief’s .art files and works with pen tablets.
     </p>
     <ul>
       <li>Marker, pencil, chisel and eraser brushes with pressure</li>
