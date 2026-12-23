@@ -332,10 +332,15 @@ To release a version:
    builds the artefacts and makes a **draft** release for that commit,
    with `SHA256SUMS` and the metainfo entry as its notes. Only people
    with write access see drafts.
-5. Check the draft (download and try the files), then publish it on
-   GitHub. Publishing creates the tag `vX.Y.Z` on the commit the files
-   were built from. Published releases are never changed: fix problems in
-   a new version.
+5. Check the draft (download and try the files).
+6. Before publishing, make sure the entry's `date` is the day you'll
+   publish: `bump-version.py` set it to the day of the bump, and software
+   centres show it. If it's older, change it in a small pull request,
+   merge, and rebuild the draft (below).
+7. Publish the draft on GitHub. Publishing creates the tag `vX.Y.Z` on
+   the commit the files were built from, and GitHub shows the publish
+   date. Published releases are never changed: fix problems in a new
+   version.
 
 To fix something before publishing, merge the fix to `main`, then rebuild
 the draft from main's latest commit: `gh workflow run release.yml --ref
@@ -356,8 +361,8 @@ any pull request that changes the release workflow, `mac-package.sh` or
 `packaging/release-notes.py`. The files are the run's artifact
 `wascawy-X.Y.Z-release`.
 
-While the repository is private, only its collaborators can download a
-release's files.
+Anyone can download a published release's files; drafts are visible
+only to people with write access.
 
 The macOS .dmg is signed ad hoc unless these repository secrets are set
 (Settings → Secrets and variables → Actions); then it's signed with the
