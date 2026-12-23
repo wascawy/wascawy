@@ -122,6 +122,53 @@ Popup {
             Choice { label: qsTr("On"); chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
             Choice { label: qsTr("Off"); chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
         }
+        // TEMPORARY (pressure curve, step 3): checks that the dialog gets
+        // raw pen pressure on each platform. Replaced by the curve editor;
+        // not translated on purpose.
+        Heading { text: "Pen pressure check"; topPadding: 6 }
+        Rectangle {
+            width: 300
+            height: 130
+            color: T.field
+            border.color: T.panelBorder
+            radius: 4
+            Canvas {
+                id: probeTrail
+                anchors.fill: parent
+                property var dots: []
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.fillStyle = T.text
+                    for (const d of dots) {
+                        ctx.beginPath()
+                        ctx.arc(d.x, d.y, 0.5 + 6 * d.p, 0, 2 * Math.PI)
+                        ctx.fill()
+                    }
+                }
+            }
+            PenPad {
+                id: probe
+                anchors.fill: parent
+                onSample: (x, y, p, phase) => {
+                    if (phase === 2)
+                        return
+                    probeTrail.dots.push({x: x, y: y, p: p})
+                    probeTrail.requestPaint()
+                }
+            }
+        }
+        Text {
+            color: T.text
+            font.pixelSize: 12
+            text: "pressure " + probe.pressure.toFixed(3) + " · peak " + probe.peak.toFixed(3) + " · "
+                  + ["no input yet", "tablet events", "mouse + native macOS pen", "mouse or touch (pressure 1)"][probe.source]
+                  + " · " + probe.samples + " samples"
+        }
+        DialogButton {
+            label: "Clear check"
+            onClicked: { probe.resetPeak(); probeTrail.dots = []; probeTrail.requestPaint() }
+        }
         Heading { text: qsTr("Language"); topPadding: 6 }
         Row {
             id: languageRow

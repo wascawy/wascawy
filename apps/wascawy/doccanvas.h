@@ -277,8 +277,8 @@ private:
     void pointer(Phase phase, QPointF itemPos, qreal pressure, bool navigate = false);
     // Pen pressure through the pressure curve.
     qreal penPressure(qreal raw) const;
-    // A mouse event's pressure: pen input that arrives as mouse events has
-    // native macOS pressure (mapped like the pen's); otherwise 1.
+    // A mouse event's pressure: native macOS pressure if there is one
+    // (mapped like the pen's when macOS flags it as pen input), else 1.
     qreal mousePressure(const QMouseEvent *e) const;
     bool handleWindowTablet(QTabletEvent *e);
     // Drops the pointer drag under way (a stroke, shape or layer preview)
