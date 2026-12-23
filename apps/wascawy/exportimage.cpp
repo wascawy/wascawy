@@ -4,6 +4,7 @@
 
 #include "exportimage.h"
 
+#include <QCoreApplication>
 #include <QOffscreenSurface>
 #include <rhi/qrhi.h>
 
@@ -35,12 +36,12 @@ QImage renderSceneImage(rust::Box<wy::Scene> scene, const Affine2 *canvasToOutpu
     std::unique_ptr<QRhi> rhi;
     rhi = createOffscreenRhi(&surface);
     if (!rhi) {
-        *error = QStringLiteral("Couldn't create a GPU context");
+        *error = QCoreApplication::translate("ExportImage", "Couldn't create a GPU context");
         return {};
     }
     const int maxSize = rhi->resourceLimit(QRhi::TextureSizeMax);
     if (size.isEmpty() || size.width() > maxSize || size.height() > maxSize) {
-        *error = QStringLiteral("The image can be at most %1 × %1 pixels").arg(maxSize);
+        *error = QCoreApplication::translate("ExportImage", "The image can be at most %1 × %1 pixels").arg(maxSize);
         return {};
     }
 
@@ -48,7 +49,7 @@ QImage renderSceneImage(rust::Box<wy::Scene> scene, const Affine2 *canvasToOutpu
                                                      QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
     std::unique_ptr<QRhiRenderBuffer> ds(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
     if (!tex->create() || !ds->create()) {
-        *error = QStringLiteral("Not enough GPU memory for a %1 × %2 image").arg(size.width()).arg(size.height());
+        *error = QCoreApplication::translate("ExportImage", "Not enough GPU memory for a %1 × %2 image").arg(size.width()).arg(size.height());
         return {};
     }
     QRhiTextureRenderTargetDescription desc{QRhiColorAttachment(tex.get())};

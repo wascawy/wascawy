@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "theme.js" as T
+import "numbers.js" as Numbers
 
 // File ▸ Export, first step: the image size, like Mischief's Export
 // Document Size dialog (SketchImageWidth.nib): pixels, or inches at a
@@ -34,11 +35,11 @@ Popup {
         open()
     }
     function shown(px) {
-        return inches ? (px / resolution).toFixed(2) : String(px)
+        return inches ? Numbers.text(px / resolution, 2) : String(px)
     }
     // A width or height typed in the current units.
     function setSide(text, side) {
-        const v = Number(text)
+        const v = Numbers.parse(text)
         if (!(v > 0))
             return
         const px = inches ? v * resolution : v
@@ -73,12 +74,13 @@ Popup {
         property string label
         property bool chosen
         signal clicked()
-        width: 80
+        // Wider for a longer label (translations).
+        width: Math.max(80, choiceText.implicitWidth + 16)
         height: 26
         radius: 4
         color: chosen ? T.selectedFill : T.button
         border.color: chosen ? T.accent : T.buttonBorder
-        Text { anchors.centerIn: parent; text: choice.label; font.pixelSize: 13; color: T.text }
+        Text { id: choiceText; anchors.centerIn: parent; text: choice.label; font.pixelSize: 13; color: T.text }
         MouseArea { anchors.fill: parent; onClicked: choice.clicked() }
     }
 
@@ -87,60 +89,60 @@ Popup {
         property string label
         property bool primary: false
         signal clicked()
-        width: 90
+        width: Math.max(90, buttonText.implicitWidth + 24)
         height: 28
         radius: 5
         color: primary ? (area.pressed ? Qt.darker(T.accent, 1.15) : T.accent) : (area.pressed ? T.tab : T.button)
         border.color: primary ? Qt.darker(T.accent, 1.2) : T.buttonBorder
-        Text { anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
+        Text { id: buttonText; anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
         MouseArea { id: area; anchors.fill: parent; onClicked: button.clicked() }
     }
 
     contentItem: Column {
         spacing: 12
-        Text { text: "Export Image"; font.pixelSize: 17; font.bold: true; color: T.text }
+        Text { text: qsTr("Export Image"); font.pixelSize: 17; font.bold: true; color: T.text }
         Row {
             spacing: 6
-            Choice { label: "Pixels"; chosen: !dialog.inches; onClicked: dialog.inches = false }
-            Choice { label: "Inches"; chosen: dialog.inches; onClicked: dialog.inches = true }
+            Choice { label: qsTr("Pixels"); chosen: !dialog.inches; onClicked: dialog.inches = false }
+            Choice { label: qsTr("Inches"); chosen: dialog.inches; onClicked: dialog.inches = true }
         }
         Grid {
             columns: 3
             columnSpacing: 10
             rowSpacing: 8
-            Label { text: "Width:" }
+            Label { text: qsTr("Width:") }
             Field {
                 id: widthField
                 text: dialog.shown(dialog.pixelWidth)
                 onEditingFinished: dialog.setSide(text, dialog.windowSize.width)
             }
-            Label { text: dialog.inches ? "in" : "px" }
-            Label { text: "Height:" }
+            Label { text: dialog.inches ? qsTranslate("Units", "in", "inches") : qsTranslate("Units", "px", "pixels") }
+            Label { text: qsTr("Height:") }
             Field {
                 id: heightField
                 text: dialog.shown(dialog.pixelHeight)
                 onEditingFinished: dialog.setSide(text, dialog.windowSize.height)
             }
-            Label { text: dialog.inches ? "in" : "px" }
-            Label { text: "Resolution:"; visible: dialog.inches }
+            Label { text: dialog.inches ? qsTranslate("Units", "in", "inches") : qsTranslate("Units", "px", "pixels") }
+            Label { text: qsTr("Resolution:"); visible: dialog.inches }
             Field {
                 visible: dialog.inches
-                text: String(dialog.resolution)
-                onEditingFinished: if (Number(text) > 0) dialog.resolution = Number(text)
+                text: Numbers.text(dialog.resolution, 2, true)
+                onEditingFinished: if (Numbers.parse(text) > 0) dialog.resolution = Numbers.parse(text)
             }
-            Label { text: "pixels/inch"; visible: dialog.inches }
+            Label { text: qsTr("pixels/inch"); visible: dialog.inches }
         }
         Label {
             visible: dialog.inches
-            text: dialog.pixelWidth + " × " + dialog.pixelHeight + " pixels"
+            text: qsTr("%1 × %2 pixels").arg(dialog.pixelWidth).arg(dialog.pixelHeight)
             color: "#6a6966"
         }
         Row {
             spacing: 8
             anchors.right: parent.right
-            DialogButton { label: "Cancel"; onClicked: dialog.close() }
+            DialogButton { label: qsTr("Cancel"); onClicked: dialog.close() }
             DialogButton {
-                label: "Next…"
+                label: qsTr("Next…")
                 primary: true
                 onClicked: {
                     // Take a value still being typed.

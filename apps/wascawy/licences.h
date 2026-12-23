@@ -23,7 +23,7 @@ public:
     {
         QFile file(QStringLiteral(":/LICENCES.txt"));
         if (!file.open(QIODevice::ReadOnly))
-            return QStringLiteral("The licences file is missing from this build.");
+            return tr("The licenses file is missing from this build.");
         return QString::fromUtf8(file.readAll());
     }
 };

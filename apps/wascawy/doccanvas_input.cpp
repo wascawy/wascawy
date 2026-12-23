@@ -66,7 +66,7 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
         }
         if (m_drag == Drag::Layer) {
             if (!activeLayerVisible()) { // Mischief refuses too
-                flashStatus(kHiddenLayer);
+                flashStatus(hiddenLayerText());
                 m_drag = Drag::None;
                 return;
             }

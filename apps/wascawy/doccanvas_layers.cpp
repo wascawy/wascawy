@@ -87,7 +87,7 @@ void DocCanvas::clearActiveLayer()
     if (m_editor->clear_active_layer())
         edited();
     else
-        flashStatus(kHiddenLayer);
+        flashStatus(hiddenLayerText());
 }
 
 void DocCanvas::clearCanvas()
@@ -108,7 +108,7 @@ void DocCanvas::mergeActiveLayerDown()
     if (m_editor->merge_active_layer_down())
         edited();
     else
-        flashStatus(kHiddenLayer);
+        flashStatus(hiddenLayerText());
 }
 
 QVariantList DocCanvas::pins() const
@@ -133,11 +133,12 @@ void DocCanvas::goToPin(int index)
 void DocCanvas::addPin()
 {
     const QPointF c = outputCentre();
+    // English, as Mischief names them: the name is saved in the file.
     const QString name = QStringLiteral("Pin %1").arg(m_editor->pins().size() + 1);
     if (m_editor->add_pin(name.toStdString(), toXf(Affine2::translate(-c.x(), -c.y()) * view())))
         edited();
     else
-        setStatus(QStringLiteral("This file's format (Mischief 2.0) can't store pins"));
+        setStatus(tr("This file's format (Mischief 2.0) can't store pins"));
 }
 
 void DocCanvas::removePin(int index)
@@ -175,5 +176,5 @@ void DocCanvas::transformLayer(const Affine2 &xf, double zoomScale)
     if (m_editor->transform_active_layer(toXf(view()), toXf(xf), float(zoomScale)))
         edited();
     else
-        flashStatus(kHiddenLayer);
+        flashStatus(hiddenLayerText());
 }

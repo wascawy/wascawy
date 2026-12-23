@@ -6,6 +6,7 @@ import QtQuick
 import "theme.js" as T
 import "icons.js" as Icons
 import "presets.js" as Presets
+import "numbers.js" as Numbers
 
 // Brushes and erasers: six slots each. Compact: slots plus size and
 // opacity buttons. Full: preview, size range and opacity, slots, presets.
@@ -14,7 +15,11 @@ KPanel {
     required property var app
     readonly property var s: app.slot
 
-    function sizeText(px) { return px < 10 ? Math.round(px * 10) / 10 : Math.round(px) }
+    // A brush size: one decimal place below 10 px, in the system's format.
+    function sizeText(px) {
+        const v = px < 10 ? Math.round(px * 10) / 10 : Math.round(px)
+        return Numbers.text(v, 1, true)
+    }
 
     component Tab: Rectangle {
         id: tab
@@ -101,12 +106,13 @@ KPanel {
             spacing: 10
             ValueButton {
                 id: sizeButton
-                label: panel.sizeText(panel.s.size) + " px"
+                label: qsTranslate("Units", "%1 px").arg(panel.sizeText(panel.s.size))
                 onClicked: app.toggleFlyout(sizeButton, "size")
             }
             ValueButton {
                 id: opacityButton
-                label: Math.round(panel.s.opacity * 100) + " %"
+                //: A percentage, as on the brush panel's opacity button.
+                label: qsTr("%1 %").arg(Math.round(panel.s.opacity * 100))
                 onClicked: app.toggleFlyout(opacityButton, "opacity")
             }
         }
@@ -117,8 +123,8 @@ KPanel {
         visible: panel.expanded
         width: 372
         Row {
-            Tab { width: 186; active: !app.erasing; icon: Icons.brush; label: "Brushes"; onClicked: app.erasing = false }
-            Tab { width: 186; active: app.erasing; icon: Icons.eraser; label: "Erasers"; onClicked: app.erasing = true }
+            Tab { width: 186; active: !app.erasing; icon: Icons.brush; label: qsTr("Brushes"); onClicked: app.erasing = false }
+            Tab { width: 186; active: app.erasing; icon: Icons.eraser; label: qsTr("Erasers"); onClicked: app.erasing = true }
         }
         Column {
             padding: 16
@@ -139,17 +145,17 @@ KPanel {
             Item {
                 width: 340
                 height: 30
-                Text { text: "Size:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: qsTr("Size:"); font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                 Row {
                     anchors.right: parent.right
                     spacing: 8
                     KField {
                         text: panel.sizeText(panel.s.size * (1 - panel.s.sizeMin))
-                        onCommitted: v => app.setMinSize(Number(v))
+                        onCommitted: v => app.setMinSize(Numbers.parse(v))
                     }
                     KField {
                         text: panel.sizeText(panel.s.size)
-                        onCommitted: v => app.updateSlot({ size: Math.max(0.5, Number(v) || panel.s.size) })
+                        onCommitted: v => app.updateSlot({ size: Math.max(0.5, Numbers.parse(v) || panel.s.size) })
                     }
                 }
             }
@@ -165,11 +171,11 @@ KPanel {
             Item {
                 width: 340
                 height: 30
-                Text { text: "Opacity:"; font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: qsTr("Opacity:"); font.pixelSize: panel.fontSize; color: T.text; anchors.verticalCenter: parent.verticalCenter }
                 KField {
                     anchors.right: parent.right
                     text: Math.round(panel.s.opacity * 100)
-                    onCommitted: v => app.updateSlot({ opacity: Math.max(0.01, Math.min(1, Number(v) / 100)) })
+                    onCommitted: v => { const n = Numbers.parse(v); if (!isNaN(n)) app.updateSlot({ opacity: Math.max(0.01, Math.min(1, n / 100)) }) }
                 }
             }
             KSlider {
@@ -197,7 +203,7 @@ KPanel {
             }
         }
         Divider {}
-        Text { text: "Presets"; font.pixelSize: panel.fontSize; color: T.text; leftPadding: 16; topPadding: 12; bottomPadding: 12 }
+        Text { text: qsTr("Presets"); font.pixelSize: panel.fontSize; color: T.text; leftPadding: 16; topPadding: 12; bottomPadding: 12 }
         Divider {}
         Grid {
             columns: 3

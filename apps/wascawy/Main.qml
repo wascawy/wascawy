@@ -24,7 +24,10 @@ ApplicationWindow {
     height: 900
     visible: true
     color: "white"
-    title: canvas.documentName + (canvas.modified ? " — Edited" : "")
+    //: The window title of a drawing with unsaved changes; %1 is its name.
+    title: canvas.modified ? qsTr("%1 — Edited").arg(docName) : docName
+    // The drawing's name; a new one is "Untitled" (DocCanvas::documentName).
+    readonly property string docName: canvas.documentName || qsTr("Untitled")
     // Window ▸ Activate Window Opacity: a see-through window for tracing
     // what's behind it (Mischief: setAlphaValue:, 0.4 to 1 in steps of
     // 0.05). Not every desktop supports it (Wayland doesn't).
@@ -421,49 +424,49 @@ ApplicationWindow {
     // Menu commands. Their shortcuts are registered by the Actions
     // themselves, so they work whether or not a menu bar is shown.
     readonly property bool macOS: Qt.platform.os === "osx"
-    Action { id: aboutAction; text: "About Wascawy"; onTriggered: aboutDialog.open() }
+    Action { id: aboutAction; text: qsTr("About Wascawy"); onTriggered: aboutDialog.open() }
     // On macOS Qt moves this to the application menu (by its text).
     Action {
-        id: preferencesAction; text: "Preferences…"; shortcut: "Ctrl+K"
-        onTriggered: preferencesDialog.show(prefs.cursor, prefs.smoothing, prefs.scaleBrushWithZoom)
+        id: preferencesAction; text: qsTr("Preferences…"); shortcut: "Ctrl+K"
+        onTriggered: preferencesDialog.show(prefs.cursor, prefs.smoothing, prefs.scaleBrushWithZoom, translations.language)
     }
-    Action { id: quitAction; text: "Quit"; shortcut: StandardKey.Quit; onTriggered: app.quit() }
-    Action { id: newAction; text: "New"; shortcut: StandardKey.New; onTriggered: app.confirmUnsaved(() => canvas.newDocument()) }
-    Action { id: openAction; text: "Open…"; shortcut: StandardKey.Open; onTriggered: app.confirmUnsaved(() => openDialog.open()) }
-    Action { id: saveAction; text: "Save"; shortcut: StandardKey.Save; onTriggered: app.save() }
-    Action { id: saveAsAction; text: "Save As…"; shortcut: StandardKey.SaveAs; onTriggered: saveDialog.open() }
+    Action { id: quitAction; text: qsTr("Quit"); shortcut: StandardKey.Quit; onTriggered: app.quit() }
+    Action { id: newAction; text: qsTr("New"); shortcut: StandardKey.New; onTriggered: app.confirmUnsaved(() => canvas.newDocument()) }
+    Action { id: openAction; text: qsTr("Open…"); shortcut: StandardKey.Open; onTriggered: app.confirmUnsaved(() => openDialog.open()) }
+    Action { id: saveAction; text: qsTr("Save"); shortcut: StandardKey.Save; onTriggered: app.save() }
+    Action { id: saveAsAction; text: qsTr("Save As…"); shortcut: StandardKey.SaveAs; onTriggered: saveDialog.open() }
     Action {
-        id: saveSelectionAction; text: "Save Selection As…"
+        id: saveSelectionAction; text: qsTr("Save Selection As…")
         enabled: canvas.selection.length > 0 && !canvas.movingSelection
         onTriggered: saveSelectionDialog.open()
     }
-    Action { id: importAction; text: "Import Image…"; shortcut: "Ctrl+I"; onTriggered: importDialog.open() }
-    Action { id: exportAction; text: "Export Image…"; shortcut: "Ctrl+E"; onTriggered: exportDialog.show(canvas.exportSize()) }
-    Action { id: undoAction; text: "Undo"; shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
-    Action { id: redoAction; text: "Redo"; shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
-    Action { id: clearCanvasAction; text: "Clear Canvas"; onTriggered: canvas.clearCanvas() }
-    Action { id: resetViewAction; text: "Reset Canvas View"; shortcut: "Ctrl+R"; onTriggered: canvas.resetView() }
-    Action { id: viewAllAction; text: "View All Strokes"; shortcut: "Ctrl+Shift+R"; onTriggered: canvas.viewAllStrokes() }
-    Action { id: flipCanvasHAction; text: "Flip Canvas Horizontally"; shortcut: "Ctrl+F"; onTriggered: canvas.flipCanvas(true) }
-    Action { id: flipCanvasVAction; text: "Flip Canvas Vertically"; shortcut: "Ctrl+U"; onTriggered: canvas.flipCanvas(false) }
+    Action { id: importAction; text: qsTr("Import Image…"); shortcut: "Ctrl+I"; onTriggered: importDialog.open() }
+    Action { id: exportAction; text: qsTr("Export Image…"); shortcut: "Ctrl+E"; onTriggered: exportDialog.show(canvas.exportSize()) }
+    Action { id: undoAction; text: qsTr("Undo"); shortcut: StandardKey.Undo; enabled: canvas.canUndo; onTriggered: canvas.undo() }
+    Action { id: redoAction; text: qsTr("Redo"); shortcut: StandardKey.Redo; enabled: canvas.canRedo; onTriggered: canvas.redo() }
+    Action { id: clearCanvasAction; text: qsTr("Clear Canvas"); onTriggered: canvas.clearCanvas() }
+    Action { id: resetViewAction; text: qsTr("Reset Canvas View"); shortcut: "Ctrl+R"; onTriggered: canvas.resetView() }
+    Action { id: viewAllAction; text: qsTr("View All Strokes"); shortcut: "Ctrl+Shift+R"; onTriggered: canvas.viewAllStrokes() }
+    Action { id: flipCanvasHAction; text: qsTr("Flip Canvas Horizontally"); shortcut: "Ctrl+F"; onTriggered: canvas.flipCanvas(true) }
+    Action { id: flipCanvasVAction; text: qsTr("Flip Canvas Vertically"); shortcut: "Ctrl+U"; onTriggered: canvas.flipCanvas(false) }
     Action {
-        id: cutAction; text: "Cut"; shortcut: StandardKey.Cut
+        id: cutAction; text: qsTr("Cut"); shortcut: StandardKey.Cut
         enabled: canvas.selection.length > 0 && !canvas.movingSelection
         onTriggered: canvas.cutSelection()
     }
     Action {
-        id: copyAction; text: "Copy"; shortcut: StandardKey.Copy
+        id: copyAction; text: qsTr("Copy"); shortcut: StandardKey.Copy
         enabled: canvas.selection.length > 0 && !canvas.movingSelection
         onTriggered: canvas.copySelection()
     }
-    Action { id: pasteAction; text: "Paste"; shortcut: StandardKey.Paste; enabled: canvas.canPaste; onTriggered: canvas.pasteSelection() }
+    Action { id: pasteAction; text: qsTr("Paste"); shortcut: StandardKey.Paste; enabled: canvas.canPaste; onTriggered: canvas.pasteSelection() }
     Action {
-        id: transformSelectionAction; text: "Transform Selection"; shortcut: "Ctrl+T"
+        id: transformSelectionAction; text: qsTr("Transform Selection"); shortcut: "Ctrl+T"
         enabled: canvas.selection.length > 0 && !canvas.movingSelection
         onTriggered: canvas.transformSelection()
     }
     Action {
-        id: deselectAction; text: "Deselect"; shortcut: "Ctrl+D"
+        id: deselectAction; text: qsTr("Deselect"); shortcut: "Ctrl+D"
         enabled: canvas.selection.length > 0
         onTriggered: canvas.deselect()
     }
@@ -471,37 +474,37 @@ ApplicationWindow {
     readonly property bool activeIsTop: canvas.layers.length > 0 && canvas.layers[0].index === canvas.activeLayer
     readonly property bool activeIsBottom: canvas.layers.length > 0
         && canvas.layers[canvas.layers.length - 1].index === canvas.activeLayer
-    Action { id: newLayerAction; text: "New Layer"; shortcut: "Ctrl+Shift+N"; onTriggered: canvas.addLayer() }
-    Action { id: deleteLayerAction; text: "Delete Layer"; enabled: canvas.layers.length > 1; onTriggered: canvas.deleteActiveLayer() }
-    Action { id: flipLayerHAction; text: "Flip Layer Horizontally"; shortcut: "Ctrl+Shift+F"; onTriggered: canvas.flipLayer(true) }
-    Action { id: flipLayerVAction; text: "Flip Layer Vertically"; shortcut: "Ctrl+Shift+U"; onTriggered: canvas.flipLayer(false) }
-    Action { id: layerUpAction; text: "Move Layer Up"; shortcut: "Ctrl+]"; enabled: !app.activeIsTop; onTriggered: canvas.moveActiveLayer(true) }
-    Action { id: layerDownAction; text: "Move Layer Down"; shortcut: "Ctrl+["; enabled: !app.activeIsBottom; onTriggered: canvas.moveActiveLayer(false) }
+    Action { id: newLayerAction; text: qsTr("New Layer"); shortcut: "Ctrl+Shift+N"; onTriggered: canvas.addLayer() }
+    Action { id: deleteLayerAction; text: qsTr("Delete Layer"); enabled: canvas.layers.length > 1; onTriggered: canvas.deleteActiveLayer() }
+    Action { id: flipLayerHAction; text: qsTr("Flip Layer Horizontally"); shortcut: "Ctrl+Shift+F"; onTriggered: canvas.flipLayer(true) }
+    Action { id: flipLayerVAction; text: qsTr("Flip Layer Vertically"); shortcut: "Ctrl+Shift+U"; onTriggered: canvas.flipLayer(false) }
+    Action { id: layerUpAction; text: qsTr("Move Layer Up"); shortcut: "Ctrl+]"; enabled: !app.activeIsTop; onTriggered: canvas.moveActiveLayer(true) }
+    Action { id: layerDownAction; text: qsTr("Move Layer Down"); shortcut: "Ctrl+["; enabled: !app.activeIsBottom; onTriggered: canvas.moveActiveLayer(false) }
     Action {
-        id: mergeDownAction; text: "Merge Layer Down"; shortcut: "Ctrl+Shift+E"
+        id: mergeDownAction; text: qsTr("Merge Layer Down"); shortcut: "Ctrl+Shift+E"
         enabled: canvas.layers.length > 1 && !app.activeIsBottom
         onTriggered: canvas.mergeActiveLayerDown()
     }
     Action {
         id: interfaceAction
-        text: app.panelsVisible ? "Hide Interface" : "Show Interface"
+        text: app.panelsVisible ? qsTr("Hide Interface") : qsTr("Show Interface")
         shortcut: "Tab"
         onTriggered: app.panelsVisible = !app.panelsVisible
     }
     ActionGroup { id: panelSizeGroup }
-    Action { id: seeThroughAction; text: "Activate Window Opacity"; shortcut: "Ctrl+W"; checkable: true; checked: app.seeThrough; onTriggered: app.seeThrough = checked }
-    Action { id: moreOpaqueAction; text: "Increase Window Opacity"; shortcut: ">"; enabled: app.seeThrough; onTriggered: app.stepWindowOpacity(0.05) }
-    Action { id: lessOpaqueAction; text: "Decrease Window Opacity"; shortcut: "<"; enabled: app.seeThrough; onTriggered: app.stepWindowOpacity(-0.05) }
-    Action { id: restoreLayoutAction; text: "Restore Layout"; onTriggered: app.restoreLayout() }
-    Action { id: colorPanelAction; text: "Color Panel"; checkable: true; checked: app.showColorPanel; onTriggered: layout.colorPanel = checked }
-    Action { id: brushPanelAction; text: "Brush Panel"; checkable: true; checked: app.showBrushPanel; onTriggered: layout.brushPanel = checked }
-    Action { id: layerPanelAction; text: "Layer Panel"; checkable: true; checked: app.showLayerPanel; onTriggered: layout.layerPanel = checked }
-    Action { id: toolbarAction; text: "Toolbar"; checkable: true; checked: app.showToolbar; onTriggered: layout.toolbar = checked }
+    Action { id: seeThroughAction; text: qsTr("Activate Window Opacity"); shortcut: "Ctrl+W"; checkable: true; checked: app.seeThrough; onTriggered: app.seeThrough = checked }
+    Action { id: moreOpaqueAction; text: qsTr("Increase Window Opacity"); shortcut: ">"; enabled: app.seeThrough; onTriggered: app.stepWindowOpacity(0.05) }
+    Action { id: lessOpaqueAction; text: qsTr("Decrease Window Opacity"); shortcut: "<"; enabled: app.seeThrough; onTriggered: app.stepWindowOpacity(-0.05) }
+    Action { id: restoreLayoutAction; text: qsTr("Restore Layout"); onTriggered: app.restoreLayout() }
+    Action { id: colorPanelAction; text: qsTr("Color Panel"); checkable: true; checked: app.showColorPanel; onTriggered: layout.colorPanel = checked }
+    Action { id: brushPanelAction; text: qsTr("Brush Panel"); checkable: true; checked: app.showBrushPanel; onTriggered: layout.brushPanel = checked }
+    Action { id: layerPanelAction; text: qsTr("Layer Panel"); checkable: true; checked: app.showLayerPanel; onTriggered: layout.layerPanel = checked }
+    Action { id: toolbarAction; text: qsTr("Toolbar"); checkable: true; checked: app.showToolbar; onTriggered: layout.toolbar = checked }
     // Help: Wascawy's README stands in for Mischief's help pages.
     readonly property string helpUrl: "https://github.com/wascawy/wascawy#readme"
-    Action { id: helpAction; text: "Wascawy Help"; shortcut: StandardKey.HelpContents; onTriggered: Qt.openUrlExternally(app.helpUrl) }
-    Action { id: shortcutsAction; text: "Shortcut Keys"; onTriggered: shortcutSheet.open() }
-    Action { id: licencesAction; text: "Licences"; onTriggered: licenceSheet.open() }
+    Action { id: helpAction; text: qsTr("Wascawy Help"); shortcut: StandardKey.HelpContents; onTriggered: Qt.openUrlExternally(app.helpUrl) }
+    Action { id: shortcutsAction; text: qsTr("Shortcut Keys"); onTriggered: shortcutSheet.open() }
+    Action { id: licencesAction; text: qsTr("Licenses"); onTriggered: licenceSheet.open() }
 
     // The menus: the native menu bar on macOS (Qt 6.8+). Elsewhere (Qt has
     // no native menu bar on Linux or Windows, and none at all on phones and
@@ -626,12 +629,12 @@ ApplicationWindow {
     Shortcut { sequence: "F10"; enabled: app.useMenuButton; onActivated: app.openMainMenu(null) }
     SystemMenu {
         id: fileMenu
-        title: "File"
+        title: qsTr("File")
         SystemMenuItem { action: newAction }
         SystemMenuItem { action: openAction }
         SystemMenu {
             id: recentMenu
-            title: "Open Recent"
+            title: qsTr("Open Recent")
             enabled: app.recentFiles.length > 0
             Instantiator {
                 model: app.recentFiles
@@ -644,7 +647,7 @@ ApplicationWindow {
                 onObjectRemoved: (index, object) => recentMenu.removeItem(object)
             }
             Fusion.MenuSeparator {}
-            SystemMenuItem { text: "Clear Menu"; onTriggered: app.clearRecent() }
+            SystemMenuItem { text: qsTr("Clear Menu"); onTriggered: app.clearRecent() }
         }
         Fusion.MenuSeparator {}
         SystemMenuItem { action: saveAction }
@@ -665,7 +668,7 @@ ApplicationWindow {
     }
     SystemMenu {
         id: editMenu
-        title: "Edit"
+        title: qsTr("Edit")
         SystemMenuItem { action: undoAction }
         SystemMenuItem { action: redoAction }
         Fusion.MenuSeparator {}
@@ -683,12 +686,12 @@ ApplicationWindow {
         SystemMenuItem { action: transformSelectionAction }
         Fusion.MenuSeparator {}
         SystemMenu {
-            title: "Restore Defaults"
-            SystemMenuItem { text: "Brushes"; onTriggered: app.restoreBrushes() }
+            title: qsTr("Restore Defaults")
+            SystemMenuItem { text: qsTr("Brushes"); onTriggered: app.restoreBrushes() }
             // Wascawy has no paper settings yet.
-            SystemMenuItem { text: "Paper"; enabled: false }
-            SystemMenuItem { text: "Layout"; onTriggered: app.restoreLayout() }
-            SystemMenuItem { text: "All"; onTriggered: app.restoreAll() }
+            SystemMenuItem { text: qsTr("Paper"); enabled: false }
+            SystemMenuItem { text: qsTr("Layout"); onTriggered: app.restoreLayout() }
+            SystemMenuItem { text: qsTr("All"); onTriggered: app.restoreAll() }
         }
         // Mischief's application-menu item; on Linux it ends the Edit
         // menu, and on macOS Qt moves it to the application menu.
@@ -697,7 +700,7 @@ ApplicationWindow {
     }
     SystemMenu {
         id: layersMenu
-        title: "Layers"
+        title: qsTr("Layers")
         SystemMenuItem { action: newLayerAction }
         SystemMenuItem { action: deleteLayerAction }
         Fusion.MenuSeparator {}
@@ -710,7 +713,7 @@ ApplicationWindow {
     }
     SystemMenu {
         id: windowMenu
-        title: "Window"
+        title: qsTr("Window")
         SystemMenuItem { action: seeThroughAction }
         SystemMenuItem { action: moreOpaqueAction }
         SystemMenuItem { action: lessOpaqueAction }
@@ -724,15 +727,15 @@ ApplicationWindow {
         SystemMenuItem { action: toolbarAction }
         Fusion.MenuSeparator {}
         SystemMenu {
-            title: "Panel Size"
-            Action { text: "Small (like Mischief)"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
-            Action { text: "Medium"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1.5; onTriggered: settings.panelSize = 1.5 }
-            Action { text: "Large"; checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
+            title: qsTr("Panel Size")
+            Action { text: qsTr("Small (like Mischief)"); checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1; onTriggered: settings.panelSize = 1 }
+            Action { text: qsTr("Medium"); checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 1.5; onTriggered: settings.panelSize = 1.5 }
+            Action { text: qsTr("Large"); checkable: true; ActionGroup.group: panelSizeGroup; checked: app.uiScale === 2; onTriggered: settings.panelSize = 2 }
         }
     }
     SystemMenu {
         id: helpMenu
-        title: "Help"
+        title: qsTr("Help")
         SystemMenuItem { action: helpAction }
         SystemMenuItem { action: shortcutsAction }
         SystemMenuItem { action: licencesAction }
@@ -748,8 +751,8 @@ ApplicationWindow {
     MessageDialog {
         id: unsavedDialog
         modality: Qt.ApplicationModal
-        title: "Save Changes"
-        text: "Save changes to “" + canvas.documentName + "”?"
+        title: qsTr("Save Changes")
+        text: qsTr("Save changes to “%1”?").arg(app.docName)
         buttons: MessageDialog.Yes | MessageDialog.No | MessageDialog.Cancel
         onButtonClicked: (button, role) => {
             const action = app.afterUnsaved
@@ -763,16 +766,19 @@ ApplicationWindow {
     MessageDialog {
         id: aboutDialog
         modality: Qt.ApplicationModal
-        title: "About Wascawy"
-        text: "Wascawy " + Qt.application.version + " (build " + appBuild + ")"
-        informativeText: "A drawing app that opens and saves Mischief (.art) files.\n\n"
-            + "Licensed under the Mozilla Public License 2.0.\n\n"
-            + "The .art decompressor and layout come from m1el's mischief-re (MIT). "
-            + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3). "
-            + "Help ▸ Licences lists everything Wascawy is built with and its licences.\n\n"
-            + "Provided as is, without warranty of any kind.\n\n"
-            + "Mischief is a trademark of Foundry. Wascawy is not affiliated "
-            + "with Foundry and uses none of Mischief's code or assets."
+        title: qsTr("About Wascawy")
+        //: %1 is the version, %2 the build number.
+        text: qsTr("Wascawy %1 (build %2)").arg(Qt.application.version).arg(appBuild)
+        informativeText: [
+            qsTr("A drawing app that opens and saves Mischief (.art) files."),
+            qsTr("Licensed under the Mozilla Public License 2.0."),
+            qsTr("The .art decompressor and layout come from m1el's mischief-re (MIT). "
+                 + "Panels use Roboto (Apache 2.0). Built with Qt (LGPL 3). "
+                 + "Help ▸ Licenses lists everything Wascawy is built with and its licenses."),
+            qsTr("Provided as is, without warranty of any kind."),
+            qsTr("Mischief is a trademark of Foundry. Wascawy is not affiliated "
+                 + "with Foundry and uses none of Mischief's code or assets.")
+        ].join("\n\n")
         buttons: MessageDialog.Ok
     }
 
@@ -781,10 +787,13 @@ ApplicationWindow {
     property size exportPixels
     PreferencesDialog {
         id: preferencesDialog
-        onAccepted: (cursor, smoothing, scale) => {
+        languages: translations.languages
+        onAccepted: (cursor, smoothing, scale, language) => {
             prefs.cursor = cursor
             prefs.smoothing = smoothing
             prefs.scaleBrushWithZoom = scale
+            // Switches the UI's language at once (translations.cpp).
+            translations.language = language
         }
     }
     ExportDialog {
@@ -793,31 +802,32 @@ ApplicationWindow {
     }
     // The image's name defaults to the drawing's.
     function baseName() {
-        const n = canvas.documentName
+        const n = app.docName
         return n.toLowerCase().endsWith(".art") ? n.slice(0, -4) : n
     }
     FileDialog {
         id: exportFileDialog
-        title: "Export Image"
+        title: qsTr("Export Image")
         fileMode: FileDialog.SaveFile
-        nameFilters: ["PNG image (*.png)", "JPEG image (*.jpg *.jpeg)"]
+        //: File types; keep the patterns in brackets as they are.
+        nameFilters: [qsTr("PNG image (*.png)"), qsTr("JPEG image (*.jpg *.jpeg)")]
         defaultSuffix: selectedNameFilter.index === 1 ? "jpg" : "png"
         currentFile: app.baseName() + ".png"
         onAccepted: canvas.exportImage(selectedFile, app.exportPixels.width, app.exportPixels.height)
     }
     FileDialog {
         id: saveSelectionDialog
-        title: "Save Selection As"
+        title: qsTr("Save Selection As")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "art"
-        nameFilters: ["Mischief drawings (*.art)"]
+        nameFilters: [qsTr("Mischief drawings (*.art)")]
         onAccepted: canvas.saveSelectionAs(selectedFile)
     }
 
     FileDialog {
         id: importDialog
-        title: "Import Image"
-        nameFilters: ["Images (*.png *.jpg *.jpeg)"]
+        title: qsTr("Import Image")
+        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg)")]
         onAccepted: canvas.importImage(selectedFile)
     }
 
@@ -826,14 +836,14 @@ ApplicationWindow {
         // Android's picker filters by MIME type: Qt turns *.art into
         // application/octet-stream, but Android files .art as image/x-jg,
         // so every drawing would be greyed out. Offer all files there.
-        nameFilters: Qt.platform.os === "android" ? [] : ["Mischief drawings (*.art)"]
+        nameFilters: Qt.platform.os === "android" ? [] : [qsTr("Mischief drawings (*.art)")]
         onAccepted: canvas.open(selectedFile)
     }
     FileDialog {
         id: saveDialog
         fileMode: FileDialog.SaveFile
         defaultSuffix: "art"
-        nameFilters: ["Mischief drawings (*.art)"]
+        nameFilters: [qsTr("Mischief drawings (*.art)")]
         onAccepted: {
             const then = app.afterSave
             app.afterSave = null

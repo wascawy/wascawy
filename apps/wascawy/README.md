@@ -388,6 +388,33 @@ or crate update brings a licence with no text yet, the build stops and
 names it: add `packaging/licences/<SPDX id>.txt` from
 [SPDX's licence list](https://github.com/spdx/license-list-data/tree/main/text).
 
+## Translations
+
+The UI's strings are US English (Mischief's wording) in `qsTr`/`tr`;
+Qt Linguist's files are in `i18n/`: `wascawy_en_AU.ts` (Australian
+spelling: Colour, Licence, centre) and `wascawy_en.ts`, which only holds
+English plural forms. The app follows the system's languages, or the one
+chosen in Preferences (`translations.cpp`); numbers in fields follow the
+system's format either way (`numbers.js`).
+
+- After changing strings in the code, collect them and commit `i18n/`:
+  `cmake --build target/wascawy-build --target update_translations`.
+  CI fails if that would change the strings a `.ts` file lists
+  (`tests/check-ts-current.py`); untranslated strings are fine (they show
+  in English).
+- Translate with Qt Linguist (`linguist i18n/wascawy_<lang>.ts`). A new
+  language: add it to `I18N_TRANSLATED_LANGUAGES` in `CMakeLists.txt`
+  and run `update_translations`; Preferences lists it on its own.
+- Sentences take `%1` arguments rather than being joined, and counts use
+  `%n` plural forms; `//:` comments are notes for translators.
+- macOS puts About, Preferences and Quit in the application menu by their
+  text (Qt Quick's menus can't set a menu role), so each translation also
+  gives the words those items start with (the `QCocoaMenuItem` context);
+  the `menu_roles` test checks every translation's menus.
+- The engine sends error codes, not text (`crates/ffi`), and the app
+  translates them; names saved in files (Layer 1, Pin 1) stay English, as
+  Mischief writes them.
+
 ## Tests
 
 ```sh
@@ -407,10 +434,10 @@ redraw by more than one level.
 
 CI (`.github/workflows/ci.yml`) runs rustfmt and clippy, then builds and
 tests on Fedora under Xvfb with software OpenGL: `cargo test`, qmllint
-(errors only), CTest, a generated stress file and
-`compare-samples.sh --check`. It also builds and tests on macOS (Metal)
-on every pull request and push to `main`, and weekly; Windows has its own
-workflow (`windows.yml`).
+(errors only), the translation files' strings (see Translations), CTest,
+a generated stress file and `compare-samples.sh --check`. It also builds
+and tests on macOS (Metal) on every pull request and push to `main`, and
+weekly; Windows has its own workflow (`windows.yml`).
 
 ## Checking against Mischief
 

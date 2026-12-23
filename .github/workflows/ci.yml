@@ -40,7 +40,7 @@ jobs:
         run: >
           dnf install -y --setopt=install_weak_deps=False
           git gcc-c++ cmake ninja-build rust cargo
-          qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel
+          qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel qt6-qttools-devel
           xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts
       - uses: actions/checkout@v4
         with:
@@ -59,6 +59,11 @@ jobs:
         run: cmake --build build
       - name: QML lint (fails on errors, not warnings)
         run: cmake --build build --target all_qmllint
+      - name: Translation files list the UI's strings
+        run: |
+          cp -R apps/wascawy/i18n build/i18n-committed
+          cmake --build build --target update_translations
+          python3 -I apps/wascawy/tests/check-ts-current.py build/i18n-committed apps/wascawy/i18n
       - name: Canvas tests and sample benchmarks
         run: xvfb-run -a -s "-screen 0 1920x1200x24" ctest --test-dir build --output-on-failure
       - name: Stress file benchmark

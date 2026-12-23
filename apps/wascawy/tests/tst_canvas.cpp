@@ -888,7 +888,35 @@ private slots:
     {
         m_canvas->open(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("missing.art"))));
         QTRY_VERIFY(m_canvas->status().startsWith(QStringLiteral("Couldn't open")));
-        QCOMPARE(m_canvas->documentName(), QStringLiteral("Untitled"));
+        QVERIFY(m_canvas->documentName().isEmpty()); // a new drawing
+    }
+
+    // The engine's error codes become messages (bridgeErrorText): a file
+    // that isn't a drawing, and one cut short.
+    void openErrorsSayWhy()
+    {
+        const QString notArt = m_dir.filePath(QStringLiteral("notes.art"));
+        QFile text(notArt);
+        QVERIFY(text.open(QIODevice::WriteOnly));
+        text.write("not a drawing");
+        text.close();
+        m_canvas->open(QUrl::fromLocalFile(notArt));
+        QTRY_COMPARE(m_canvas->status(), QStringLiteral("Couldn't open notes.art: it isn't a Mischief drawing"));
+
+        const QString whole = m_dir.filePath(QStringLiteral("whole.art"));
+        drag(QPoint(100, 100), QPoint(250, 160));
+        QVERIFY(m_canvas->saveAs(QUrl::fromLocalFile(whole)));
+        QFile file(whole);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        file.close();
+        const QString cut = m_dir.filePath(QStringLiteral("cut.art"));
+        QFile cutFile(cut);
+        QVERIFY(cutFile.open(QIODevice::WriteOnly));
+        cutFile.write(bytes.left(bytes.size() / 2));
+        cutFile.close();
+        m_canvas->open(QUrl::fromLocalFile(cut));
+        QTRY_VERIFY(m_canvas->status().startsWith(QStringLiteral("Couldn't open cut.art: it's damaged")));
     }
 
     // Only the latest request counts: an older open finishing later, or one
@@ -904,7 +932,7 @@ private slots:
         m_canvas->open(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("missing.art"))));
         QTRY_VERIFY(m_canvas->status().startsWith(QStringLiteral("Couldn't open")));
         QTest::qWait(300);
-        QCOMPARE(m_canvas->documentName(), QStringLiteral("Untitled"));
+        QVERIFY(m_canvas->documentName().isEmpty()); // a new drawing
 
         m_canvas->open(QUrl::fromLocalFile(path));
         m_canvas->newDocument();

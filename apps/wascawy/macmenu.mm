@@ -8,13 +8,25 @@
 
 namespace {
 
+// The Edit menu is the one with Undo (⌘Z): its title is translated.
+bool isEditMenu(NSMenu *menu)
+{
+    for (NSMenuItem *item in menu.itemArray) {
+        const NSEventModifierFlags mods
+            = item.keyEquivalentModifierMask & NSEventModifierFlagDeviceIndependentFlagsMask;
+        if ([item.keyEquivalent isEqualToString:@"z"] && mods == NSEventModifierFlagCommand)
+            return true;
+    }
+    return false;
+}
+
 // Removes the items AppKit added to the Edit menu: every item Qt makes is a
 // QCocoaNSMenuItem, AppKit's are plain NSMenuItems.
 void tidyEditMenu()
 {
     for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
         NSMenu *menu = top.submenu;
-        if (![menu.title isEqualToString:@"Edit"])
+        if (!menu || !isEditMenu(menu))
             continue;
         for (NSMenuItem *item in [menu.itemArray copy])
             if (![NSStringFromClass(item.class) containsString:@"QCocoaNSMenuItem"])

@@ -11,6 +11,7 @@
 #include "exportimage.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -37,6 +38,30 @@ QString withSuffix(const QUrl &url, const QString &path, QLatin1String suffix)
     if (!url.isLocalFile() || path.endsWith(suffix, Qt::CaseInsensitive))
         return path;
     return path + suffix;
+}
+
+// The engine's errors are "<code>: <details>" (crates/ffi): the message
+// shown is the code's, translated; the English details go to the log.
+QString bridgeErrorText(const rust::Error &e)
+{
+    const QString error = QString::fromUtf8(e.what());
+    const qsizetype colon = error.indexOf(QLatin1String(": "));
+    const QString code = colon < 0 ? error : error.left(colon);
+    if (colon >= 0)
+        qWarning().noquote() << error;
+    // Opening: the reason in "Couldn't open <file>: <reason>".
+    if (code == QLatin1String("not-art"))
+        return QCoreApplication::translate("DocCanvas", "it isn't a Mischief drawing");
+    if (code == QLatin1String("unknown-version"))
+        return QCoreApplication::translate("DocCanvas", "it was saved in a version of the format Wascawy doesn't know");
+    if (code == QLatin1String("damaged"))
+        return QCoreApplication::translate("DocCanvas", "it's damaged, or uses parts of the format Wascawy can't read yet");
+    // Importing: Mischief's messages.
+    if (code == QLatin1String("too-many-layers"))
+        return QCoreApplication::translate("DocCanvas", "The number of available layers has been exceeded");
+    if (code == QLatin1String("unsupported-image"))
+        return QCoreApplication::translate("DocCanvas", "An unsupported image file has been selected");
+    return error; // a code this doesn't know yet: as it is
 }
 
 std::optional<QByteArray> readFile(const QString &path, QString *error)
@@ -100,10 +125,12 @@ void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
     m_modified = false;
     m_name = name;
     applyTool();
-    QStringList notes;
-    for (const auto &w : m_editor->editor_warnings())
-        notes << str(w);
-    setStatus(notes.join(QStringLiteral("; ")));
+    // What the engine couldn't show or had to repair: the details (in
+    // English) go to the log, and the status says so once.
+    const rust::Vec<rust::String> warnings = m_editor->editor_warnings();
+    for (const auto &w : warnings)
+        qWarning().noquote() << "note:" << str(w);
+    setStatus(warnings.empty() ? QString() : tr("Some parts of this drawing may not look as they do in Mischief"));
     emit savePathChanged();
     emit documentChanged();
     emit viewChanged();
@@ -114,7 +141,7 @@ void DocCanvas::newDocument()
 {
     ++m_openRequest; // a file still opening no longer replaces this
     m_savePath = QUrl();
-    setEditor(wy::new_editor(), QStringLiteral("Untitled"));
+    setEditor(wy::new_editor(), QString());
 }
 
 // Opens on a worker thread (decompressing and replaying a big drawing
@@ -125,7 +152,7 @@ void DocCanvas::open(const QUrl &url)
     const QString path = localPath(url);
     const QString name = QFileInfo(path).fileName();
     const quint64 request = ++m_openRequest;
-    setStatus(QStringLiteral("Opening %1…").arg(name));
+    setStatus(tr("Opening %1…").arg(name));
     QPointer<DocCanvas> self(this);
     QThreadPool::globalInstance()->start([self, request, path, name] {
         struct Result {
@@ -139,10 +166,11 @@ void DocCanvas::open(const QUrl &url)
                 result->editor.emplace(wy::editor_from_bytes(rust::Slice<const uint8_t>(
                     reinterpret_cast<const uint8_t *>(data->constData()), size_t(data->size()))));
             } else {
-                result->error = error;
+                result->error = DocCanvas::tr("Couldn't open: %1").arg(error);
             }
         } catch (const rust::Error &e) {
-            result->error = name + QStringLiteral(": ") + QString::fromUtf8(e.what());
+            //: %1 is the file's name, %2 why it couldn't be opened.
+            result->error = DocCanvas::tr("Couldn't open %1: %2").arg(name, bridgeErrorText(e));
         }
         QCoreApplication *app = QCoreApplication::instance();
         if (!app)
@@ -151,7 +179,7 @@ void DocCanvas::open(const QUrl &url)
             if (!self || request != self->m_openRequest)
                 return;
             if (!result->editor) {
-                self->setStatus(QStringLiteral("Couldn't open: ") + result->error);
+                self->setStatus(result->error);
                 return;
             }
             // Opened files are only overwritten after an explicit Save As.
@@ -167,7 +195,7 @@ bool DocCanvas::saveAs(const QUrl &url)
     const QString path = withSuffix(url, localPath(url), QLatin1String(".art"));
     QString error;
     if (!writeFile(path, m_editor->save_bytes(toXf(view())), &error)) {
-        setStatus(QStringLiteral("Couldn't save: ") + error);
+        setStatus(tr("Couldn't save: %1").arg(error));
         return false;
     }
     m_savePath = fileUrl(path);
@@ -187,18 +215,18 @@ bool DocCanvas::saveSelectionAs(const QUrl &url)
     const QString path = withSuffix(url, localPath(url), QLatin1String(".art"));
     const rust::Vec<uint8_t> bytes = m_editor->selection_bytes(toXf(view()), rectOf(m_selection));
     if (bytes.empty()) {
-        flashStatus(QStringLiteral("Nothing is in the selection"));
+        flashStatus(tr("Nothing is in the selection"));
         return false;
     }
     QString error;
     if (!writeFile(path, bytes, &error)) {
-        setStatus(QStringLiteral("Couldn't save: ") + error);
+        setStatus(tr("Couldn't save: %1").arg(error));
         return false;
     }
     emit fileUsed(fileUrl(path));
     // Mischief: "Saving selection does not save pins. Sorry."
     if (!m_editor->pins().empty())
-        flashStatus(QStringLiteral("Saved without pins: they aren't saved with a selection"));
+        flashStatus(tr("Saved without pins: they aren't saved with a selection"));
     return true;
 }
 
@@ -225,17 +253,17 @@ bool DocCanvas::exportImage(const QUrl &url, int w, int h)
     const Affine2 v = Affine2::scale(double(w) / window.width()) * view();
     QImage img = renderSceneImage(m_editor->snapshot(), &v, QSize(w, h), &error);
     if (img.isNull()) {
-        setStatus(QStringLiteral("Couldn't export: ") + error);
+        setStatus(tr("Couldn't export: %1").arg(error));
         return false;
     }
     // Quality 95 for JPEG; PNG keeps Qt's default compression (its
     // "quality" is the inverse of compression). The paper is opaque, so
     // JPEG's lack of alpha doesn't matter.
     if (!img.save(path, jpeg ? "JPEG" : "PNG", jpeg ? 95 : -1)) {
-        setStatus(QStringLiteral("Couldn't write ") + path);
+        setStatus(tr("Couldn't write %1").arg(path));
         return false;
     }
-    flashStatus(QStringLiteral("Exported %1").arg(QFileInfo(path).fileName()));
+    flashStatus(tr("Exported %1").arg(QFileInfo(path).fileName()));
     return true;
 }
 
@@ -244,11 +272,11 @@ void DocCanvas::importImage(const QUrl &url)
     const QString path = localPath(url);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        setStatus(QStringLiteral("Couldn't open ") + QFileInfo(path).fileName());
+        setStatus(tr("Couldn't open %1").arg(QFileInfo(path).fileName()));
         return;
     }
     if (file.size() > 140000000) { // Mischief's limit
-        flashStatus(QStringLiteral("The image file is too large!"));
+        flashStatus(tr("The image file is too large!"));
         return;
     }
     const QByteArray data = file.readAll();
@@ -263,7 +291,7 @@ void DocCanvas::importImage(const QUrl &url)
                                                                size_t(data.size())),
                                     float(window.width()), float(window.height()));
     } catch (const rust::Error &e) {
-        flashStatus(QString::fromUtf8(e.what()));
+        flashStatus(bridgeErrorText(e));
         return;
     }
     // Placed with the selection handles (Mischief's place-image mode).

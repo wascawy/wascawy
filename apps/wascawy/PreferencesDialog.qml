@@ -9,8 +9,9 @@ import "theme.js" as T
 // Preferences (Cmd+K), like Mischief's (SketchPreferences.nib): the cursor
 // while drawing, freehand curve smoothing, and whether the brush width
 // scales with the canvas zoom. Mischief's usage-data and splash-screen
-// choices are left out: Wascawy has neither. Changes apply on OK; Defaults
-// picks Mischief's defaults (system cursor, default smoothing, no scaling).
+// choices are left out: Wascawy has neither; the language is Wascawy's
+// own. Changes apply on OK; Defaults picks Mischief's defaults (system
+// cursor, default smoothing, no scaling) and the system's language.
 Popup {
     id: dialog
     // 0 brush size, 1 crosshair, 2 none, 3 system (DocCanvas.cursorStyle).
@@ -18,7 +19,10 @@ Popup {
     // 0 default, 1 smooth, 2 smoother, 3 smoothest.
     property int smoothing: 0
     property bool scaleBrush: false
-    signal accepted(int cursorStyle, int smoothing, bool scaleBrush)
+    // "" for the system's, else a code from `languages` (Translations).
+    property string language: ""
+    property var languages: []
+    signal accepted(int cursorStyle, int smoothing, bool scaleBrush, string language)
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -28,10 +32,11 @@ Popup {
     closePolicy: Popup.CloseOnEscape
 
     // Opens with the current settings.
-    function show(cursor, smooth, scale) {
+    function show(cursor, smooth, scale, lang) {
         cursorStyle = cursor
         smoothing = smooth
         scaleBrush = scale
+        language = lang
         open()
     }
 
@@ -53,12 +58,13 @@ Popup {
         property string label
         property bool chosen
         signal clicked()
-        width: 92
+        // Wider for a longer label (translations, language names).
+        width: Math.max(92, choiceText.implicitWidth + 16)
         height: 26
         radius: 4
         color: chosen ? T.selectedFill : T.button
         border.color: chosen ? T.accent : T.buttonBorder
-        Text { anchors.centerIn: parent; text: choice.label; font.pixelSize: 13; color: T.text }
+        Text { id: choiceText; anchors.centerIn: parent; text: choice.label; font.pixelSize: 13; color: T.text }
         MouseArea { anchors.fill: parent; onClicked: choice.clicked() }
     }
     component DialogButton: Rectangle {
@@ -66,23 +72,24 @@ Popup {
         property string label
         property bool primary: false
         signal clicked()
-        width: 90
+        width: Math.max(90, buttonText.implicitWidth + 24)
         height: 28
         radius: 5
         color: primary ? (area.pressed ? Qt.darker(T.accent, 1.15) : T.accent) : (area.pressed ? T.tab : T.button)
         border.color: primary ? Qt.darker(T.accent, 1.2) : T.buttonBorder
-        Text { anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
+        Text { id: buttonText; anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
         MouseArea { id: area; anchors.fill: parent; onClicked: button.clicked() }
     }
 
     contentItem: Column {
         spacing: 10
-        Text { text: "Preferences"; font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
-        Heading { text: "Cursor" }
+        Text { text: qsTr("Preferences"); font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
+        Heading { text: qsTr("Cursor") }
         Row {
+            id: cursorRow
             spacing: 6
             Repeater {
-                model: ["Brush Size", "Crosshair", "None", "System"]
+                model: [qsTr("Brush Size"), qsTr("Crosshair"), qsTr("None"), qsTr("System")]
                 Choice {
                     id: cursorChoice
                     required property int index
@@ -93,11 +100,12 @@ Popup {
                 }
             }
         }
-        Heading { text: "Freehand curve smoothing"; topPadding: 6 }
+        Heading { text: qsTr("Freehand curve smoothing"); topPadding: 6 }
         Row {
+            id: smoothingRow
             spacing: 6
             Repeater {
-                model: ["Default", "Smooth", "Smoother", "Smoothest"]
+                model: [qsTr("Default"), qsTr("Smooth"), qsTr("Smoother"), qsTr("Smoothest")]
                 Choice {
                     id: smoothChoice
                     required property int index
@@ -108,34 +116,55 @@ Popup {
                 }
             }
         }
-        Heading { text: "Scale brush width with canvas zoom"; topPadding: 6 }
+        Heading { text: qsTr("Scale brush width with canvas zoom"); topPadding: 6 }
         Row {
             spacing: 6
-            Choice { label: "On"; chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
-            Choice { label: "Off"; chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
+            Choice { label: qsTr("On"); chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
+            Choice { label: qsTr("Off"); chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
+        }
+        Heading { text: qsTr("Language"); topPadding: 6 }
+        Row {
+            id: languageRow
+            spacing: 6
+            Choice { label: qsTr("System"); chosen: dialog.language === ""; onClicked: dialog.language = "" }
+            Repeater {
+                model: dialog.languages
+                Choice {
+                    id: languageChoice
+                    required property var modelData
+                    label: languageChoice.modelData.name
+                    chosen: dialog.language === languageChoice.modelData.code
+                    onClicked: dialog.language = languageChoice.modelData.code
+                }
+            }
         }
         Item { width: 1; height: 6 }
         Item {
-            width: 4 * 92 + 3 * 6
+            // As wide as the widest row of choices, and the buttons.
+            width: Math.max(cursorRow.width, smoothingRow.width, languageRow.width,
+                            defaultsButton.width + buttonRow.width + 24)
             height: 28
             DialogButton {
-                label: "Defaults"
+                id: defaultsButton
+                label: qsTr("Defaults")
                 onClicked: {
                     dialog.cursorStyle = 3
                     dialog.smoothing = 0
                     dialog.scaleBrush = false
+                    dialog.language = ""
                 }
             }
             Row {
+                id: buttonRow
                 spacing: 8
                 anchors.right: parent.right
-                DialogButton { label: "Cancel"; onClicked: dialog.close() }
+                DialogButton { label: qsTr("Cancel"); onClicked: dialog.close() }
                 DialogButton {
-                    label: "OK"
+                    label: qsTr("OK")
                     primary: true
                     onClicked: {
                         dialog.close()
-                        dialog.accepted(dialog.cursorStyle, dialog.smoothing, dialog.scaleBrush)
+                        dialog.accepted(dialog.cursorStyle, dialog.smoothing, dialog.scaleBrush, dialog.language)
                     }
                 }
             }

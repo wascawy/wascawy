@@ -37,38 +37,38 @@ KPanel {
         Tool {
             id: menuTool
             visible: app.useMenuButton
-            icon: Icons.menu; tip: "Menu (F10)"
+            icon: Icons.menu; tip: qsTr("Menu (F10)")
             onClicked: app.openMainMenu(menuTool)
         }
         Sep { visible: app.useMenuButton }
-        Tool { icon: Icons.zoom; tip: "Zoom: drag up or down"; checked: canvas.mode === 1; onClicked: canvas.mode = 1 }
-        Tool { icon: Icons.pan; tip: "Pan (or hold Space)"; checked: canvas.mode === 2; onClicked: canvas.mode = 2 }
-        Tool { icon: Icons.rotate; tip: "Rotate the view"; checked: canvas.mode === 3; onClicked: canvas.mode = 3 }
+        Tool { icon: Icons.zoom; tip: qsTr("Zoom: drag up or down"); checked: canvas.mode === 1; onClicked: canvas.mode = 1 }
+        Tool { icon: Icons.pan; tip: qsTr("Pan (or hold Space)"); checked: canvas.mode === 2; onClicked: canvas.mode = 2 }
+        Tool { icon: Icons.rotate; tip: qsTr("Rotate the view"); checked: canvas.mode === 3; onClicked: canvas.mode = 3 }
         Sep {}
         Tool {
-            icon: Icons.brush; tip: "Brush (B)"
+            icon: Icons.brush; tip: qsTr("Brush (B)")
             checked: canvas.mode === 0 && !app.erasing
             onClicked: { canvas.mode = 0; app.erasing = false }
         }
         Tool {
-            icon: Icons.eraser; tip: "Eraser (E)"
+            icon: Icons.eraser; tip: qsTr("Eraser (E)")
             checked: canvas.mode === 0 && app.erasing
             onClicked: { canvas.mode = 0; app.erasing = true }
         }
-        Tool { icon: Icons.eyedropper; tip: "Colour picker (I)"; checked: canvas.mode === 7; onClicked: canvas.mode = 7 }
+        Tool { icon: Icons.eyedropper; tip: qsTr("Color picker (I)"); checked: canvas.mode === 7; onClicked: canvas.mode = 7 }
         Sep {}
-        Tool { icon: Icons.shapes; tip: "Shapes (U)"; checked: canvas.mode === 8; onClicked: canvas.mode = 8 }
+        Tool { icon: Icons.shapes; tip: qsTr("Shapes (U)"); checked: canvas.mode === 8; onClicked: canvas.mode = 8 }
         // Which shape, while the shape tool is on.
         Column {
             visible: canvas.mode === 8
             anchors.horizontalCenter: parent.horizontalCenter
             Repeater {
                 model: [
-                    { icon: Icons.shapeLine, tip: "Line" },
-                    { icon: Icons.shapeRect, tip: "Rectangle (Shift: square)" },
-                    { icon: Icons.shapeEllipse, tip: "Ellipse from the centre (Shift: circle)" },
-                    { icon: Icons.shapePolyline, tip: "Polyline: click points, double-click or Return to finish" },
-                    { icon: Icons.shapePolygon, tip: "Polygon: click points, double-click or Return to finish" }
+                    { icon: Icons.shapeLine, tip: qsTr("Line") },
+                    { icon: Icons.shapeRect, tip: qsTr("Rectangle (Shift: square)") },
+                    { icon: Icons.shapeEllipse, tip: qsTr("Ellipse from the center (Shift: circle)") },
+                    { icon: Icons.shapePolyline, tip: qsTr("Polyline: click points, double-click or Return to finish") },
+                    { icon: Icons.shapePolygon, tip: qsTr("Polygon: click points, double-click or Return to finish") }
                 ]
                 KButton {
                     required property var modelData
@@ -80,9 +80,9 @@ KPanel {
                 }
             }
         }
-        Tool { icon: Icons.select; tip: "Selection (M)"; checked: canvas.mode === 9; onClicked: canvas.mode = 9 }
+        Tool { icon: Icons.select; tip: qsTr("Selection (M)"); checked: canvas.mode === 9; onClicked: canvas.mode = 9 }
         Sep {}
-        Tool { icon: Icons.undo; tip: "Undo"; enabled: canvas.canUndo; onClicked: canvas.undo() }
-        Tool { icon: Icons.redo; tip: "Redo"; enabled: canvas.canRedo; onClicked: canvas.redo() }
+        Tool { icon: Icons.undo; tip: qsTr("Undo"); enabled: canvas.canUndo; onClicked: canvas.undo() }
+        Tool { icon: Icons.redo; tip: qsTr("Redo"); enabled: canvas.canRedo; onClicked: canvas.redo() }
     }
 }
