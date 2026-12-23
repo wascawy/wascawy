@@ -258,9 +258,11 @@ jobs:
           [ "$(cat type.txt)" = development ] && prerelease=true
           if [ -n "$draft" ]; then
             # Point the draft at this commit (publishing tags it) and
-            # replace its notes and files.
+            # replace its notes and files. A draft has no real tag yet, so
+            # the PATCH must send tag_name or GitHub renames the draft
+            # "untagged-…" and the upload below can't find it.
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$draft" \
-              -f target_commitish="$GITHUB_SHA" -F body=@notes.md -F prerelease=$prerelease > /dev/null
+              -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -F body=@notes.md -F prerelease=$prerelease > /dev/null
             for asset in $(gh api "repos/$GITHUB_REPOSITORY/releases/$draft/assets" --jq '.[].id'); do
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset"
             done
