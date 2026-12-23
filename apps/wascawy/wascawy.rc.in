@@ -7,6 +7,9 @@
 
 #include <winver.h>
 
+// UTF-8, for the © in the copyright line.
+#pragma code_page(65001)
+
 IDI_ICON1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/icons/wascawy.ico"
 
 VS_VERSION_INFO VERSIONINFO
@@ -26,7 +29,7 @@ BEGIN
             VALUE "FileDescription", "Wascawy"
             VALUE "FileVersion", "@PROJECT_VERSION@.@BUILD_NUMBER@"
             VALUE "InternalName", "wascawy"
-            VALUE "LegalCopyright", "MPL-2.0"
+            VALUE "LegalCopyright", "@WASCAWY_COPYRIGHT@"
             VALUE "OriginalFilename", "wascawy.exe"
             VALUE "ProductName", "Wascawy"
             VALUE "ProductVersion", "@PROJECT_VERSION@"
