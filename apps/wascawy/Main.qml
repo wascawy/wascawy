@@ -498,7 +498,7 @@ ApplicationWindow {
     Action { id: layerPanelAction; text: "Layer Panel"; checkable: true; checked: app.showLayerPanel; onTriggered: layout.layerPanel = checked }
     Action { id: toolbarAction; text: "Toolbar"; checkable: true; checked: app.showToolbar; onTriggered: layout.toolbar = checked }
     // Help: Wascawy's README stands in for Mischief's help pages.
-    readonly property string helpUrl: "https://github.com/brendony/kurrawong#readme"
+    readonly property string helpUrl: "https://github.com/wascawy/wascawy#readme"
     Action { id: helpAction; text: "Wascawy Help"; shortcut: StandardKey.HelpContents; onTriggered: Qt.openUrlExternally(app.helpUrl) }
     Action { id: shortcutsAction; text: "Shortcut Keys"; onTriggered: shortcutSheet.open() }
     Action { id: licencesAction; text: "Licences"; onTriggered: licenceSheet.open() }
