@@ -435,9 +435,9 @@ redraw by more than one level.
 CI (`.github/workflows/ci.yml`) runs rustfmt and clippy, then builds and
 tests on Fedora under Xvfb with software OpenGL: `cargo test`, qmllint
 (errors only), the translation files' strings (see Translations), CTest,
-a generated stress file and
-`compare-samples.sh --check`. macOS runs only when started by hand
-(`gh workflow run ci.yml --ref <branch>`), as its minutes cost 10x.
+a generated stress file and `compare-samples.sh --check`. It also builds
+and tests on macOS (Metal) on every pull request and push to `main`, and
+weekly; Windows has its own workflow (`windows.yml`).
 
 ## Checking against Mischief
 
