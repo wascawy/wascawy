@@ -70,7 +70,7 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.1.0" date="2026-12-09" type="development">
+    <release version="0.1.0" date="2026-12-23" type="development">
       <description>
         <p>
           The first alpha release of Wascawy, for macOS,
