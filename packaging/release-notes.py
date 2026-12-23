@@ -51,9 +51,6 @@ def main():
             lines += [f"- {text(li)}" for li in el.findall("li")] + [""]
     if any("TODO" in line for line in lines):
         sys.exit(f"The {version} entry in {METAINFO.name} still says TODO: write what's new")
-    date = release.get("date")
-    if date:
-        lines.append(f"Released {date}.")
     print("\n".join(lines).strip())
 
 
