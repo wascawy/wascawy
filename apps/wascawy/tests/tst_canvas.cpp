@@ -18,6 +18,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QVariantAnimation>
 #include <rhi/qrhi.h>
 
 #include <cmath>
@@ -28,6 +29,7 @@
 #include "fileopener.h"
 #include "scenerenderer.h"
 #include "thumbnails.h"
+#include "viewglide.h"
 
 namespace {
 
@@ -1308,6 +1310,102 @@ private slots:
         const QString pins = QStringLiteral("%1..%2 %3..%4").arg(x0).arg(x1).arg(y0).arg(y1);
         QVERIFY2(std::abs((x0 + x1) / 2 - c.x()) < 1e-3 && std::abs((y0 + y1) / 2 - c.y()) < 1e-3, qPrintable(pins));
         QVERIFY2(std::abs(std::max((x1 - x0) / size.x(), (y1 - y0) / size.y()) - 1) < 1e-3, qPrintable(pins));
+    }
+
+    // The glide between two views turns and zooms about the one screen
+    // point the change leaves where it is, the short way round; a slide
+    // goes straight; a mirrored view can't be reached by a gesture.
+    void viewGlidePath()
+    {
+        auto near = [](const Affine2 &x, const Affine2 &y) {
+            return std::abs(x.a - y.a) + std::abs(x.b - y.b) + std::abs(x.c - y.c) + std::abs(x.d - y.d) < 1e-9
+                   && std::abs(x.tx - y.tx) + std::abs(x.ty - y.ty) < 1e-6;
+        };
+        auto apply = [](const Affine2 &m, QPointF p) {
+            return QPointF(m.a * p.x() + m.c * p.y() + m.tx, m.b * p.x() + m.d * p.y() + m.ty);
+        };
+        const Affine2 from = Affine2::translate(30, -20) * Affine2::rotate(0.4) * Affine2::scale(1.3);
+        const QPointF f(210, 140); // the fixed screen point
+        const Affine2 change = Affine2::translate(f.x(), f.y()) * Affine2::rotate(3.0) * Affine2::scale(8)
+                               * Affine2::translate(-f.x(), -f.y());
+        const auto glide = ViewGlide::between(from, change * from);
+        QVERIFY(glide);
+        QVERIFY(near(glide->at(0), from));
+        QVERIFY(near(glide->at(1), change * from));
+        // Half way: half the turn, the zoom's geometric mean, and the
+        // canvas point under f still under it.
+        const Affine2 half = glide->at(0.5);
+        const Affine2 expect = Affine2::translate(f.x(), f.y()) * Affine2::rotate(1.5) * Affine2::scale(std::sqrt(8.0))
+                               * Affine2::translate(-f.x(), -f.y()) * from;
+        QVERIFY(near(half, expect));
+        const QPointF canvasAtF = apply(from.inverse(), f);
+        for (double t : {0.1, 0.37, 0.8}) {
+            const QPointF p = apply(glide->at(t), canvasAtF);
+            QVERIFY2(QLineF(p, f).length() < 1e-6, qPrintable(QStringLiteral("%1: %2,%3").arg(t).arg(p.x()).arg(p.y())));
+        }
+
+        // Turning 300° the other way round is turning 60° this way.
+        const auto turn = ViewGlide::between(from, Affine2::rotate(-5.0 * M_PI / 3) * from);
+        QVERIFY(turn);
+        const Affine2 mid = turn->at(0.5) * from.inverse();
+        QVERIFY(std::abs(std::atan2(mid.b, mid.a) - M_PI / 6) < 1e-9);
+
+        // A slide moves straight, at the same pace.
+        const auto slide = ViewGlide::between(from, Affine2::translate(300, -120) * from);
+        QVERIFY(slide);
+        QVERIFY(near(slide->at(0.25), Affine2::translate(75, -30) * from));
+
+        // Mirrored at one end only, or skewed: no gesture gets there.
+        QVERIFY(!ViewGlide::between(from, Affine2{-1, 0, 0, 1, 0, 0} * from));
+        QVERIFY(!ViewGlide::between(from, Affine2{1, 0, 0.5, 1, 0, 0} * from));
+        // Mirrored at both ends is fine.
+        const Affine2 flipped = Affine2{-1, 0, 0, 1, 0, 0} * from;
+        QVERIFY(ViewGlide::between(flipped, Affine2::rotate(1) * flipped));
+    }
+
+    // Go to Pin glides there over a moment and ends on the pin exactly; a
+    // press on the way stops it where it is.
+    void goToPinGlides()
+    {
+        while (!ed().pins().empty())
+            m_canvas->removePin(0);
+        m_canvas->resetView();
+        m_canvas->addPin();
+        const Affine2 pinned = view();
+        m_canvas->zoomAt(QPointF(300, 80), 3.0);
+        tiltView();
+        const Affine2 away = view();
+
+        m_canvas->goToPin(0);
+        QVERIFY(m_canvas->m_glide && m_canvas->m_glide->state() == QAbstractAnimation::Running);
+        QTRY_VERIFY(m_canvas->m_glide->state() == QAbstractAnimation::Stopped);
+        const Affine2 there = view();
+        QVERIFY(std::abs(there.a - pinned.a) + std::abs(there.b - pinned.b) + std::abs(there.c - pinned.c)
+                    + std::abs(there.d - pinned.d) < 1e-9
+                && std::abs(there.tx - pinned.tx) + std::abs(there.ty - pinned.ty) < 1e-6);
+
+        m_canvas->setView(away);
+        m_canvas->goToPin(0);
+        QTest::qWait(m_canvas->m_glide->duration() / 3);
+        m_canvas->setMode(2); // pan: a click leaves the view
+        click(QPoint(5, 5));
+        m_canvas->setMode(0);
+        QVERIFY(m_canvas->m_glide->state() == QAbstractAnimation::Stopped);
+        const Affine2 stopped = view();
+        QVERIFY(!(stopped == pinned) && !(stopped == away));
+        QTest::qWait(50);
+        QVERIFY(view() == stopped);
+
+        // Changing the view another way stops it too.
+        m_canvas->setView(away);
+        m_canvas->goToPin(0);
+        QTest::qWait(30);
+        m_canvas->zoomStep(true);
+        const Affine2 zoomed = view();
+        QTest::qWait(50);
+        QVERIFY(view() == zoomed);
+        QVERIFY(m_canvas->m_glide->state() == QAbstractAnimation::Stopped);
+        m_canvas->removePin(0);
     }
 
     // Flip Layer mirrors the active layer as seen on screen, about the

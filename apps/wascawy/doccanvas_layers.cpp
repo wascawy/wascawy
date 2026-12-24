@@ -120,14 +120,15 @@ QVariantList DocCanvas::pins() const
 }
 
 // A pin stores the view relative to the window centre (inferred: Mischief's
-// "Home" pin is the identity view offset by half its window size).
+// "Home" pin is the identity view offset by half its window size). Mischief
+// jumps there; this glides.
 void DocCanvas::goToPin(int index)
 {
     const rust::Vec<wy::PinInfo> pins = m_editor->pins();
     if (index < 0 || size_t(index) >= pins.size())
         return;
     const QPointF c = outputCentre();
-    setView(Affine2::translate(c.x(), c.y()) * Affine2::from(pins[size_t(index)].matrix));
+    glideTo(Affine2::translate(c.x(), c.y()) * Affine2::from(pins[size_t(index)].matrix));
 }
 
 void DocCanvas::addPin()

@@ -461,7 +461,7 @@ Keys on the shortcut sheet but in no menu:
 | Tools | Z zoom, R rotate, H pan | done |
 | Tools | + / − zoom in / out | done |
 | Tools | Space pan; B, E, I, U, M | done |
-| Pins | P new pin, L next, J previous, Cmd+L last, Cmd+J first | done (L and J stop at the ends; whether Mischief wraps is unknown) |
+| Pins | P new pin, L next, J previous, Cmd+L last, Cmd+J first | done (L and J stop at the ends; whether Mischief wraps is unknown; glides to the pin where Mischief jumps) |
 | Pins | A view all pins | done (no pin markers are drawn) |
 | Continuous transforms | Space+drag pan | done |
 | | Space+Cmd+drag zoom, Space+Shift+drag rotate (only the active layer when a layer tool is chosen) | done (Space+drag also moves the layer with a layer tool) |

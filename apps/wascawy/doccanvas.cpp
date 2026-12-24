@@ -9,10 +9,12 @@
 
 #include "doccanvas.h"
 #include "doccanvas_p.h"
+#include "viewglide.h"
 
 #include <QColor>
 #include <QQuickWindow>
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QCursor>
 #include <QFile>
 #include <QPainter>
@@ -245,6 +247,48 @@ void DocCanvas::setView(const Affine2 &v)
     limitZoom(outputCentre());
     emit viewChanged();
     update();
+}
+
+void DocCanvas::glideTo(const Affine2 &v)
+{
+    stopGlide();
+    const std::optional<ViewGlide> glide = ViewGlide::between(view(), v);
+    if (!glide) {
+        setView(v);
+        return;
+    }
+    // Quick for a short way, slower for a long one, never dawdling.
+    const QPointF size = toOutput({width(), 0});
+    const double length = glide->length(outputCentre(), std::hypot(size.x(), size.y()));
+    if (!(length > 1e-6)) {
+        setView(v);
+        return;
+    }
+    if (!m_glide) {
+        m_glide = new QVariantAnimation(this);
+        m_glide->setStartValue(0.0);
+        m_glide->setEndValue(1.0);
+        m_glide->setEasingCurve(QEasingCurve::InOutCubic);
+    }
+    m_glide->disconnect(this);
+    connect(m_glide, &QVariantAnimation::valueChanged, this, [this, glide = *glide, v](const QVariant &value) {
+        if (!(m_user == m_glideUser)) { // something else moved the view
+            m_glide->stop();
+            return;
+        }
+        const double t = value.toDouble();
+        setView(t >= 1 ? v : glide.at(t)); // ending on the pin exactly
+        m_glideUser = m_user;
+    });
+    m_glide->setDuration(int(std::lround(250 + 250 * std::min(length, 2.0))));
+    m_glideUser = m_user;
+    m_glide->start();
+}
+
+void DocCanvas::stopGlide()
+{
+    if (m_glide)
+        m_glide->stop();
 }
 
 // Mischief's Reset Canvas View: the plain view (no zoom, rotation or
