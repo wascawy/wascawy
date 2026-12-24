@@ -114,6 +114,7 @@ void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
     ++m_thumbRevision;
     emit thumbnailsChanged();
     m_thumbTimer->start();
+    stopGlide();
     m_docView = Affine2::from(m_editor->saved_view());
     m_user = {};
     limitZoom(outputCentre());

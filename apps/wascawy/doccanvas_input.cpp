@@ -23,6 +23,7 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
 {
     const float p = float(std::clamp(pressure, 0.0, 1.0));
     if (phase == Phase::Press) {
+        stopGlide();
         emit pressed();
         m_dragStart = m_dragLast = pos;
         m_dragStartUser = m_user;
@@ -397,6 +398,7 @@ void DocCanvas::touchEvent(QTouchEvent *e)
             m_pinchSpread0 = spread;
             m_pinchAngle0 = angle;
             m_pinchRotating = false;
+            stopGlide();
             m_pinchUser0 = m_user;
             return;
         }

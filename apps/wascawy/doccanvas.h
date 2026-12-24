@@ -28,6 +28,7 @@
 #include "scenerenderer.h"
 
 class QTabletEvent;
+class QVariantAnimation;
 
 class DocCanvas : public QQuickRhiItem
 {
@@ -245,6 +246,11 @@ private:
 
     Affine2 view() const { return m_user * m_docView; }
     void setView(const Affine2 &v);
+    // Moves to view `v` over a moment, as a two-finger gesture would (see
+    // ViewGlide), or at once if no gesture gets there. Any other change to
+    // the view, or a press, stops it where it is.
+    void glideTo(const Affine2 &v);
+    void stopGlide();
     QPointF toOutput(QPointF itemPos) const;
     QPointF outputCentre() const;
     void zoomAt(QPointF itemPos, double factor);
@@ -290,6 +296,8 @@ private:
     int m_mode = 0;
     Affine2 m_docView; // view saved in the document
     Affine2 m_user;    // view changes on top of it
+    QVariantAnimation *m_glide = nullptr; // gliding to a pin: part of the way, 0..1
+    Affine2 m_glideUser;                   // m_user as the glide last left it
 
     Drag m_drag = Drag::None;
     Affine2 m_layerPreview; // while dragging a layer tool
