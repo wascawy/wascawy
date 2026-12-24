@@ -112,6 +112,14 @@ if [ $testflight = 1 ]; then
     xcodebuild -project "$build/wascawy.xcodeproj" -scheme wascawy -configuration Release \
         -destination generic/platform=iOS -archivePath "$archive" -quiet \
         -allowProvisioningUpdates archive
+    # Xcode writes the dSYM to CMake's build folder, which the archive
+    # doesn't collect from: copy it in, for symbolicated crash reports.
+    dsym=$build/Release-$sdk/wascawy.app.dSYM
+    uuid() { dwarfdump --uuid "$1" | awk '{ print $2 }'; }
+    [ -d "$dsym" ] && [ "$(uuid "$dsym")" = "$(uuid "$archive/Products/Applications/wascawy.app/wascawy")" ] ||
+        fail "No dSYM matching the archived app at $dsym"
+    mkdir -p "$archive/dSYMs"
+    cp -R "$dsym" "$archive/dSYMs/"
     [ $upload = 1 ] && destination=upload || destination=export
     options=$build/ExportOptions.plist
     cat >"$options" <<PLIST
