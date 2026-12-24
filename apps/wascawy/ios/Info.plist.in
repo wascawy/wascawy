@@ -6,7 +6,9 @@ License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 Qt's default iOS Info.plist (Qt6/ios/Info.plist.app.in), with the home
-screen name "Wascawy" (Qt's uses the executable's name).
+screen name "Wascawy" (Qt's uses the executable's name), and no export
+compliance question for each TestFlight or App Store upload: the app
+uses no encryption beyond the system's.
 -->
 <plist version="1.0">
 <dict>
@@ -44,6 +46,9 @@ screen name "Wascawy" (Qt's uses the executable's name).
 
     <key>UILaunchStoryboardName</key>
     <string>LaunchScreen</string>
+
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
 
     <key>UISupportedInterfaceOrientations</key>
     <array>

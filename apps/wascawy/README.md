@@ -245,6 +245,34 @@ opens its window: Xcode 27's Device Hub (Open Developer Tool > Device
 Hub), or Simulator in earlier Xcodes. `IOS_DEVICE` and `IOS_SIMULATOR`
 choose a device or simulator by name or UDID.
 
+For TestFlight, `--testflight` archives a Release build and exports an App
+Store `.ipa` into `target/ios-testflight/export`, and `--upload` sends it
+to App Store Connect instead:
+
+```sh
+WASCAWY_IOS_TEAM=<team ID> sh apps/wascawy/ios-build.sh --testflight --upload
+```
+
+This needs a paid Apple Developer Program team, the bundle ID
+`io.github.wascawy.Wascawy` registered as an App ID, and an app with it in
+App Store Connect. Xcode makes the Apple Distribution certificate and
+profile the first time. The upload goes as the Apple account signed into
+Xcode, or with an App Store Connect API key of the App Manager role or
+above (`ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_KEY_ISSUER`). Without `--upload`,
+Transporter can send the `.ipa`. Uploads must come from `main` (fetched)
+or a release tag, with no uncommitted changes, because App Store Connect
+refuses a build number twice (see "Versions and build numbers"). The app declares no
+non-exempt encryption (`ITSAppUsesNonExemptEncryption` in
+`ios/Info.plist.in`), so uploads skip the export compliance question.
+`ios/PrivacyInfo.xcprivacy` gives the reasons for the required-reason APIs
+the binary uses, Qt's included: Qt is linked statically, so its frameworks'
+manifests never reach the app. Check new ones with
+`nm -u <app>/wascawy` when adding dependencies.
+
+Qt 6.12 needs iOS 18. A build for iPads stuck on iPadOS 17 (a
+6th-generation iPad, for one) uses Qt 6.11: set
+`QT_ROOT=~/Qt/6.11.3 QT_IOS=~/Qt/6.11.3/ios`.
+
 The build is iPad only (`TARGETED_DEVICE_FAMILY` 2) with its own
 `ios/Info.plist.in`; in `CMakeLists.txt`, `MACOS` marks the Mac-only
 parts (`APPLE` includes iOS).
