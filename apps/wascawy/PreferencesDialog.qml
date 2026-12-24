@@ -395,7 +395,7 @@ Popup {
                             font.pixelSize: 12
                             color: T.text
                             //: Under the "Pressure curve" heading in Preferences.
-                            text: qsTr("Pressure from the pen runs across, the pressure strokes get runs up. Drag the points to shape the curve, and try it on the pad.")
+                            text: qsTr("Pressure from the pen across the x-axis, the pressure strokes get on the y-axis. Drag the points to shape the curve, and try it on the pad.")
                         }
                         Row {
                             id: pressureRow

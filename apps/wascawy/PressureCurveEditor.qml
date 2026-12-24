@@ -145,7 +145,7 @@ Column {
         Accessible.name: qsTr("Pressure curve")
 
         //: Accessible description of the pressure curve graph: its keys.
-        Accessible.description: qsTr("Space selects the next point, the arrow keys move it, Insert adds a point, Delete removes it.")
+        Accessible.description: qsTr("Space selects the next point. Arrow keys move the selected point, Insert adds a point. Delete removes the selected point.")
         Keys.onPressed: (event) => {
             const step = event.modifiers & Qt.ShiftModifier ? 0.1 : 0.01
             switch (event.key) {
