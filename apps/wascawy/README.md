@@ -114,8 +114,9 @@ cmake -S apps/wascawy -B target/wascawy-build -DCMAKE_BUILD_TYPE=Release \
 cmake --build target/wascawy-build -j 8
 open target/wascawy-build/wascawy.app --args /path/to/drawing.art
 
-# Linux: Qt 6.8+ with Quick, Quick Controls 2, ShaderTools and private headers
-# (Fedora: qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel), then
+# Linux: Qt 6.8+ with Quick, Quick Controls 2, ShaderTools, LinguistTools and private headers
+# (Fedora: qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel
+# qt6-qttools-devel), then
 cmake -S apps/wascawy -B target/wascawy-build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build target/wascawy-build -j
 target/wascawy-build/wascawy /path/to/drawing.art
