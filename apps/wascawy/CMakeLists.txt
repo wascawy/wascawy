@@ -227,7 +227,12 @@ if(IOS)
         XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${WASCAWY_IOS_TEAM}"
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in
         # The icon, from the asset catalog (icons/make-icons.sh).
-        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
+        # Debug info in the dSYM (ios-build.sh copies it into the archive),
+        # for crash reports with function names and lines: CMake's Release
+        # flags have no -g. The archive strips the app, so it's no bigger.
+        XCODE_ATTRIBUTE_GCC_GENERATE_DEBUGGING_SYMBOLS YES
+        XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT dwarf-with-dsym)
     # The privacy manifest: Qt's stay in its static frameworks.
     target_sources(wascawy PRIVATE ios/Assets.xcassets ios/PrivacyInfo.xcprivacy)
     set_source_files_properties(ios/Assets.xcassets ios/PrivacyInfo.xcprivacy
