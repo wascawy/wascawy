@@ -58,21 +58,15 @@ bool PenPad::eventFilter(QObject *watched, QEvent *e)
 
 // Takes a pen stroke that starts on the pad (if it's showing), and the
 // rest of it wherever it goes, so no mouse events are made from it.
+// Nothing is expected to cover the pad (it's in a modal dialog, and the
+// canvas leaves presses to open popups), so there's no hit test beyond
+// its own area: walking the items with childAt picks children by
+// creation order, not z, and stopped at the popup's background.
 bool PenPad::handleWindowTablet(QTabletEvent *e)
 {
     const QPointF local = mapFromScene(e->position());
     if (e->type() == QEvent::TabletPress) {
-        if (!isVisible() || !window() || !contains(local))
-            return false;
-        // Only if the pad is what's under the pen.
-        const QPointF p = window()->contentItem()->mapFromScene(e->position());
-        QQuickItem *top = window()->contentItem();
-        for (QQuickItem *next = top->childAt(p.x(), p.y()); next;) {
-            top = next;
-            const QPointF q = next->mapFromScene(e->position());
-            next = next->childAt(q.x(), q.y());
-        }
-        if (top != this && !isAncestorOf(top))
+        if (!isVisible() || !isEnabled() || !window() || !contains(local))
             return false;
         m_tabletStroke = true;
         input(local, e->pressure(), 0, 1);

@@ -26,6 +26,7 @@
 #include "doccanvas.h"
 #include "exportimage.h"
 #include "fileopener.h"
+#include "penpad.h"
 #include "scenerenderer.h"
 #include "thumbnails.h"
 
@@ -323,6 +324,51 @@ private slots:
         tap(QPointF(100, 100)); // on the popup
         tap(QPointF(300, 250)); // outside it
         QVERIFY(!m_canvas->canUndo());
+    }
+
+    // The pressure curve's test pad, in a modal popup like Preferences,
+    // takes pen strokes as tablet events with their pressure (the canvas
+    // leaves them to the popup), so no mouse events are made from them.
+    void penPadTakesTabletEventsInAPopup()
+    {
+        qmlRegisterType<PenPad>("WascawyTest", 1, 0, "PenPad");
+        QPointingDevice pen(QStringLiteral("test pen"), 1, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+                            QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport QtQuick.Controls.Basic\nimport WascawyTest\n"
+                          "Popup { x: 50; y: 50; width: 200; height: 150; modal: true\n"
+                          "    property alias pad: pad\n"
+                          "    Column { Rectangle { width: 150; height: 100\n"
+                          "        Canvas { anchors.fill: parent }\n"
+                          "        PenPad { id: pad; anchors.fill: parent } } } }",
+                          QUrl());
+        std::unique_ptr<QObject> popup(component.create());
+        QVERIFY2(popup, qPrintable(component.errorString()));
+        popup->setProperty("parent", QVariant::fromValue(m_win->contentItem()));
+        QMetaObject::invokeMethod(popup.get(), "open");
+        QTRY_VERIFY(popup->property("opened").toBool());
+        auto *pad = popup->property("pad").value<PenPad *>();
+        QVERIFY(pad);
+
+        const QPointF at = pad->mapToScene(QPointF(40, 30));
+        auto send = [&](QEvent::Type type, QPointF p, qreal pressure) {
+            const Qt::MouseButtons held = type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton;
+            QTabletEvent e(type, &pen, p, m_win->mapToGlobal(p), pressure, 0, 0, 0, 0, 0, {}, Qt::LeftButton, held);
+            QCoreApplication::sendEvent(m_win, &e);
+            return e.isAccepted();
+        };
+        QVERIFY(send(QEvent::TabletPress, at, 0.3));
+        QCOMPARE(pad->source(), 1);
+        QVERIFY(pad->down());
+        QVERIFY(send(QEvent::TabletMove, at + QPointF(10, 5), 0.7));
+        QCOMPARE(pad->pressure(), 0.7);
+        QVERIFY(send(QEvent::TabletRelease, at + QPointF(10, 5), 0));
+        QCOMPARE(pad->peak(), 0.7);
+        QCOMPARE(pad->samples(), 2);
+        QVERIFY(!pad->down());
+        QCOMPARE(pad->source(), 1);
+        QVERIFY(!m_canvas->canUndo()); // the canvas didn't draw
     }
 
     // A tooltip isn't a popup the pen should go to: on touch screens a
