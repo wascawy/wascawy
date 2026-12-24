@@ -32,12 +32,20 @@ QUrl fileUrl(const QString &path)
 }
 
 // Adds the extension to plain files; a content:// URI is a document the
-// file dialog already created, so it's left as it is.
+// file dialog already created, so it's left as it is. So is any file on
+// iOS: the picker grants access to the one file it returns, not to another
+// name beside it (writing there fails with "Operation not permitted").
 QString withSuffix(const QUrl &url, const QString &path, QLatin1String suffix)
 {
+#ifdef Q_OS_IOS
+    Q_UNUSED(url);
+    Q_UNUSED(suffix);
+    return path;
+#else
     if (!url.isLocalFile() || path.endsWith(suffix, Qt::CaseInsensitive))
         return path;
     return path + suffix;
+#endif
 }
 
 // The engine's errors are "<code>: <details>" (crates/ffi): the message

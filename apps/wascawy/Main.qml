@@ -838,6 +838,7 @@ ApplicationWindow {
         title: qsTr("Save Selection As")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "art"
+        currentFile: app.baseName() + ".art"
         nameFilters: [qsTr("Mischief drawings (*.art)")]
         onAccepted: canvas.saveSelectionAs(selectedFile)
     }
@@ -861,6 +862,9 @@ ApplicationWindow {
         id: saveDialog
         fileMode: FileDialog.SaveFile
         defaultSuffix: "art"
+        // iPadOS's picker saves under the suggested name ("Untitled"
+        // otherwise): with .art it keeps the extension.
+        currentFile: app.baseName() + ".art"
         nameFilters: [qsTr("Mischief drawings (*.art)")]
         onAccepted: {
             const then = app.afterSave
