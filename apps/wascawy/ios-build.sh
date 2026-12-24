@@ -4,9 +4,11 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Builds the iPadOS app for the iPad simulator (default) or an iPad, and
-# with --run installs and starts it.
+# with --run installs and starts it; or with --testflight archives it for
+# App Store Connect.
 #
 #   sh apps/wascawy/ios-build.sh [--device] [--run]
+#   sh apps/wascawy/ios-build.sh --testflight [--upload]
 #
 # Simulator: --run uses the booted simulator, or boots IOS_SIMULATOR (a
 # name or UDID; default "iPad Pro 11-inch (M5)").
@@ -14,6 +16,14 @@
 # into Xcode (Settings > Apple Accounts; a free personal team will do for
 # your own iPad), and the iPad paired with Developer Mode on. --run
 # installs on IOS_DEVICE (a UDID; default the iPad connected).
+# TestFlight: needs WASCAWY_IOS_TEAM, a paid developer team, and the app
+# in App Store Connect. --testflight archives a Release build and exports
+# an App Store .ipa (Xcode signs it with Apple Distribution, making the
+# certificate and profile the first time); --upload sends it to App Store
+# Connect instead, as the Apple account signed into Xcode, or with an App
+# Store Connect API key (ASC_KEY_PATH, ASC_KEY_ID, ASC_KEY_ISSUER; App
+# Manager role or above). Uploads must come from main or a release tag:
+# the build number counts a branch's own commits.
 #
 # Needs Xcode, Qt for iOS (ios and ios_simulator_arm64) and for macOS at
 # the same version (QT_ROOT; after changing it, delete the build folder:
@@ -28,16 +38,25 @@ bundle_id=io.github.wascawy.Wascawy
 
 device=0
 run=0
+testflight=0
+upload=0
+usage() {
+    echo "usage: $0 [--device] [--run]" >&2
+    echo "       $0 --testflight [--upload]" >&2
+    exit 2
+}
 for arg in "$@"; do
     case $arg in
     --device) device=1 ;;
     --run) run=1 ;;
-    *)
-        echo "usage: $0 [--device] [--run]" >&2
-        exit 2
-        ;;
+    --testflight) testflight=1 ;;
+    --upload) upload=1 ;;
+    *) usage ;;
     esac
 done
+[ $upload = 0 ] || [ $testflight = 1 ] || usage
+[ $testflight = 0 ] || [ $run = 0 ] || usage
+[ $testflight = 0 ] || device=1
 
 fail() {
     echo "$*" >&2
@@ -48,7 +67,11 @@ if [ $device = 1 ]; then
     qt=${QT_IOS:-$qt_root/ios}
     sdk=iphoneos
     rust_target=aarch64-apple-ios
-    build=${BUILD_DIR:-$repo/target/ios-device}
+    if [ $testflight = 1 ]; then
+        build=${BUILD_DIR:-$repo/target/ios-testflight}
+    else
+        build=${BUILD_DIR:-$repo/target/ios-device}
+    fi
     [ -n "${WASCAWY_IOS_TEAM:-}" ] || fail "Set WASCAWY_IOS_TEAM to your Apple development team ID"
 else
     qt=${QT_IOS:-$qt_root/ios_simulator_arm64}
@@ -64,6 +87,17 @@ xcodebuild -version >/dev/null 2>&1 || fail "Needs Xcode (sudo xcode-select -s /
 command -v rustup >/dev/null || fail "rustup not found on PATH"
 rustup target list --installed | grep -qx $rust_target || fail "Run: rustup target add $rust_target"
 
+# App Store Connect refuses a build number it has had, and a branch's
+# number (its own commits) can run ahead of main's and use one up.
+if [ $upload = 1 ]; then
+    head=$(git -C "$repo" rev-parse HEAD)
+    [ -z "$(git -C "$repo" status --porcelain)" ] || fail "Commit or set aside your changes before uploading"
+    if ! git -C "$repo" describe --exact-match --tags HEAD >/dev/null 2>&1 &&
+        ! git -C "$repo" rev-list --first-parent origin/main | grep -qx "$head"; then
+        fail "Upload from main (fetched) or a release tag: HEAD isn't on origin/main's line"
+    fi
+fi
+
 "$qt/bin/qt-cmake" -S "$repo/apps/wascawy" -B "$build" -G Xcode \
     -DQT_HOST_PATH="$qt_host" \
     -DCMAKE_OSX_SYSROOT=$sdk \
@@ -72,6 +106,51 @@ rustup target list --installed | grep -qx $rust_target || fail "Run: rustup targ
     -DRust_COMPILER="$(rustup which rustc)" \
     -DRust_CARGO="$(rustup which cargo)" \
     -DWASCAWY_IOS_TEAM="${WASCAWY_IOS_TEAM:-}"
+if [ $testflight = 1 ]; then
+    archive=$build/wascawy.xcarchive
+    rm -rf "$archive"
+    xcodebuild -project "$build/wascawy.xcodeproj" -scheme wascawy -configuration Release \
+        -destination generic/platform=iOS -archivePath "$archive" -quiet \
+        -allowProvisioningUpdates archive
+    [ $upload = 1 ] && destination=upload || destination=export
+    options=$build/ExportOptions.plist
+    cat >"$options" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>method</key>
+    <string>app-store-connect</string>
+    <key>destination</key>
+    <string>$destination</string>
+    <key>teamID</key>
+    <string>$WASCAWY_IOS_TEAM</string>
+    <key>signingStyle</key>
+    <string>automatic</string>
+    <key>manageAppVersionAndBuildNumber</key>
+    <false/>
+    <key>uploadSymbols</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+    set --
+    if [ -n "${ASC_KEY_PATH:-}" ]; then
+        set -- -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "${ASC_KEY_ID:?Set ASC_KEY_ID}" \
+            -authenticationKeyIssuerID "${ASC_KEY_ISSUER:?Set ASC_KEY_ISSUER}"
+    fi
+    rm -rf "$build/export"
+    xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
+        -exportPath "$build/export" -allowProvisioningUpdates "$@"
+    if [ $upload = 1 ]; then
+        echo "Uploaded: App Store Connect processes it before TestFlight lists it."
+    else
+        echo "IPA: $build/export/wascawy.ipa (upload it with Transporter, or rerun with --upload)"
+    fi
+    exit 0
+fi
+
 # For a device, Xcode registers the iPad with the team as it builds (a
 # free team's profile only covers registered devices).
 if [ $device = 1 ]; then

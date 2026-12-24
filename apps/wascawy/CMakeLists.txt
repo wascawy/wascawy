@@ -228,8 +228,10 @@ if(IOS)
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in
         # The icon, from the asset catalog (icons/make-icons.sh).
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
-    target_sources(wascawy PRIVATE ios/Assets.xcassets)
-    set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    # The privacy manifest: Qt's stay in its static frameworks.
+    target_sources(wascawy PRIVATE ios/Assets.xcassets ios/PrivacyInfo.xcprivacy)
+    set_source_files_properties(ios/Assets.xcassets ios/PrivacyInfo.xcprivacy
+        PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
 
 # macOS: pen pressure for pen input that arrives as mouse events (Sidecar).
