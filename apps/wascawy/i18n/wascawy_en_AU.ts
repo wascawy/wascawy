@@ -734,7 +734,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Pressure from the pen runs across, the pressure strokes get runs up. Drag the points to shape the curve, and try it on the pad.</source>
+        <source>Pressure from the pen across the x-axis, the pressure strokes get on the y-axis. Drag the points to shape the curve, and try it on the pad.</source>
         <extracomment>Under the &quot;Pressure curve&quot; heading in Preferences.</extracomment>
         <translation type="unfinished"></translation>
     </message>
@@ -767,7 +767,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Space selects the next point, the arrow keys move it, Insert adds a point, Delete removes it.</source>
+        <source>Space selects the next point. Arrow keys move the selected point, Insert adds a point. Delete removes the selected point.</source>
         <extracomment>Accessible description of the pressure curve graph: its keys.</extracomment>
         <translation type="unfinished"></translation>
     </message>
