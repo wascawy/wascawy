@@ -74,7 +74,10 @@ ordinary drawing pressure.
 ## Preferences UI
 
 - A new `PressureCurveEditor.qml` in `PreferencesDialog.qml`, under a
-  "Pen pressure" heading:
+  "Pen pressure" heading, with the scribble pad beside it. A QML
+  singleton, `PressureCurve` (`pressurecurve.h`), gives it the engine's
+  valid points and curve samples, so it shows exactly what the canvas
+  applies:
   - a square graph with grid lines, the straight line drawn faintly for
     comparison, and the curve drawn from the bridge table;
   - points: drag to move, limited to between their neighbours in x and
@@ -86,8 +89,10 @@ ordinary drawing pressure.
     Double-clicking a point also removes it, as a shortcut. Points are
     never removed by dragging: dragging stops at the graph's edges, so
     a point pushed to full pressure along the top edge stays put;
-  - presets: Linear, Soft, Firm, Heavy-hand (reaches full at about 0.6),
-    plus Reset;
+  - presets: Linear, Soft, Light Touch, Firm. Linear is the reset, and
+    the dialog's Defaults button picks it too. Light Touch (0.3 → 0.65,
+    full from 0.75) suits measured pressures: about 0.25–0.30 in normal
+    drawing, and hard presses of 0.78 (Wacom) and 1.0 (Sidecar);
   - a scribble pad beside it that draws with the current brush size
     response and the edited curve, with a dot on the curve for live
     pressure;
@@ -99,6 +104,12 @@ ordinary drawing pressure.
   text, e.g. `"0,0;0.4,0.7;1,1"`), bound to `canvas.pressureCurve`.
 
 ### Risk to check first
+
+Checked 2026-12-24: the dialog gets real pen pressure on both machines
+through `PenPad` (`penpad.h`), a C++ item that reads input as the canvas
+does (tablet events on Linux and mostly on macOS, the native fallback for
+Sidecar's mouse events). QML pointer handlers alone would see pressure 1
+on Sidecar.
 
 The scribble pad needs pen pressure inside the dialog. On macOS with
 Sidecar, pressure sometimes arrives only through the native NSEvent

@@ -133,6 +133,8 @@ mod ffi {
         /// The pen pressure curve through `points` (x, y pairs; made valid
         /// as `PressureCurve::new` does) sampled at 1024 pressure levels.
         fn pressure_curve_table(points: &[f32]) -> Vec<f32>;
+        /// The control points `PressureCurve::new` keeps (x, y pairs).
+        fn pressure_curve_points(points: &[f32]) -> Vec<f32>;
         /// Pressure `p` mapped through such a table; an empty table leaves
         /// it unchanged (clamped to 0..1).
         fn map_pressure(table: &[f32], p: f32) -> f32;
@@ -344,6 +346,10 @@ fn brush_preview(tool: ffi::ToolSettings, width: u32, height: u32, r: u8, g: u8,
 
 fn pressure_curve_table(points: &[f32]) -> Vec<f32> {
     wascawy_engine::pressure::PressureCurve::from_flat(points).table()
+}
+
+fn pressure_curve_points(points: &[f32]) -> Vec<f32> {
+    wascawy_engine::pressure::PressureCurve::from_flat(points).points().iter().flat_map(|&(x, y)| [x, y]).collect()
 }
 
 fn map_pressure(table: &[f32], p: f32) -> f32 {

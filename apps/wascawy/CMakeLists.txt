@@ -87,7 +87,7 @@ endif()
 
 # ---- App --------------------------------------------------------------------
 # The canvas and renderer, shared by the app and its tests.
-set(CANVAS_SOURCES penpad.h penpad.cpp doccanvas.h doccanvas_p.h doccanvas.cpp doccanvasrenderer.cpp doccanvas_files.cpp doccanvas_input.cpp
+set(CANVAS_SOURCES penpad.h penpad.cpp pressurecurve.h pressurecurve.cpp doccanvas.h doccanvas_p.h doccanvas.cpp doccanvasrenderer.cpp doccanvas_files.cpp doccanvas_input.cpp
     doccanvas_layers.cpp doccanvas_selection.cpp doccanvas_thumbnails.cpp scenerenderer.h scenerenderer.cpp thumbnails.h thumbnails.cpp exportimage.h exportimage.cpp
     fileopener.h fileopener.cpp)
 if(MACOS)
@@ -170,7 +170,7 @@ qt_add_qml_module(wascawy
     URI Wascawy
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
         ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml ShortcutSheet.qml LicenceSheet.qml ExportDialog.qml
-        PreferencesDialog.qml theme.js icons.js presets.js palettes.js panels.js numbers.js
+        PreferencesDialog.qml PressureCurveEditor.qml theme.js icons.js presets.js palettes.js panels.js numbers.js
     SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp licences.h
         translations.h translations.cpp)
 qt_add_resources(wascawy "licences" PREFIX "/" BASE ${CMAKE_CURRENT_BINARY_DIR} FILES ${LICENCES_FILE})

@@ -22,6 +22,29 @@ Popup {
     // "" for the system's, else a code from `languages` (Translations).
     property string language: ""
     property var languages: []
+    // Pen pressure curve points, flat x, y pairs ([] is the straight line).
+    property var pressureCurve: []
+    readonly property var pressurePresets: [
+        //: Pressure curve preset: pressure unchanged.
+        {name: qsTr("Linear"), points: [0, 0, 1, 1]},
+        //: Pressure curve preset: a little more output at light pressure.
+        {name: qsTr("Soft"), points: [0, 0, 0.25, 0.45, 1, 1]},
+        //: Pressure curve preset for a light hand: full output from about
+        //: three quarters of the pen's pressure.
+        {name: qsTr("Light Touch"), points: [0, 0, 0.3, 0.65, 0.75, 1, 1, 1]},
+        //: Pressure curve preset: needs more pressure for the same output.
+        {name: qsTr("Firm"), points: [0, 0, 0.5, 0.25, 1, 1]}
+    ]
+    // Whether two curves have the same points (after PressureCurve.normalized).
+    function sameCurve(a, b) {
+        const x = PressureCurve.normalized(a), y = PressureCurve.normalized(b)
+        if (x.length !== y.length)
+            return false
+        for (let i = 0; i < x.length; ++i)
+            if (Math.abs(x[i] - y[i]) > 1e-4)
+                return false
+        return true
+    }
     signal accepted(int cursorStyle, int smoothing, bool scaleBrush, string language)
 
     parent: Overlay.overlay
@@ -37,6 +60,8 @@ Popup {
         smoothing = smooth
         scaleBrush = scale
         language = lang
+        curveEditor.selected = -1
+        curveEditor.setPoints(pressureCurve)
         open()
     }
 
@@ -122,52 +147,81 @@ Popup {
             Choice { label: qsTr("On"); chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
             Choice { label: qsTr("Off"); chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
         }
-        // TEMPORARY (pressure curve, step 3): checks that the dialog gets
-        // raw pen pressure on each platform. Replaced by the curve editor;
-        // not translated on purpose.
-        Heading { text: "Pen pressure check"; topPadding: 6 }
-        Rectangle {
-            width: 300
-            height: 130
-            color: T.field
-            border.color: T.panelBorder
-            radius: 4
-            Canvas {
-                id: probeTrail
-                anchors.fill: parent
-                property var dots: []
-                onPaint: {
-                    const ctx = getContext("2d")
-                    ctx.reset()
-                    ctx.fillStyle = T.text
-                    for (const d of dots) {
-                        ctx.beginPath()
-                        ctx.arc(d.x, d.y, 0.5 + 6 * d.p, 0, 2 * Math.PI)
-                        ctx.fill()
+        Heading { text: qsTr("Pen pressure"); topPadding: 6 }
+        Row {
+            id: pressureRow
+            spacing: 12
+            PressureCurveEditor {
+                id: curveEditor
+                livePressure: probe.down ? probe.pressure : -1
+            }
+            // TEMPORARY (pressure curve, step 3): what the dialog gets from
+            // the pen; becomes the scribble pad in step 5. Not translated on
+            // purpose.
+            Column {
+                spacing: 6
+                Rectangle {
+                    width: 200
+                    height: 200
+                    color: T.field
+                    border.color: T.panelBorder
+                    radius: 4
+                    Canvas {
+                        id: probeTrail
+                        anchors.fill: parent
+                        property var dots: []
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            ctx.fillStyle = T.text
+                            for (const d of dots) {
+                                ctx.beginPath()
+                                ctx.arc(d.x, d.y, 0.5 + 6 * d.p, 0, 2 * Math.PI)
+                                ctx.fill()
+                            }
+                        }
+                    }
+                    PenPad {
+                        id: probe
+                        anchors.fill: parent
+                        onSample: (x, y, p, phase) => {
+                            if (phase === 2)
+                                return
+                            probeTrail.dots.push({x: x, y: y, p: p})
+                            probeTrail.requestPaint()
+                        }
+                    }
+                }
+                Text {
+                    width: 200
+                    wrapMode: Text.Wrap
+                    color: T.text
+                    font.pixelSize: 11
+                    text: "pressure " + probe.pressure.toFixed(3) + " · peak " + probe.peak.toFixed(3) + "\n"
+                          + ["no input yet", "tablet events", "mouse + native macOS pen", "mouse or touch (pressure 1)"][probe.source]
+                }
+                DialogButton {
+                    label: "Clear check"
+                    onClicked: { probe.resetPeak(); probeTrail.dots = []; probeTrail.requestPaint() }
+                }
+            }
+        }
+        Row {
+            id: presetRow
+            spacing: 6
+            Repeater {
+                model: dialog.pressurePresets
+                Choice {
+                    id: presetChoice
+                    required property var modelData
+                    label: presetChoice.modelData.name
+                    chosen: dialog.sameCurve(curveEditor.points, presetChoice.modelData.points)
+                    onClicked: {
+                        curveEditor.selected = -1
+                        curveEditor.setPoints(presetChoice.modelData.points)
                     }
                 }
             }
-            PenPad {
-                id: probe
-                anchors.fill: parent
-                onSample: (x, y, p, phase) => {
-                    if (phase === 2)
-                        return
-                    probeTrail.dots.push({x: x, y: y, p: p})
-                    probeTrail.requestPaint()
-                }
-            }
-        }
-        Text {
-            color: T.text
-            font.pixelSize: 12
-            text: "pressure " + probe.pressure.toFixed(3) + " · peak " + probe.peak.toFixed(3) + " · "
-                  + ["no input yet", "tablet events", "mouse + native macOS pen", "mouse or touch (pressure 1)"][probe.source]
-                  + " · " + probe.samples + " samples"
-        }
-        DialogButton {
-            label: "Clear check"
-            onClicked: { probe.resetPeak(); probeTrail.dots = []; probeTrail.requestPaint() }
         }
         Heading { text: qsTr("Language"); topPadding: 6 }
         Row {
@@ -188,7 +242,7 @@ Popup {
         Item { width: 1; height: 6 }
         Item {
             // As wide as the widest row of choices, and the buttons.
-            width: Math.max(cursorRow.width, smoothingRow.width, languageRow.width,
+            width: Math.max(cursorRow.width, smoothingRow.width, languageRow.width, pressureRow.width, presetRow.width,
                             defaultsButton.width + buttonRow.width + 24)
             height: 28
             DialogButton {
@@ -199,6 +253,8 @@ Popup {
                     dialog.smoothing = 0
                     dialog.scaleBrush = false
                     dialog.language = ""
+                    curveEditor.selected = -1
+                    curveEditor.setPoints([])
                 }
             }
             Row {

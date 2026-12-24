@@ -27,6 +27,7 @@
 #include "exportimage.h"
 #include "fileopener.h"
 #include "penpad.h"
+#include "pressurecurve.h"
 #include "scenerenderer.h"
 #include "thumbnails.h"
 
@@ -862,6 +863,25 @@ private slots:
         m_canvas->setPressureCurve({});
         penStroke();
         QCOMPARE(geometryDiff(ed(), *reference(unchanged)), 0.0);
+    }
+
+    // The curve editor's view of the engine's curve: valid points, and
+    // samples that rise and match the canvas's mapping.
+    void pressureCurveToolsForTheEditor()
+    {
+        QCOMPARE(PressureCurveTools::normalized({}), (QVariantList{0.0, 0.0, 1.0, 1.0}));
+        // Unsorted and falling: sorted, the lower point raised.
+        const QVariantList n = PressureCurveTools::normalized({0.8, 0.2, 0.2, 0.9});
+        QCOMPARE(n.size(), 8);
+        QVERIFY(std::abs(n.at(4).toDouble() - 0.8) < 1e-6);
+        QVERIFY(std::abs(n.at(5).toDouble() - 0.9) < 1e-6);
+        const QVariantList light{0, 0, 0.3, 0.65, 0.75, 1, 1, 1};
+        const QVariantList s = PressureCurveTools::samples(light, 101);
+        QCOMPARE(s.size(), 101);
+        for (int i = 1; i < s.size(); ++i)
+            QVERIFY(s.at(i).toDouble() >= s.at(i - 1).toDouble());
+        QVERIFY(std::abs(s.at(30).toDouble() - 0.65) < 1e-3);
+        QCOMPARE(s.at(80).toDouble(), 1.0);
     }
 
     // The cursor preference applies while drawing (brush and shapes); the

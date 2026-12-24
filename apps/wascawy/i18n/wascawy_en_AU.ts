@@ -631,6 +631,26 @@
 <context>
     <name>PreferencesDialog</name>
     <message>
+        <source>Linear</source>
+        <extracomment>Pressure curve preset: pressure unchanged.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Soft</source>
+        <extracomment>Pressure curve preset: a little more output at light pressure.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Light Touch</source>
+        <extracomment>Pressure curve preset for a light hand: full output from about three quarters of the pen&apos;s pressure.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Firm</source>
+        <extracomment>Pressure curve preset: needs more pressure for the same output.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Preferences</source>
         <translation type="unfinished"></translation>
     </message>
@@ -683,6 +703,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Pen pressure</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Language</source>
         <translation type="unfinished"></translation>
     </message>
@@ -700,6 +724,24 @@
     </message>
     <message>
         <source>System</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>PressureCurveEditor</name>
+    <message>
+        <source>Pressure curve</source>
+        <extracomment>Accessible name of the pressure curve graph in Preferences.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Point</source>
+        <extracomment>Button under the pressure curve graph: removes the selected point.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 % → %2 %</source>
+        <extracomment>The selected point of the pressure curve: pen pressure in, and the pressure strokes get, as percentages.</extracomment>
         <translation type="unfinished"></translation>
     </message>
 </context>
