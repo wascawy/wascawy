@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.22)
 # names). For a release: raise it, add a <release> to
 # io.github.wascawy.Wascawy.metainfo.xml (a test checks they agree), and
 # tag the commit vX.Y.Z.
-project(wascawy VERSION 0.1.0 LANGUAGES CXX)
+project(wascawy VERSION 0.2.0 LANGUAGES CXX)
 # The build number: the stores need it to go up with every upload (Android's
 # versionCode, Apple's CFBundleVersion, Windows' fourth version part). It's
 # the number of commits along main's line (first-parent), so a commit gets
