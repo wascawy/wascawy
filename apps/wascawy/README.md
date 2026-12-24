@@ -69,12 +69,15 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   Hide Interface, Restore Layout, Color/Brush/Layer Panel and Toolbar toggles, Panel
   Size) and Help (Wascawy Help opens this README, Shortcut Keys shows a
   sheet of keys, About; About is in the application menu on macOS).
-  Preferences (Cmd+K; application menu on macOS, end of Edit on Linux):
-  the cursor while drawing (brush size circle, crosshair, none or the
+  Preferences (Cmd+K; application menu on macOS, end of Edit on Linux),
+  in pages, each with a button restoring its defaults. Drawing: the
+  cursor while drawing (brush size circle, crosshair, none or the
   system arrow), freehand curve smoothing (Default, Smooth, Smoother,
   Smoothest: 4, 8, 16 or 24 curve-fit passes, as Mischief), and Scale
   Brush Width with Canvas Zoom (the pen's sizes follow the zoom from when
-  it was turned on or the drawing opened, within 2–128 px). New,
+  it was turned on or the drawing opened, within 2–128 px). Pen: the
+  pressure curve, edited on a graph with a pad to try it on, and presets
+  (docs/pressure-curves.md). Interface: the language. New,
   Open and Quit offer to save unsaved changes first.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never

@@ -21,12 +21,23 @@ Column {
     property real livePressure: -1
     // The selected point's index, or -1.
     property int selected: -1
+    // The graph's width and height.
+    property real size: 200
     readonly property int count: points.length / 2
+    // The curve's output at 129 evenly spaced pressures, as the canvas
+    // maps them.
+    readonly property var curve: PressureCurve.samples(points, 129)
     readonly property int maxPoints: 8
     readonly property real minGap: 0.01
 
     spacing: 8
 
+    // Pressure p (0..1) through the curve.
+    function mapped(p) {
+        const c = curve, f = Math.min(Math.max(p, 0), 1) * (c.length - 1)
+        const k = Math.min(Math.floor(f), c.length - 2)
+        return c[k] + (c[k + 1] - c[k]) * (f - k)
+    }
     function px(i) { return points[2 * i] }
     function py(i) { return points[2 * i + 1] }
     function setPoints(p) {
@@ -91,8 +102,8 @@ Column {
         function fromX(gx) { return Math.min(Math.max((gx - inset) / side, 0), 1) }
         function fromY(gy) { return Math.min(Math.max(1 - (gy - inset) / side, 0), 1) }
 
-        width: 200
-        height: 200
+        width: editor.size
+        height: editor.size
         color: T.field
         border.color: activeFocus ? T.accent : T.panelBorder
         radius: 4
@@ -111,7 +122,7 @@ Column {
         Canvas {
             id: canvas
             anchors.fill: parent
-            property var curve: PressureCurve.samples(editor.points, 129)
+            readonly property var curve: editor.curve
             onCurveChanged: requestPaint()
             Connections {
                 target: editor
@@ -160,10 +171,8 @@ Column {
                 // The pen's pressure now, on the curve.
                 if (editor.livePressure >= 0) {
                     const p = Math.min(editor.livePressure, 1)
-                    const f = p * (curve.length - 1), k = Math.min(Math.floor(f), curve.length - 2)
-                    const out = curve[k] + (curve[k + 1] - curve[k]) * (f - k)
                     ctx.beginPath()
-                    ctx.arc(plot.toX(p), plot.toY(out), 4, 0, 2 * Math.PI)
+                    ctx.arc(plot.toX(p), plot.toY(editor.mapped(p)), 4, 0, 2 * Math.PI)
                     ctx.fillStyle = "#d9534f"
                     ctx.fill()
                 }
@@ -176,6 +185,8 @@ Column {
             // Generous for fingers.
             readonly property real hitRadius: 14
             property int dragging: -1
+            // Drags move points; they don't scroll the dialog.
+            preventStealing: true
             onPressed: (mouse) => {
                 plot.forceActiveFocus()
                 let i = editor.pointAt(mouse.x, mouse.y, hitRadius)
@@ -208,29 +219,12 @@ Column {
 
     Row {
         spacing: 8
-        Rectangle {
+        KTextButton {
             id: removeButton
-            readonly property bool usable: editor.selected > 0 && editor.selected < editor.count - 1
-            width: Math.max(90, removeText.implicitWidth + 20)
-            height: 26
-            radius: 4
-            color: removeArea.pressed && usable ? T.tab : T.button
-            border.color: T.buttonBorder
-            opacity: usable ? 1 : 0.5
-            Text {
-                id: removeText
-                anchors.centerIn: parent
-                //: Button under the pressure curve graph: removes the selected point.
-                text: qsTr("Remove Point")
-                font.pixelSize: 13
-                color: T.text
-            }
-            MouseArea {
-                id: removeArea
-                anchors.fill: parent
-                enabled: removeButton.usable
-                onClicked: editor.removeSelected()
-            }
+            enabled: editor.selected > 0 && editor.selected < editor.count - 1
+            //: Button under the pressure curve graph: removes the selected point.
+            text: qsTr("Remove Point")
+            onClicked: editor.removeSelected()
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter

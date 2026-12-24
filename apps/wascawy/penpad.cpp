@@ -84,6 +84,7 @@ bool PenPad::handleWindowTablet(QTabletEvent *e)
 
 void PenPad::mousePressEvent(QMouseEvent *e)
 {
+    setKeepMouseGrab(true); // a stroke doesn't scroll the dialog
     mouse(e, 0);
 }
 

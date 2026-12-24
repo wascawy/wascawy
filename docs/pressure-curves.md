@@ -73,8 +73,9 @@ ordinary drawing pressure.
 
 ## Preferences UI
 
-- A new `PressureCurveEditor.qml` in `PreferencesDialog.qml`, under a
-  "Pen pressure" heading, with the scribble pad beside it. A QML
+- Preferences has a sidebar of pages (Drawing, Pen, Interface), each
+  with a button that resets only that page. The Pen page holds a new
+  `PressureCurveEditor.qml`, 260 px, with the scribble pad beside it. A QML
   singleton, `PressureCurve` (`pressurecurve.h`), gives it the engine's
   valid points and curve samples, so it shows exactly what the canvas
   applies:
@@ -93,12 +94,16 @@ ordinary drawing pressure.
     the dialog's Defaults button picks it too. Light Touch (0.3 → 0.65,
     full from 0.75) suits measured pressures: about 0.25–0.30 in normal
     drawing, and hard presses of 0.78 (Wacom) and 1.0 (Sidecar);
-  - a scribble pad beside it that draws with the current brush size
-    response and the edited curve, with a dot on the curve for live
-    pressure;
+  - a scribble pad beside it (`PressureTestPad.qml`) whose strokes'
+    width follows the edited curve, with a dot on the curve for live
+    pressure. It keeps the scribble (up to 4,000 samples) and redraws
+    it when the curve changes, so one scribble shows each edit; Clear
+    wipes it;
+  - the settings scroll when the window is too short (Sidecar), with
+    the title and the Defaults, Cancel and OK buttons always in view;
   - handles sized for touch (iPad, Android) as well as mouse and pen.
 - `show()` / `accepted(...)` gain the curve. Cancel discards edits, and
-  Defaults resets to Linear. Edits apply on OK, like the other settings;
+  Reset Pen Settings resets to Linear. Edits apply on OK, like the other settings;
   the scribble pad previews them meanwhile.
 - `Main.qml`: `prefs` gains `property string pressureCurve` (x,y pairs as
   text, e.g. `"0,0;0.4,0.7;1,1"`), bound to `canvas.pressureCurve`.

@@ -170,7 +170,7 @@ qt_add_qml_module(wascawy
     URI Wascawy
     QML_FILES Main.qml Panels.qml KPanel.qml KIcon.qml KButton.qml KSlider.qml KRangeSlider.qml KField.qml
         ToolStrip.qml BrushPanel.qml ColorPanel.qml LayersPanel.qml ShortcutSheet.qml LicenceSheet.qml ExportDialog.qml
-        PreferencesDialog.qml PressureCurveEditor.qml theme.js icons.js presets.js palettes.js panels.js numbers.js
+        PreferencesDialog.qml PressureCurveEditor.qml PressureTestPad.qml KTextButton.qml theme.js icons.js presets.js palettes.js panels.js numbers.js
     SOURCES ${CANVAS_SOURCES} brushpreview.h brushpreview.cpp devreload.h devreload.cpp licences.h
         translations.h translations.cpp)
 qt_add_resources(wascawy "licences" PREFIX "/" BASE ${CMAKE_CURRENT_BINARY_DIR} FILES ${LICENCES_FILE})

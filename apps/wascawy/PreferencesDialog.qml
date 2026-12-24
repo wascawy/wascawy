@@ -6,12 +6,14 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "theme.js" as T
 
-// Preferences (Cmd+K), like Mischief's (SketchPreferences.nib): the cursor
-// while drawing, freehand curve smoothing, and whether the brush width
-// scales with the canvas zoom. Mischief's usage-data and splash-screen
-// choices are left out: Wascawy has neither; the language is Wascawy's
-// own. Changes apply on OK; Defaults picks Mischief's defaults (system
-// cursor, default smoothing, no scaling) and the system's language.
+// Preferences (Cmd+K), with a page per group of settings. Drawing has
+// Mischief's (SketchPreferences.nib): the cursor while drawing, freehand
+// curve smoothing, and whether the brush width scales with the canvas zoom.
+// Pen has the pen pressure curve, Interface the language (both Wascawy's
+// own). Mischief's usage-data and splash-screen choices are left out:
+// Wascawy has neither. Changes apply on OK; the reset button restores the
+// shown page's defaults (Mischief's for Drawing: system cursor, default
+// smoothing, no scaling; the straight line; the system's language).
 Popup {
     id: dialog
     // 0 brush size, 1 crosshair, 2 none, 3 system (DocCanvas.cursorStyle).
@@ -46,6 +48,31 @@ Popup {
         return true
     }
     signal accepted(int cursorStyle, int smoothing, bool scaleBrush, string language)
+
+    // The page shown: 0 Drawing, 1 Pen, 2 Interface (kept between openings).
+    property int page: 0
+    readonly property var pageNames: [qsTr("Drawing"), qsTr("Pen"), qsTr("Interface")]
+    readonly property var resetLabels: [
+        //: Preferences button: restores the Drawing page's defaults.
+        qsTr("Reset Drawing Settings"),
+        //: Preferences button: restores the Pen page's defaults.
+        qsTr("Reset Pen Settings"),
+        //: Preferences button: restores the Interface page's defaults.
+        qsTr("Reset Interface Settings")
+    ]
+    function resetPage(i) {
+        if (i === 0) {
+            cursorStyle = 3
+            smoothing = 0
+            scaleBrush = false
+        } else if (i === 1) {
+            curveEditor.selected = -1
+            curveEditor.setPoints([])
+        } else {
+            language = ""
+        }
+    }
+    onPageChanged: scroller.contentY = 0
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -107,155 +134,193 @@ Popup {
     }
 
     contentItem: Column {
-        spacing: 10
-        Text { text: qsTr("Preferences"); font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
-        Heading { text: qsTr("Cursor") }
+        spacing: 12
+        Text { id: titleText; text: qsTr("Preferences"); font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
         Row {
-            id: cursorRow
-            spacing: 6
-            Repeater {
-                model: [qsTr("Brush Size"), qsTr("Crosshair"), qsTr("None"), qsTr("System")]
-                Choice {
-                    id: cursorChoice
-                    required property int index
-                    required property string modelData
-                    label: cursorChoice.modelData
-                    chosen: dialog.cursorStyle === cursorChoice.index
-                    onClicked: dialog.cursorStyle = cursorChoice.index
-                }
-            }
-        }
-        Heading { text: qsTr("Freehand curve smoothing"); topPadding: 6 }
-        Row {
-            id: smoothingRow
-            spacing: 6
-            Repeater {
-                model: [qsTr("Default"), qsTr("Smooth"), qsTr("Smoother"), qsTr("Smoothest")]
-                Choice {
-                    id: smoothChoice
-                    required property int index
-                    required property string modelData
-                    label: smoothChoice.modelData
-                    chosen: dialog.smoothing === smoothChoice.index
-                    onClicked: dialog.smoothing = smoothChoice.index
-                }
-            }
-        }
-        Heading { text: qsTr("Scale brush width with canvas zoom"); topPadding: 6 }
-        Row {
-            spacing: 6
-            Choice { label: qsTr("On"); chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
-            Choice { label: qsTr("Off"); chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
-        }
-        Heading { text: qsTr("Pen pressure"); topPadding: 6 }
-        Row {
-            id: pressureRow
-            spacing: 12
-            PressureCurveEditor {
-                id: curveEditor
-                livePressure: probe.down ? probe.pressure : -1
-            }
-            // TEMPORARY (pressure curve, step 3): what the dialog gets from
-            // the pen; becomes the scribble pad in step 5. Not translated on
-            // purpose.
+            spacing: 16
             Column {
-                spacing: 6
-                Rectangle {
-                    width: 200
-                    height: 200
-                    color: T.field
-                    border.color: T.panelBorder
-                    radius: 4
-                    Canvas {
-                        id: probeTrail
-                        anchors.fill: parent
-                        property var dots: []
-                        onPaint: {
-                            const ctx = getContext("2d")
-                            ctx.reset()
-                            ctx.fillStyle = T.text
-                            for (const d of dots) {
-                                ctx.beginPath()
-                                ctx.arc(d.x, d.y, 0.5 + 6 * d.p, 0, 2 * Math.PI)
-                                ctx.fill()
+                id: sidebar
+                // As wide as the longest page name (translations), at least 130.
+                width: Math.max(130, nameWidths.width + 24)
+                spacing: 4
+                Column {
+                    id: nameWidths
+                    visible: false
+                    Repeater {
+                        model: dialog.pageNames
+                        Text { required property string modelData; text: modelData; font.pixelSize: 13 }
+                    }
+                }
+                Repeater {
+                    model: dialog.pageNames
+                    Rectangle {
+                        id: pageItem
+                        required property int index
+                        required property string modelData
+                        readonly property bool chosen: dialog.page === pageItem.index
+                        width: sidebar.width
+                        height: 30
+                        radius: 4
+                        color: chosen ? T.selectedFill : pageArea.pressed ? T.tab : "transparent"
+                        border.color: chosen ? T.accent : "transparent"
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: pageItem.modelData
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 12
+                            text: pageItem.modelData
+                            font.pixelSize: 13
+                            font.bold: pageItem.chosen
+                            color: T.text
+                        }
+                        MouseArea { id: pageArea; anchors.fill: parent; onClicked: dialog.page = pageItem.index }
+                    }
+                }
+            }
+            Rectangle { width: 1; height: scroller.height; color: T.divider }
+            // The page scrolls when the window is too short for it
+            // (Sidecar, small tablets); the title and buttons stay in view.
+            Flickable {
+                id: scroller
+                readonly property real room: (dialog.parent ? dialog.parent.height : 600) - 24 - dialog.topPadding
+                                             - dialog.bottomPadding - titleText.height - buttonsItem.height - 6 - 3 * 12
+                readonly property bool scrolls: pages.height > height + 0.5
+                width: pages.width + (scrolls ? 12 : 0)
+                // As tall as the tallest page, so switching pages doesn't
+                // resize the dialog.
+                height: Math.min(pages.height, Math.max(120, room))
+                contentWidth: pages.width
+                contentHeight: pages.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: scrolls
+                ScrollBar.vertical: ScrollBar { policy: scroller.scrolls ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                Item {
+                    id: pages
+                    width: Math.max(drawingPage.width, penPage.width, interfacePage.width)
+                    height: Math.max(drawingPage.height, penPage.height, interfacePage.height)
+
+                    Column {
+                        id: drawingPage
+                        visible: dialog.page === 0
+                        spacing: 10
+                        Heading { text: qsTr("Cursor") }
+                        Row {
+                            spacing: 6
+                            Repeater {
+                                model: [qsTr("Brush Size"), qsTr("Crosshair"), qsTr("None"), qsTr("System")]
+                                Choice {
+                                    id: cursorChoice
+                                    required property int index
+                                    required property string modelData
+                                    label: cursorChoice.modelData
+                                    chosen: dialog.cursorStyle === cursorChoice.index
+                                    onClicked: dialog.cursorStyle = cursorChoice.index
+                                }
+                            }
+                        }
+                        Heading { text: qsTr("Freehand curve smoothing"); topPadding: 6 }
+                        Row {
+                            spacing: 6
+                            Repeater {
+                                model: [qsTr("Default"), qsTr("Smooth"), qsTr("Smoother"), qsTr("Smoothest")]
+                                Choice {
+                                    id: smoothChoice
+                                    required property int index
+                                    required property string modelData
+                                    label: smoothChoice.modelData
+                                    chosen: dialog.smoothing === smoothChoice.index
+                                    onClicked: dialog.smoothing = smoothChoice.index
+                                }
+                            }
+                        }
+                        Heading { text: qsTr("Scale brush width with canvas zoom"); topPadding: 6 }
+                        Row {
+                            spacing: 6
+                            Choice { label: qsTr("On"); chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
+                            Choice { label: qsTr("Off"); chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
+                        }
+                    }
+
+                    Column {
+                        id: penPage
+                        visible: dialog.page === 1
+                        spacing: 10
+                        Heading { text: qsTr("Pressure curve") }
+                        Text {
+                            width: pressureRow.width
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 12
+                            color: T.text
+                            //: Under the "Pressure curve" heading in Preferences.
+                            text: qsTr("Pressure from the pen runs across, the pressure strokes get runs up. Drag the points to shape the curve, and try it on the pad.")
+                        }
+                        Row {
+                            id: pressureRow
+                            spacing: 12
+                            PressureCurveEditor {
+                                id: curveEditor
+                                size: 260
+                                livePressure: testPad.livePressure
+                            }
+                            PressureTestPad {
+                                id: testPad
+                                size: 260
+                                editor: curveEditor
+                            }
+                        }
+                        Heading { text: qsTr("Presets"); topPadding: 6 }
+                        Row {
+                            spacing: 6
+                            Repeater {
+                                model: dialog.pressurePresets
+                                Choice {
+                                    id: presetChoice
+                                    required property var modelData
+                                    label: presetChoice.modelData.name
+                                    chosen: dialog.sameCurve(curveEditor.points, presetChoice.modelData.points)
+                                    onClicked: {
+                                        curveEditor.selected = -1
+                                        curveEditor.setPoints(presetChoice.modelData.points)
+                                    }
+                                }
                             }
                         }
                     }
-                    PenPad {
-                        id: probe
-                        anchors.fill: parent
-                        onSample: (x, y, p, phase) => {
-                            if (phase === 2)
-                                return
-                            probeTrail.dots.push({x: x, y: y, p: p})
-                            probeTrail.requestPaint()
+
+                    Column {
+                        id: interfacePage
+                        visible: dialog.page === 2
+                        spacing: 10
+                        Heading { text: qsTr("Language") }
+                        Row {
+                            spacing: 6
+                            Choice { label: qsTr("System"); chosen: dialog.language === ""; onClicked: dialog.language = "" }
+                            Repeater {
+                                model: dialog.languages
+                                Choice {
+                                    id: languageChoice
+                                    required property var modelData
+                                    label: languageChoice.modelData.name
+                                    chosen: dialog.language === languageChoice.modelData.code
+                                    onClicked: dialog.language = languageChoice.modelData.code
+                                }
+                            }
                         }
                     }
-                }
-                Text {
-                    width: 200
-                    wrapMode: Text.Wrap
-                    color: T.text
-                    font.pixelSize: 11
-                    text: "pressure " + probe.pressure.toFixed(3) + " · peak " + probe.peak.toFixed(3) + "\n"
-                          + ["no input yet", "tablet events", "mouse + native macOS pen", "mouse or touch (pressure 1)"][probe.source]
-                }
-                DialogButton {
-                    label: "Clear check"
-                    onClicked: { probe.resetPeak(); probeTrail.dots = []; probeTrail.requestPaint() }
-                }
-            }
-        }
-        Row {
-            id: presetRow
-            spacing: 6
-            Repeater {
-                model: dialog.pressurePresets
-                Choice {
-                    id: presetChoice
-                    required property var modelData
-                    label: presetChoice.modelData.name
-                    chosen: dialog.sameCurve(curveEditor.points, presetChoice.modelData.points)
-                    onClicked: {
-                        curveEditor.selected = -1
-                        curveEditor.setPoints(presetChoice.modelData.points)
-                    }
-                }
-            }
-        }
-        Heading { text: qsTr("Language"); topPadding: 6 }
-        Row {
-            id: languageRow
-            spacing: 6
-            Choice { label: qsTr("System"); chosen: dialog.language === ""; onClicked: dialog.language = "" }
-            Repeater {
-                model: dialog.languages
-                Choice {
-                    id: languageChoice
-                    required property var modelData
-                    label: languageChoice.modelData.name
-                    chosen: dialog.language === languageChoice.modelData.code
-                    onClicked: dialog.language = languageChoice.modelData.code
                 }
             }
         }
         Item { width: 1; height: 6 }
         Item {
-            // As wide as the widest row of choices, and the buttons.
-            width: Math.max(cursorRow.width, smoothingRow.width, languageRow.width, pressureRow.width, presetRow.width,
-                            defaultsButton.width + buttonRow.width + 24)
+            id: buttonsItem
+            // As wide as the sidebar and pages, and the buttons.
+            width: Math.max(sidebar.width + 33 + scroller.width, resetButton.width + buttonRow.width + 24)
             height: 28
             DialogButton {
-                id: defaultsButton
-                label: qsTr("Defaults")
-                onClicked: {
-                    dialog.cursorStyle = 3
-                    dialog.smoothing = 0
-                    dialog.scaleBrush = false
-                    dialog.language = ""
-                    curveEditor.selected = -1
-                    curveEditor.setPoints([])
-                }
+                id: resetButton
+                label: dialog.resetLabels[dialog.page]
+                onClicked: dialog.resetPage(dialog.page)
             }
             Row {
                 id: buttonRow
