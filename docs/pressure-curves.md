@@ -1,4 +1,4 @@
-# Pressure curve (plan)
+# Pressure curve
 
 A Preferences setting that reshapes pen pressure with a curve you edit
 yourself, because the straight-line response gives too little width at
@@ -156,16 +156,18 @@ check will fail otherwise).
   pad, tune a curve, draw, save, and reopen in Wascawy (and in Mischief
   on the Mac). Old files look unchanged.
 
-## Order of work (one commit each)
+## Order of work (done, 2026-12-24)
 
 1. Rust `PressureCurve` and its tests.
-2. Bridge function and the canvas mapping, with `tst_canvas` tests
-   (setting it from QML and storing it work before there is any UI).
-3. The Sidecar/Wacom pressure check in a dialog (the risk above).
+2. Bridge function and the canvas mapping, with `tst_canvas` tests.
+3. The Sidecar/Wacom pressure check in a dialog (the risk above): both
+   get real pressure through `PenPad`.
 4. `PressureCurveEditor.qml`: graph, points, constraints, presets.
-5. Scribble pad and live dot.
-6. Preferences wiring, saving and Defaults.
-7. i18n and release notes.
+5. Scribble pad and live dot; Preferences in pages, with keyboard
+   navigation and QML tests (`tests/qml`).
+6. Preferences wiring, saving and resetting.
+7. i18n (all new strings read the same in en_AU) and release notes
+   (drafted in the pull request, for the next version's metainfo entry).
 
 ## Later, maybe
 
