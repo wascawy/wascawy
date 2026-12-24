@@ -6,9 +6,9 @@ import QtQuick
 import QtTest
 import "../qml"
 
-// Preferences from the keyboard: Tab stops (which depend on the
-// platform's tab focus setting, see tst_qml.cpp), choosing in rows,
-// switching pages, and Return for OK.
+// Preferences: from the keyboard (Tab stops, which depend on the
+// platform's tab focus setting, see tst_qml.cpp; choosing in rows;
+// switching pages; Return for OK), and the pressure curve's way in and out.
 Item {
     id: root
     width: 1000
@@ -18,7 +18,7 @@ Item {
     PreferencesDialog {
         id: dialog
         languages: [{code: "en_AU", name: "English (Australia)"}]
-        onAccepted: (c, s, z, l) => root.lastAccepted = [c, s, z, l]
+        onAccepted: (c, s, z, l, curve) => root.lastAccepted = [c, s, z, l, curve]
     }
 
     TestCase {
@@ -30,7 +30,7 @@ Item {
         function init() {
             root.lastAccepted = null
             dialog.page = 0
-            dialog.show(3, 0, false, "")
+            dialog.show(3, 0, false, "", [])
             tryVerify(() => dialog.opened)
         }
         function cleanup() {
@@ -116,7 +116,7 @@ Item {
             keyClick(Qt.Key_Left)
             keyClick(Qt.Key_Return)
             tryVerify(() => !dialog.visible)
-            compare(root.lastAccepted, [2, 0, false, ""])
+            compare(root.lastAccepted, [2, 0, false, "", [0, 0, 1, 1]])
         }
 
         function test_escapeIsCancel() {
@@ -136,6 +136,52 @@ Item {
             compare(graph.Accessible.role, Accessible.Graphic)
             keyClick(Qt.Key_Tab)
             verify(focused() !== graph && focused().listLike, "the presets")
+        }
+
+        // The saved curve shows on opening; a preset picked from the keyboard
+        // is what OK passes back.
+        function test_curveInAndOut() {
+            const light = [0, 0, 0.3, 0.65, 0.75, 1, 1, 1]
+            cleanup()
+            dialog.show(3, 0, false, "", light)
+            tryVerify(() => dialog.opened)
+            dialog.page = 1
+            keyClick(Qt.Key_Tab)          // the graph
+            const editor = focused().parent
+            compare(editor.count, 4)
+            keyClick(Qt.Key_Tab)          // presets: Light Touch is chosen
+            keyClick(Qt.Key_Right)        // Firm
+            keyClick(Qt.Key_Return)
+            tryVerify(() => !dialog.visible)
+            compare(root.lastAccepted[4], [0, 0, 0.5, 0.25, 1, 1])
+        }
+
+        // Reset Pen Settings: the straight line, other pages untouched.
+        function test_resetPenPage() {
+            cleanup()
+            dialog.show(0, 2, true, "en_AU", [0, 0, 0.3, 0.65, 1, 1])
+            tryVerify(() => dialog.opened)
+            dialog.page = 1
+            dialog.resetPage(1)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => !dialog.visible)
+            compare(root.lastAccepted, [0, 2, true, "en_AU", [0, 0, 1, 1]])
+        }
+
+        // Cancel throws away an edited curve; the next opening starts from
+        // the saved one again.
+        function test_cancelDiscardsTheCurve() {
+            dialog.page = 1
+            keyClick(Qt.Key_Tab)
+            const editor = focused().parent
+            keyClick(Qt.Key_Insert)
+            compare(editor.count, 3)
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !dialog.visible)
+            compare(root.lastAccepted, null)
+            dialog.show(3, 0, false, "", [])
+            tryVerify(() => dialog.opened)
+            compare(editor.count, 2)
         }
 
         // The graph's keys: select with Space, move with the arrows (the

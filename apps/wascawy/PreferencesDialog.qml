@@ -24,8 +24,6 @@ Popup {
     // "" for the system's, else a code from `languages` (Translations).
     property string language: ""
     property var languages: []
-    // Pen pressure curve points, flat x, y pairs ([] is the straight line).
-    property var pressureCurve: []
     readonly property var pressurePresets: [
         //: Pressure curve preset: pressure unchanged.
         {name: qsTr("Linear"), points: [0, 0, 1, 1]},
@@ -47,7 +45,9 @@ Popup {
                 return false
         return true
     }
-    signal accepted(int cursorStyle, int smoothing, bool scaleBrush, string language)
+    // `pressureCurve`: the curve's points, flat x, y pairs (made valid; the
+    // straight line is [0, 0, 1, 1]).
+    signal accepted(int cursorStyle, int smoothing, bool scaleBrush, string language, var pressureCurve)
 
     // The page shown: 0 Drawing, 1 Pen, 2 Interface (kept between openings).
     property int page: 0
@@ -81,20 +81,21 @@ Popup {
     padding: 22
     closePolicy: Popup.CloseOnEscape
 
-    // Opens with the current settings.
-    function show(cursor, smooth, scale, lang) {
+    // Opens with the current settings; `curve` is the pressure curve's
+    // points ([] or left out: the straight line).
+    function show(cursor, smooth, scale, lang, curve) {
         cursorStyle = cursor
         smoothing = smooth
         scaleBrush = scale
         language = lang
         curveEditor.selected = -1
-        curveEditor.setPoints(pressureCurve)
+        curveEditor.setPoints(curve || [])
         open()
         sidebar.forceActiveFocus()
     }
     function accept() {
         close()
-        accepted(cursorStyle, smoothing, scaleBrush, language)
+        accepted(cursorStyle, smoothing, scaleBrush, language, Array.from(curveEditor.points))
     }
 
     // Keys. Return is OK, Escape Cancel (closePolicy). Window shortcuts

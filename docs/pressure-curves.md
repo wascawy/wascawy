@@ -118,8 +118,11 @@ ordinary drawing pressure.
 - `show()` / `accepted(...)` gain the curve. Cancel discards edits, and
   Reset Pen Settings resets to Linear. Edits apply on OK, like the other settings;
   the scribble pad previews them meanwhile.
-- `Main.qml`: `prefs` gains `property string pressureCurve` (x,y pairs as
-  text, e.g. `"0,0;0.4,0.7;1,1"`), bound to `canvas.pressureCurve`.
+- `Main.qml`: `prefs` gains `property string pressureCurve`, the
+  points as JSON (e.g. `[0,0,0.3,0.65,1,1]`); "" is the straight line,
+  and a damaged value counts as it. Parsed into `pressureCurvePoints`,
+  which `canvas.pressureCurve` and the dialog's `show()` use; OK saves
+  the editor's (valid) points.
 
 ### Risk to check first
 
