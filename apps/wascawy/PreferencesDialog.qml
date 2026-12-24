@@ -90,6 +90,78 @@ Popup {
         curveEditor.selected = -1
         curveEditor.setPoints(pressureCurve)
         open()
+        sidebar.forceActiveFocus()
+    }
+    function accept() {
+        close()
+        accepted(cursorStyle, smoothing, scaleBrush, language)
+    }
+
+    // Keys. Return is OK, Escape Cancel (closePolicy). Window shortcuts
+    // don't reach the canvas while this modal dialog is open.
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: dialog.opened
+        onActivated: dialog.accept()
+    }
+    // Tab and Shift+Tab are handled here, not by Qt's focus chain, which on
+    // macOS (keyboard navigation off, the default) reaches only text fields
+    // and lists. The stops: the sidebar, each row of choices (arrows pick
+    // within it, like a radio group) and the curve graph, which are
+    // list-like; and the buttons only where the system tabs to all
+    // controls (Linux; macOS with keyboard navigation on).
+    function tabStops() {
+        const s = [sidebar]
+        if (page === 0)
+            s.push(cursorRow, smoothingRow, scaleRow)
+        else if (page === 1)
+            s.push(curveEditor.graph, curveEditor.removeControl, testPad.clearControl, presetRow)
+        else
+            s.push(languageRow)
+        s.push(resetButton, cancelButton, okButton)
+        const all = Application.styleHints.tabFocusBehavior === Qt.TabFocusAllControls
+        return s.filter(i => i.visible && i.enabled && (all || i.listLike === true))
+    }
+    // Moves focus `by` stops on from `focused` (the window's focus item).
+    function stepFocus(by, focused) {
+        const stops = tabStops()
+        let at = -1
+        for (let f = focused; f && at < 0; f = f.parent)
+            at = stops.indexOf(f)
+        const next = stops[at < 0 ? (by > 0 ? 0 : stops.length - 1) : (at + by + stops.length) % stops.length]
+        next.forceActiveFocus(Qt.TabFocusReason)
+        // Scrolled into view if the page scrolls.
+        if (pages.contains(pages.mapFromItem(next, 0, 0))) {
+            const y = next.mapToItem(pages, 0, 0).y
+            if (y < scroller.contentY)
+                scroller.contentY = y
+            else if (y + next.height > scroller.contentY + scroller.height)
+                scroller.contentY = Math.min(y + next.height - scroller.height, pages.height - scroller.height)
+        }
+    }
+    function stepPage(by) {
+        page = (page + by + pageNames.length) % pageNames.length
+    }
+    // Tab, and the page keys: Control+Tab / Control+Shift+Tab (Ctrl on
+    // Linux; macOS's Control arrives as Meta), Cmd+} / Cmd+{ on macOS, and
+    // Ctrl+PgDown / Ctrl+PgUp.
+    function handleKey(event, focused) {
+        const mods = event.modifiers
+        const ctrlOrMeta = mods & (Qt.ControlModifier | Qt.MetaModifier)
+        const back = event.key === Qt.Key_Backtab || (mods & Qt.ShiftModifier)
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            if (ctrlOrMeta)
+                stepPage(back ? -1 : 1)
+            else
+                stepFocus(back ? -1 : 1, focused)
+        } else if (mods & Qt.ControlModifier && (event.key === Qt.Key_BraceRight || event.key === Qt.Key_PageDown)) {
+            stepPage(1)
+        } else if (mods & Qt.ControlModifier && (event.key === Qt.Key_BraceLeft || event.key === Qt.Key_PageUp)) {
+            stepPage(-1)
+        } else {
+            return
+        }
+        event.accepted = true
     }
 
     background: Rectangle {
@@ -105,10 +177,12 @@ Popup {
         font.bold: true
         color: T.text
     }
+    // One of a ChoiceRow's choices, like a radio button.
     component Choice: Rectangle {
         id: choice
         property string label
         property bool chosen
+        readonly property bool isChoice: true
         signal clicked()
         // Wider for a longer label (translations, language names).
         width: Math.max(92, choiceText.implicitWidth + 16)
@@ -116,8 +190,47 @@ Popup {
         radius: 4
         color: chosen ? T.selectedFill : T.button
         border.color: chosen ? T.accent : T.buttonBorder
+        // The focus ring: the chosen one while its row has focus.
+        border.width: chosen && parent && parent.activeFocus ? 2 : 1
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: choice.label
+        Accessible.checked: choice.chosen
         Text { id: choiceText; anchors.centerIn: parent; text: choice.label; font.pixelSize: 13; color: T.text }
-        MouseArea { anchors.fill: parent; onClicked: choice.clicked() }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                choice.parent.forceActiveFocus(Qt.MouseFocusReason)
+                choice.clicked()
+            }
+        }
+    }
+    // A row of choices, one tab stop: Left and Right (Home, End) pick the
+    // neighbouring choice, as in a radio group.
+    component ChoiceRow: Row {
+        id: choiceRow
+        readonly property bool listLike: true
+        spacing: 6
+        Accessible.role: Accessible.Grouping
+        function pick(to) {
+            const cs = Array.from(choiceRow.children).filter(c => c.isChoice === true && c.visible)
+            if (cs.length === 0)
+                return
+            const at = cs.findIndex(c => c.chosen)
+            const i = to === "first" ? 0 : to === "last" ? cs.length - 1
+                    : at < 0 ? (to > 0 ? 0 : cs.length - 1) : Math.min(Math.max(at + to, 0), cs.length - 1)
+            cs[i].clicked()
+        }
+        Keys.onLeftPressed: choiceRow.pick(-1)
+        Keys.onRightPressed: choiceRow.pick(1)
+        Keys.onPressed: (event) => {
+            if (event.key === Qt.Key_Home)
+                choiceRow.pick("first")
+            else if (event.key === Qt.Key_End)
+                choiceRow.pick("last")
+            else
+                return
+            event.accepted = true
+        }
     }
     component DialogButton: Rectangle {
         id: button
@@ -128,21 +241,41 @@ Popup {
         height: 28
         radius: 5
         color: primary ? (area.pressed ? Qt.darker(T.accent, 1.15) : T.accent) : (area.pressed ? T.tab : T.button)
-        border.color: primary ? Qt.darker(T.accent, 1.2) : T.buttonBorder
+        border.color: activeFocus ? (primary ? T.text : T.accent) : primary ? Qt.darker(T.accent, 1.2) : T.buttonBorder
+        border.width: activeFocus ? 2 : 1
+        Accessible.role: Accessible.Button
+        Accessible.name: button.label
+        Keys.onSpacePressed: button.clicked()
         Text { id: buttonText; anchors.centerIn: parent; text: button.label; font.pixelSize: 13; color: button.primary ? "white" : T.text }
         MouseArea { id: area; anchors.fill: parent; onClicked: button.clicked() }
     }
 
     contentItem: Column {
         spacing: 12
+        // Keys the focused item leaves come here (Tab: see tabStops).
+        Keys.onPressed: (event) => dialog.handleKey(event, Window.activeFocusItem)
         Text { id: titleText; text: qsTr("Preferences"); font.pixelSize: 17; font.bold: true; color: T.text; bottomPadding: 4 }
         Row {
             spacing: 16
+            // Up and Down (Home, End) pick pages while it has focus.
             Column {
                 id: sidebar
                 // As wide as the longest page name (translations), at least 130.
                 width: Math.max(130, nameWidths.width + 24)
                 spacing: 4
+                readonly property bool listLike: true
+                Accessible.role: Accessible.PageTabList
+                Keys.onUpPressed: dialog.page = Math.max(dialog.page - 1, 0)
+                Keys.onDownPressed: dialog.page = Math.min(dialog.page + 1, dialog.pageNames.length - 1)
+                Keys.onPressed: (event) => {
+                    if (event.key === Qt.Key_Home)
+                        dialog.page = 0
+                    else if (event.key === Qt.Key_End)
+                        dialog.page = dialog.pageNames.length - 1
+                    else
+                        return
+                    event.accepted = true
+                }
                 Column {
                     id: nameWidths
                     visible: false
@@ -163,6 +296,7 @@ Popup {
                         radius: 4
                         color: chosen ? T.selectedFill : pageArea.pressed ? T.tab : "transparent"
                         border.color: chosen ? T.accent : "transparent"
+                        border.width: chosen && sidebar.activeFocus ? 2 : 1
                         Accessible.role: Accessible.PageTab
                         Accessible.name: pageItem.modelData
                         Text {
@@ -173,7 +307,14 @@ Popup {
                             font.bold: pageItem.chosen
                             color: T.text
                         }
-                        MouseArea { id: pageArea; anchors.fill: parent; onClicked: dialog.page = pageItem.index }
+                        MouseArea {
+                            id: pageArea
+                            anchors.fill: parent
+                            onClicked: {
+                                dialog.page = pageItem.index
+                                sidebar.forceActiveFocus(Qt.MouseFocusReason)
+                            }
+                        }
                     }
                 }
             }
@@ -205,8 +346,8 @@ Popup {
                         visible: dialog.page === 0
                         spacing: 10
                         Heading { text: qsTr("Cursor") }
-                        Row {
-                            spacing: 6
+                        ChoiceRow {
+                            id: cursorRow
                             Repeater {
                                 model: [qsTr("Brush Size"), qsTr("Crosshair"), qsTr("None"), qsTr("System")]
                                 Choice {
@@ -220,8 +361,8 @@ Popup {
                             }
                         }
                         Heading { text: qsTr("Freehand curve smoothing"); topPadding: 6 }
-                        Row {
-                            spacing: 6
+                        ChoiceRow {
+                            id: smoothingRow
                             Repeater {
                                 model: [qsTr("Default"), qsTr("Smooth"), qsTr("Smoother"), qsTr("Smoothest")]
                                 Choice {
@@ -235,8 +376,8 @@ Popup {
                             }
                         }
                         Heading { text: qsTr("Scale brush width with canvas zoom"); topPadding: 6 }
-                        Row {
-                            spacing: 6
+                        ChoiceRow {
+                            id: scaleRow
                             Choice { label: qsTr("On"); chosen: dialog.scaleBrush; onClicked: dialog.scaleBrush = true }
                             Choice { label: qsTr("Off"); chosen: !dialog.scaleBrush; onClicked: dialog.scaleBrush = false }
                         }
@@ -270,8 +411,8 @@ Popup {
                             }
                         }
                         Heading { text: qsTr("Presets"); topPadding: 6 }
-                        Row {
-                            spacing: 6
+                        ChoiceRow {
+                            id: presetRow
                             Repeater {
                                 model: dialog.pressurePresets
                                 Choice {
@@ -293,8 +434,8 @@ Popup {
                         visible: dialog.page === 2
                         spacing: 10
                         Heading { text: qsTr("Language") }
-                        Row {
-                            spacing: 6
+                        ChoiceRow {
+                            id: languageRow
                             Choice { label: qsTr("System"); chosen: dialog.language === ""; onClicked: dialog.language = "" }
                             Repeater {
                                 model: dialog.languages
@@ -326,14 +467,12 @@ Popup {
                 id: buttonRow
                 spacing: 8
                 anchors.right: parent.right
-                DialogButton { label: qsTr("Cancel"); onClicked: dialog.close() }
+                DialogButton { id: cancelButton; label: qsTr("Cancel"); onClicked: dialog.close() }
                 DialogButton {
+                    id: okButton
                     label: qsTr("OK")
                     primary: true
-                    onClicked: {
-                        dialog.close()
-                        dialog.accepted(dialog.cursorStyle, dialog.smoothing, dialog.scaleBrush, dialog.language)
-                    }
+                    onClicked: dialog.accept()
                 }
             }
         }

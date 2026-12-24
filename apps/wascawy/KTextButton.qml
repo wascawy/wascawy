@@ -6,7 +6,8 @@ import QtQuick
 import "theme.js" as T
 
 // A small text button, as under the pressure curve graph; dimmed and
-// inactive when not `enabled`.
+// inactive when not `enabled`. Space presses it when it has focus (it
+// takes no part in Qt's tab focus chain: the dialog using it decides).
 Rectangle {
     id: b
     property string text
@@ -15,8 +16,10 @@ Rectangle {
     height: 26
     radius: 4
     color: area.pressed ? T.tab : T.button
-    border.color: T.buttonBorder
+    border.color: activeFocus ? T.accent : T.buttonBorder
+    border.width: activeFocus ? 2 : 1
     opacity: enabled ? 1 : 0.5
+    Keys.onSpacePressed: b.clicked()
     Accessible.role: Accessible.Button
     Accessible.name: b.text
     Text {

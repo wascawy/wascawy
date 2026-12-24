@@ -101,7 +101,20 @@ ordinary drawing pressure.
     wipes it;
   - the settings scroll when the window is too short (Sidecar), with
     the title and the Defaults, Cancel and OK buttons always in view;
-  - handles sized for touch (iPad, Android) as well as mouse and pen.
+  - handles sized for touch (iPad, Android) as well as mouse and pen;
+  - keys, with the graph focused: Space / Shift+Space select the next /
+    previous point, the arrows move it 1 % (Shift: 10 %), Insert or +
+    adds one after it, Delete or Backspace removes it.
+- The whole dialog works from the keyboard. The dialog handles Tab
+  itself: Qt's focus chain follows macOS's keyboard navigation setting,
+  which by default reaches only text fields and lists. Tab stops are
+  the sidebar, each row of choices (one stop; Left/Right/Home/End pick
+  within it, like a radio group) and the curve graph, always; the
+  buttons too where the system tabs to all controls (Linux; macOS with
+  keyboard navigation on), else Space presses a focused button and
+  Return is OK, Escape Cancel. Pages: Up/Down/Home/End in the sidebar,
+  and from anywhere Control+Tab / Control+Shift+Tab (Ctrl on Linux),
+  Cmd+} / Cmd+{ on macOS, Ctrl+PgDown / Ctrl+PgUp.
 - `show()` / `accepted(...)` gain the curve. Cancel discards edits, and
   Reset Pen Settings resets to Linear. Edits apply on OK, like the other settings;
   the scribble pad previews them meanwhile.

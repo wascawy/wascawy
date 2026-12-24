@@ -767,6 +767,11 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Space selects the next point, the arrow keys move it, Insert adds a point, Delete removes it.</source>
+        <extracomment>Accessible description of the pressure curve graph: its keys.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Remove Point</source>
         <extracomment>Button under the pressure curve graph: removes the selected point.</extracomment>
         <translation type="unfinished"></translation>

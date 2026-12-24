@@ -13,6 +13,10 @@ import "numbers.js" as N
 // to select it, then Remove Point (or Delete, Backspace, or double-click
 // it) removes it. The end points stay at pressure 0 and 1 and only move
 // up and down. Dragging stops at the graph's edges.
+//
+// Keys, with the graph focused: Space and Shift+Space select the next and
+// previous point, the arrows move it by 1 % (Shift: 10 %), Insert or +
+// adds a point after it, Delete or Backspace removes it.
 Column {
     id: editor
     // Control points, flat x0, y0, x1, y1, ... (valid: see PressureCurve).
@@ -23,6 +27,10 @@ Column {
     property int selected: -1
     // The graph's width and height.
     property real size: 200
+    // For the dialog's tab stops: the graph (list-like: always one) and
+    // the Remove Point button.
+    readonly property Item graph: plot
+    property alias removeControl: removeButton
     readonly property int count: points.length / 2
     // The curve's output at 129 evenly spaced pressures, as the canvas
     // maps them.
@@ -77,6 +85,30 @@ Column {
         p[2 * i + 1] = Math.min(Math.max(y, lo), hi)
         points = p // already valid; normalized on release
     }
+    // Selects the point `by` places on from the selected one, wrapping.
+    function selectNext(by) {
+        selected = selected < 0 ? (by > 0 ? 0 : count - 1) : (selected + by + count) % count
+    }
+    // Moves the selected point by (dx, dy); selects the first if none is.
+    function nudge(dx, dy) {
+        if (selected < 0) {
+            selected = 0
+            return
+        }
+        moveTo(selected, px(selected) + dx, py(selected) + dy)
+        setPoints(points)
+    }
+    // Adds a point on the curve halfway from the selected point to the
+    // next one (or from the previous one, for the last), and selects it.
+    function addAfterSelected() {
+        const i = Math.min(Math.max(selected, 0), count - 2)
+        const x = (px(i) + px(i + 1)) / 2
+        const added = addAt(x, mapped(x))
+        if (added >= 0) {
+            setPoints(points)
+            selected = added
+        }
+    }
     // Adds a point at (x, y) if there's room, returning its index or -1.
     function addAt(x, y) {
         if (count >= maxPoints)
@@ -107,16 +139,36 @@ Column {
         color: T.field
         border.color: activeFocus ? T.accent : T.panelBorder
         radius: 4
-        activeFocusOnTab: true
+        readonly property bool listLike: true
         Accessible.role: Accessible.Graphic
         //: Accessible name of the pressure curve graph in Preferences.
         Accessible.name: qsTr("Pressure curve")
 
+        //: Accessible description of the pressure curve graph: its keys.
+        Accessible.description: qsTr("Space selects the next point, the arrow keys move it, Insert adds a point, Delete removes it.")
         Keys.onPressed: (event) => {
-            if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+            const step = event.modifiers & Qt.ShiftModifier ? 0.1 : 0.01
+            switch (event.key) {
+            case Qt.Key_Delete:
+            case Qt.Key_Backspace:
                 editor.removeSelected()
-                event.accepted = true
+                break
+            case Qt.Key_Space:
+                editor.selectNext(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+                break
+            case Qt.Key_Left: editor.nudge(-step, 0); break
+            case Qt.Key_Right: editor.nudge(step, 0); break
+            case Qt.Key_Up: editor.nudge(0, step); break
+            case Qt.Key_Down: editor.nudge(0, -step); break
+            case Qt.Key_Insert:
+            case Qt.Key_Plus:
+            case Qt.Key_Equal:
+                editor.addAfterSelected()
+                break
+            default:
+                return
             }
+            event.accepted = true
         }
 
         Canvas {

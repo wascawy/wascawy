@@ -17,6 +17,8 @@ Column {
     readonly property real livePressure: input.down ? input.pressure : -1
     // The pad's width and height.
     property real size: 200
+    // For the dialog's tab stops.
+    property alias clearControl: clearButton
     // Widest stroke, at full output.
     property real maxWidth: 16
     // The most samples kept; the oldest go first.
@@ -115,6 +117,7 @@ Column {
     }
 
     KTextButton {
+        id: clearButton
         enabled: pad.sampleCount > 0
         //: Button under the pressure curve's scribble pad: wipes it.
         text: qsTr("Clear")
