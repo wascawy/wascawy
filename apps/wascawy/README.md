@@ -441,6 +441,14 @@ in `testdata/` (and in the uncommitted `samples/`, if present) adds a
 `--benchmark` run, which fails if the cached image differs from a full
 redraw by more than one level.
 
+`tests/qml/` tests QML on its own with Qt Quick Test (`tst_qml`): the
+build copies the QML under test beside stand-ins for its C++ types
+(`tests/qml/stubs`), and each `tst_*.qml` runs twice, with Tab reaching
+only text fields and lists (macOS's default) and with it reaching all
+controls (Linux). `tst_preferences.qml` covers the Preferences dialog
+from the keyboard. Add a file the tests need to the copy list in
+`CMakeLists.txt`.
+
 CI (`.github/workflows/ci.yml`) runs rustfmt and clippy, then builds and
 tests on Fedora under Xvfb with software OpenGL: `cargo test`, qmllint
 (errors only), the translation files' strings (see Translations), CTest,

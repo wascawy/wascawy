@@ -301,6 +301,29 @@ if(WASCAWY_TESTS)
         target_link_libraries(tst_canvas PRIVATE "-framework AppKit")
     endif()
     add_test(NAME canvas COMMAND tst_canvas)
+    # QML tests (tests/qml/tst_*.qml): the app's QML, copied beside
+    # stand-ins for its C++ types (tests/qml/stubs), run with both kinds of
+    # tab focus: macOS's default (text fields and lists) and all controls.
+    find_package(Qt6 REQUIRED COMPONENTS QuickTest)
+    set(QML_TEST_DIR ${CMAKE_CURRENT_BINARY_DIR}/qmltest)
+    foreach(f PreferencesDialog.qml PressureCurveEditor.qml PressureTestPad.qml KTextButton.qml theme.js numbers.js)
+        configure_file(${f} ${QML_TEST_DIR}/qml/${f} COPYONLY)
+    endforeach()
+    foreach(f PressureCurve.qml PenPad.qml qmldir)
+        configure_file(tests/qml/stubs/${f} ${QML_TEST_DIR}/qml/${f} COPYONLY)
+    endforeach()
+    file(GLOB QML_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/tst_*.qml)
+    foreach(f ${QML_TESTS})
+        get_filename_component(name ${f} NAME)
+        configure_file(${f} ${QML_TEST_DIR}/tests/${name} COPYONLY)
+    endforeach()
+    qt_add_executable(tst_qml tests/qml/tst_qml.cpp)
+    target_compile_definitions(tst_qml PRIVATE QUICK_TEST_SOURCE_DIR="${QML_TEST_DIR}/tests")
+    target_link_libraries(tst_qml PRIVATE Qt6::QuickTest Qt6::Gui)
+    add_test(NAME qml_tab_text_and_lists COMMAND tst_qml)
+    set_tests_properties(qml_tab_text_and_lists PROPERTIES ENVIRONMENT WASCAWY_TAB_FOCUS=text)
+    add_test(NAME qml_tab_all_controls COMMAND tst_qml)
+    set_tests_properties(qml_tab_all_controls PROPERTIES ENVIRONMENT WASCAWY_TAB_FOCUS=all)
     # The AppStream metadata's newest release is this version.
     add_test(NAME metainfo_version COMMAND ${CMAKE_COMMAND}
         -DVERSION=${PROJECT_VERSION}
