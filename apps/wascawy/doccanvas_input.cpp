@@ -294,14 +294,14 @@ bool DocCanvas::handleWindowTablet(QTabletEvent *e)
             item = item->childAt(p.x(), p.y());
         }
         m_tabletStroke = true;
-        pointer(Phase::Press, local, e->pressure());
+        pointer(Phase::Press, local, penPressure(e->pressure()));
     } else if (!m_tabletStroke) {
         return false;
     } else if (e->type() == QEvent::TabletRelease) {
         m_tabletStroke = false;
-        pointer(Phase::Release, local, e->pressure());
+        pointer(Phase::Release, local, penPressure(e->pressure()));
     } else {
-        pointer(Phase::Move, local, e->pressure());
+        pointer(Phase::Move, local, penPressure(e->pressure()));
     }
     e->accept();
     return true;
@@ -330,14 +330,21 @@ void DocCanvas::wheelEvent(QWheelEvent *e)
     e->accept();
 }
 
-namespace {
-// Pen input that arrives as mouse events: real pressure from macOS.
-qreal mousePressure(const QMouseEvent *e)
+qreal DocCanvas::penPressure(qreal raw) const
+{
+    return wy::map_pressure(rust::Slice<const float>(m_pressureTable.data(), m_pressureTable.size()), float(raw));
+}
+
+// Pen input that arrives as mouse events: real pressure from macOS,
+// through the pressure curve. macOS matches mouse and trackpad events too
+// (their pressure is passed on as before, but not through the curve).
+qreal DocCanvas::mousePressure(const QMouseEvent *e) const
 {
     MacPenSample native;
-    return macPenLookup(e->timestamp(), &native) ? native.pressure : 1.0;
+    if (!macPenLookup(e->timestamp(), &native))
+        return 1.0;
+    return native.tablet ? penPressure(native.pressure) : native.pressure;
 }
-} // namespace
 
 void DocCanvas::mousePressEvent(QMouseEvent *e)
 {

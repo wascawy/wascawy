@@ -200,6 +200,19 @@ ApplicationWindow {
         property int cursor: 3 // system arrow, Mischief's default
         property int smoothing: 0
         property bool scaleBrushWithZoom: false
+        // The pen pressure curve's points as JSON, flat x, y pairs; ""
+        // for the straight line (docs/pressure-curves.md).
+        property string pressureCurve: ""
+    }
+    // The saved pressure curve's points; [] (the straight line) if there
+    // are none or the setting is damaged.
+    readonly property var pressureCurvePoints: {
+        try {
+            const v = prefs.pressureCurve === "" ? [] : JSON.parse(prefs.pressureCurve)
+            return Array.isArray(v) && v.length % 2 === 0 && v.every(n => typeof n === "number" && isFinite(n)) ? v : []
+        } catch (e) {
+            return []
+        }
     }
     // File ▸ Open Recent: up to five files, most recent first.
     Settings {
@@ -284,6 +297,7 @@ ApplicationWindow {
         cursorStyle: prefs.cursor
         smoothing: prefs.smoothing
         scaleBrushWithZoom: prefs.scaleBrushWithZoom
+        pressureCurve: app.pressureCurvePoints
         onColorPicked: c => { app.penColor = c; app.erasing = false }
         tool: ({
             kind: app.slot.kind,
@@ -428,7 +442,8 @@ ApplicationWindow {
     // On macOS Qt moves this to the application menu (by its text).
     Action {
         id: preferencesAction; text: qsTr("Preferences…"); shortcut: "Ctrl+K"
-        onTriggered: preferencesDialog.show(prefs.cursor, prefs.smoothing, prefs.scaleBrushWithZoom, translations.language)
+        onTriggered: preferencesDialog.show(prefs.cursor, prefs.smoothing, prefs.scaleBrushWithZoom, translations.language,
+                                            app.pressureCurvePoints)
     }
     Action { id: quitAction; text: qsTr("Quit"); shortcut: StandardKey.Quit; onTriggered: app.quit() }
     Action { id: newAction; text: qsTr("New"); shortcut: StandardKey.New; onTriggered: app.confirmUnsaved(() => canvas.newDocument()) }
@@ -788,10 +803,13 @@ ApplicationWindow {
     PreferencesDialog {
         id: preferencesDialog
         languages: translations.languages
-        onAccepted: (cursor, smoothing, scale, language) => {
+        onAccepted: (cursor, smoothing, scale, language, curve) => {
             prefs.cursor = cursor
             prefs.smoothing = smoothing
             prefs.scaleBrushWithZoom = scale
+            // The straight line is saved as the default, "".
+            const straight = curve.length === 4 && curve[0] === 0 && curve[1] === 0 && curve[2] === 1 && curve[3] === 1
+            prefs.pressureCurve = straight ? "" : JSON.stringify(curve)
             // Switches the UI's language at once (translations.cpp).
             translations.language = language
         }

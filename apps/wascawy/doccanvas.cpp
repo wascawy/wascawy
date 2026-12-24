@@ -146,6 +146,23 @@ std::pair<double, double> DocCanvas::scaledPen(double size, double sensitivity) 
     return {largest, std::clamp((largest - smallest) / largest, 0.0, 1.0)};
 }
 
+void DocCanvas::setPressureCurve(const QVariantList &points)
+{
+    if (points == m_pressureCurve)
+        return;
+    std::vector<float> flat;
+    flat.reserve(points.size());
+    for (const QVariant &v : points)
+        flat.push_back(v.toFloat());
+    m_pressureCurve = points;
+    m_pressureTable.clear();
+    if (!flat.empty()) {
+        const rust::Vec<float> table = wy::pressure_curve_table(rust::Slice<const float>(flat.data(), flat.size()));
+        m_pressureTable.assign(table.begin(), table.end());
+    }
+    emit preferencesChanged();
+}
+
 void DocCanvas::setCursorStyle(int style)
 {
     style = std::clamp(style, 0, 3);

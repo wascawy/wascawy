@@ -130,6 +130,14 @@ mod ffi {
         /// RGBA8 rows (top first) of a sample stroke drawn with `tool` on
         /// paper colour (r, g, b).
         fn brush_preview(tool: ToolSettings, width: u32, height: u32, r: u8, g: u8, b: u8) -> Vec<u8>;
+        /// The pen pressure curve through `points` (x, y pairs; made valid
+        /// as `PressureCurve::new` does) sampled at 1024 pressure levels.
+        fn pressure_curve_table(points: &[f32]) -> Vec<f32>;
+        /// The control points `PressureCurve::new` keeps (x, y pairs).
+        fn pressure_curve_points(points: &[f32]) -> Vec<f32>;
+        /// Pressure `p` mapped through such a table; an empty table leaves
+        /// it unchanged (clamped to 0..1).
+        fn map_pressure(table: &[f32], p: f32) -> f32;
 
         type Editor;
         fn new_editor() -> Box<Editor>;
@@ -334,6 +342,18 @@ fn tool_from(t: &ffi::ToolSettings) -> Tool {
 fn brush_preview(tool: ffi::ToolSettings, width: u32, height: u32, r: u8, g: u8, b: u8) -> Vec<u8> {
     let (w, h) = (width.clamp(1, 2048) as usize, height.clamp(1, 2048) as usize);
     editor::brush_preview(tool_from(&tool), w, h, art_format::Rgb { r, g, b }).to_rgba8()
+}
+
+fn pressure_curve_table(points: &[f32]) -> Vec<f32> {
+    wascawy_engine::pressure::PressureCurve::from_flat(points).table()
+}
+
+fn pressure_curve_points(points: &[f32]) -> Vec<f32> {
+    wascawy_engine::pressure::PressureCurve::from_flat(points).points().iter().flat_map(|&(x, y)| [x, y]).collect()
+}
+
+fn map_pressure(table: &[f32], p: f32) -> f32 {
+    wascawy_engine::pressure::map_with_table(table, p)
 }
 
 fn new_editor() -> Box<Editor> {

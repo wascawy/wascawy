@@ -69,12 +69,15 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
   Hide Interface, Restore Layout, Color/Brush/Layer Panel and Toolbar toggles, Panel
   Size) and Help (Wascawy Help opens this README, Shortcut Keys shows a
   sheet of keys, About; About is in the application menu on macOS).
-  Preferences (Cmd+K; application menu on macOS, end of Edit on Linux):
-  the cursor while drawing (brush size circle, crosshair, none or the
+  Preferences (Cmd+K; application menu on macOS, end of Edit on Linux),
+  in pages, each with a button restoring its defaults. Drawing: the
+  cursor while drawing (brush size circle, crosshair, none or the
   system arrow), freehand curve smoothing (Default, Smooth, Smoother,
   Smoothest: 4, 8, 16 or 24 curve-fit passes, as Mischief), and Scale
   Brush Width with Canvas Zoom (the pen's sizes follow the zoom from when
-  it was turned on or the drawing opened, within 2–128 px). New,
+  it was turned on or the drawing opened, within 2–128 px). Pen: the
+  pressure curve, edited on a graph with a pad to try it on, and presets
+  (docs/pressure-curves.md). Interface: the language. New,
   Open and Quit offer to save unsaved changes first.
 - Saving: Save As writes an `.art` file (via a temporary file, so a failed
   save can't damage an existing drawing). Opened files are never
@@ -114,8 +117,9 @@ cmake -S apps/wascawy -B target/wascawy-build -DCMAKE_BUILD_TYPE=Release \
 cmake --build target/wascawy-build -j 8
 open target/wascawy-build/wascawy.app --args /path/to/drawing.art
 
-# Linux: Qt 6.8+ with Quick, Quick Controls 2, ShaderTools and private headers
-# (Fedora: qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel), then
+# Linux: Qt 6.8+ with Quick, Quick Controls 2, ShaderTools, LinguistTools and private headers
+# (Fedora: qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel
+# qt6-qttools-devel), then
 cmake -S apps/wascawy -B target/wascawy-build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build target/wascawy-build -j
 target/wascawy-build/wascawy /path/to/drawing.art
@@ -436,6 +440,14 @@ and the layer-transform preview against drawing from scratch. Each sample
 in `testdata/` (and in the uncommitted `samples/`, if present) adds a
 `--benchmark` run, which fails if the cached image differs from a full
 redraw by more than one level.
+
+`tests/qml/` tests QML on its own with Qt Quick Test (`tst_qml`): the
+build copies the QML under test beside stand-ins for its C++ types
+(`tests/qml/stubs`), and each `tst_*.qml` runs twice, with Tab reaching
+only text fields and lists (macOS's default) and with it reaching all
+controls (Linux). `tst_preferences.qml` covers the Preferences dialog
+from the keyboard. Add a file the tests need to the copy list in
+`CMakeLists.txt`.
 
 CI (`.github/workflows/ci.yml`) runs rustfmt and clippy, then builds and
 tests on Fedora under Xvfb with software OpenGL: `cargo test`, qmllint

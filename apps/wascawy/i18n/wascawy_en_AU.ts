@@ -631,6 +631,53 @@
 <context>
     <name>PreferencesDialog</name>
     <message>
+        <source>Linear</source>
+        <extracomment>Pressure curve preset: pressure unchanged.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Soft</source>
+        <extracomment>Pressure curve preset: a little more output at light pressure.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Light Touch</source>
+        <extracomment>Pressure curve preset for a light hand: full output from about three quarters of the pen&apos;s pressure.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Firm</source>
+        <extracomment>Pressure curve preset: needs more pressure for the same output.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interface</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset Drawing Settings</source>
+        <extracomment>Preferences button: restores the Drawing page&apos;s defaults.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset Pen Settings</source>
+        <extracomment>Preferences button: restores the Pen page&apos;s defaults.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reset Interface Settings</source>
+        <extracomment>Preferences button: restores the Interface page&apos;s defaults.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Preferences</source>
         <translation type="unfinished"></translation>
     </message>
@@ -683,11 +730,20 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Language</source>
+        <source>Pressure curve</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Defaults</source>
+        <source>Pressure from the pen across the x-axis, the pressure strokes get on the y-axis. Drag the points to shape the curve, and try it on the pad.</source>
+        <extracomment>Under the &quot;Pressure curve&quot; heading in Preferences.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Presets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Language</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -700,6 +756,42 @@
     </message>
     <message>
         <source>System</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>PressureCurveEditor</name>
+    <message>
+        <source>Pressure curve</source>
+        <extracomment>Accessible name of the pressure curve graph in Preferences.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Space selects the next point. Arrow keys move the selected point, Insert adds a point. Delete removes the selected point.</source>
+        <extracomment>Accessible description of the pressure curve graph: its keys.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Point</source>
+        <extracomment>Button under the pressure curve graph: removes the selected point.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 % → %2 %</source>
+        <extracomment>The selected point of the pressure curve: pen pressure in, and the pressure strokes get, as percentages.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>PressureTestPad</name>
+    <message>
+        <source>Draw here with your pen to try the curve</source>
+        <extracomment>Shown in the empty scribble pad beside the pressure curve.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <extracomment>Button under the pressure curve&apos;s scribble pad: wipes it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
 </context>

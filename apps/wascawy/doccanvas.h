@@ -81,6 +81,11 @@ class DocCanvas : public QQuickRhiItem
     // from when this was turned on (or the drawing opened), kept within
     // 2–128 px (Mischief's BrushPresets::getBrush).
     Q_PROPERTY(bool scaleBrushWithZoom READ scaleBrushWithZoom WRITE setScaleBrushWithZoom NOTIFY preferencesChanged)
+    // Pen pressure curve: control points as a flat list x0, y0, x1, y1, ...
+    // (made valid by the engine; empty is the straight line). Applied to
+    // pen pressure only, before strokes are recorded, so documents hold
+    // the mapped pressure (docs/pressure-curves.md).
+    Q_PROPERTY(QVariantList pressureCurve READ pressureCurve WRITE setPressureCurve NOTIFY preferencesChanged)
 
 public:
     DocCanvas();
@@ -115,6 +120,8 @@ public:
     void setSmoothing(int level);
     bool scaleBrushWithZoom() const { return m_scaleBrush; }
     void setScaleBrushWithZoom(bool on);
+    QVariantList pressureCurve() const { return m_pressureCurve; }
+    void setPressureCurve(const QVariantList &points);
 
     int thumbRevision() const { return m_thumbRevision; }
     // image://thumb URL of a layer's thumbnail (changes when it does).
@@ -274,6 +281,11 @@ private:
     void edited();
     // Pen or mouse: `navigate` forces panning (middle button, Space).
     void pointer(Phase phase, QPointF itemPos, qreal pressure, bool navigate = false);
+    // Pen pressure through the pressure curve.
+    qreal penPressure(qreal raw) const;
+    // A mouse event's pressure: native macOS pressure if there is one
+    // (mapped like the pen's when macOS flags it as pen input), else 1.
+    qreal mousePressure(const QMouseEvent *e) const;
     bool handleWindowTablet(QTabletEvent *e);
     // Drops the pointer drag under way (a stroke, shape or layer preview)
     // without adding anything, as when a second finger lands.
@@ -317,6 +329,8 @@ private:
     int m_cursorStyle = 3;
     int m_smoothing = 0;
     bool m_scaleBrush = false;
+    QVariantList m_pressureCurve;
+    std::vector<float> m_pressureTable; // empty: the straight line
     double m_brushZoomFrom = 1; // the zoom the pen's sizes are relative to
     double m_cursorSize = -1;   // the brush-size cursor's diameter (device px)
     Box m_box0, m_box, m_boxAtPress;
