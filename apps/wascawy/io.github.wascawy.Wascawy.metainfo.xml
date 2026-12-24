@@ -70,6 +70,26 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.2.0" date="2026-12-24" type="development">
+      <description>
+        <p>
+          The second alpha release of Wascawy, which comes to the iPad
+          through TestFlight. As this is an alpha release, please keep
+          copies of anything important.
+        </p>
+        <ul>
+          <li>iPad: draw with Apple Pencil pressure, pan, pinch and rotate
+            with two fingers, and open and save drawings in Files
+            (iPadOS 17 or later)</li>
+          <li>A pen pressure curve in Preferences, with presets and a pad
+            to try it on, to make the pen feel lighter or firmer</li>
+          <li>Preferences has pages (Drawing, Pen, Interface), each with
+            its own reset</li>
+          <li>Going to a pin glides there, as a pinch and twist would,
+            instead of jumping</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-23" type="development">
       <description>
         <p>
