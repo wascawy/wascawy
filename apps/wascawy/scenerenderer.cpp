@@ -793,12 +793,17 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     const Affine2 move = canvasToOutput * shownView.inverse();
 
     // Uniform slots: one per op drawn this frame, assigning depth bands per
-    // pass as the draw loop below groups them (a new pass starts on a layer
-    // change, a merge, the switch to the live stroke, or every kMaxBands);
-    // then one per layer for compositing, then the paper, then the live
-    // stroke's layer moved to this view (while a redraw is in progress).
+    // pass (a new pass starts on a layer change, a merge, the switch to the
+    // live stroke, or every kMaxBands); then one per layer for compositing,
+    // then the paper, then the live stroke's layer moved to this view
+    // (while a redraw is in progress). The draw loop below starts a pass
+    // wherever `passStart` says, and also wherever it has to end one (for a
+    // checkpoint): bands only rise within a pass, so a later stroke is never
+    // under an earlier one.
     const size_t slotCount = list.size() + layerCount + 2;
     std::vector<char> ubo(slotCount * m_uboStride, 0);
+    std::vector<int> bands(list.size());
+    std::vector<bool> passStart(list.size());
     {
         int64_t passKey = -1;
         int band = 0;
@@ -812,7 +817,9 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             if (own || key != passKey || band >= kMaxBands) {
                 passKey = key;
                 band = 0;
+                passStart[i] = true;
             }
+            bands[i] = band;
             const Affine2 toOut = layerXf(op.layer, list[i].source == 1 ? canvasToOutput : drawView)
                                   * Affine2::from(op.geom_to_layer);
             std::memcpy(un.mvp, (projection * toOut.toMatrix()).constData(), sizeof(un.mvp));
@@ -877,7 +884,6 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     const QRhiViewport viewport(0, 0, float(size.width()), float(size.height()));
     LayerTarget *passTarget = nullptr;
     int64_t passKey = -1;
-    int band = 0;
     auto endPass = [&] {
         if (passTarget)
             cb->endPass();
@@ -896,7 +902,6 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
         cb->setViewport(viewport);
         passTarget = &t;
         passKey = key;
-        band = 0;
     };
 
     if (mode == Mode::Full) {
@@ -1030,7 +1035,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             continue;
         }
         const int64_t key = passKeyOf(layer, int64_t(pasteDepth), source);
-        if (key != passKey || band >= kMaxBands) {
+        if (key != passKey || passStart[i]) {
             endPass();
             beginPass(dest, key);
         }
@@ -1066,14 +1071,12 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
             cb->setShaderResources(m_strokeSrb.get(), 1, &ofs);
             cb->setVertexInput(0, bindings, vin);
             cb->draw(6, op.count);
-            cb->setStencilRef(quint32(band + 1));
+            cb->setStencilRef(quint32(bands[i] + 1));
         }
         cb->setGraphicsPipeline(m_strokePipelines[brush][op.eraser ? 1 : 0].get());
         cb->setShaderResources(m_strokeSrb.get(), 1, &ofs);
         cb->setVertexInput(0, bindings, vin);
         cb->draw(6, op.count);
-        if (brush != kPencil)
-            ++band;
     }
     endPass();
     if (checkpointAt <= stop && stop == opCount && !checkpointTaken())
