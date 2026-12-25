@@ -1849,6 +1849,36 @@ private slots:
         r.releaseResources();
     }
 
+    // A redraw that takes a checkpoint partway through a run of strokes on
+    // one layer still draws each stroke over the earlier ones. (The
+    // checkpoint ends a render pass; the depth bands that order strokes
+    // within a pass must follow the passes the strokes are drawn in, or
+    // strokes after the checkpoint go under ones before it: issue #18.)
+    void checkpointKeepsStrokeOrder()
+    {
+        Offscreen gpu;
+        if (!gpu.create(QSize(320, 240)))
+            QSKIP("no GPU");
+        auto e = wy::new_editor();
+        const Affine2 v{};
+        // A stroke a frame never splits a pass; that's the reference.
+        SceneRenderer oneAtATime;
+        oneAtATime.attach(gpu.rhi.get());
+        oneAtATime.syncEditor(*e, true);
+        // Enough strokes that the checkpoint (64 ops from the end) lands
+        // past the middle of a 255-stroke pass, all over the same path.
+        for (int i = 0; i < 270; ++i) {
+            e->set_tool(pen(0, uint8_t(i * 37), uint8_t(255 - i), uint8_t(i * 11), 30));
+            stroke(*e, v, {40, 120}, {280, 120});
+            oneAtATime.syncEditor(*e, false);
+            gpu.frame(oneAtATime, v, false);
+        }
+        const QByteArray want = gpu.frame(oneAtATime, v);
+        oneAtATime.releaseResources();
+        const int d = Offscreen::maxDiff(gpu.fresh(*e, v), want);
+        QVERIFY2(d <= 1, qPrintable(QStringLiteral("full redraw differs by %1").arg(d)));
+    }
+
     // Spread-out redraws take less per frame when frames run slow, and
     // more again (up to the limit) when they keep up.
     void frameBudgetFollowsFrameTimes()
