@@ -613,6 +613,18 @@ Dialogs:
 - **Global Pen Scale** (`SketchGlobalPenScale.nib`): a slider and value,
   Default, Cancel, OK. Not in any menu; how it's opened is unknown.
 
+Drawing playback: not in 2.1.5. A key press runs the binding's
+name as a script command (`Hotkeys::RespondToKeyPress` →
+`ScriptInterpreter::ExecuteScript`). Every working shortcut has a default
+key (`_appSetDefaultKeyBindings`), a command (`_appRegisterScriptCommands`)
+and a Hotkeys-dialog label (`_appSetCommandNames`). `playbackDrawing` has
+only the key, P with all four modifier flags set (likely ⌃⌥⇧⌘P), so
+pressing it runs a command that doesn't exist. No function or string
+name suggests replaying a drawing over time (searched: playback, replay,
+animat, history, timelapse, movie, video), so there's no pacing or camera
+behaviour to match. Unknown: whether an earlier version had playback (the leftover
+key would fit a removed feature as well as an unfinished one).
+
 ## Not yet examined
 
 - `ReadOpFromByteStream` (a long function): confirm
