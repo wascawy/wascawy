@@ -74,6 +74,8 @@ Item {
         radius: 6
         color: T.panel
         border.color: T.panelBorder
+        // Presses beside the slider stay off the canvas (see KPanel).
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
         KSlider {
             anchors.fill: parent
             anchors.leftMargin: 12
@@ -99,6 +101,7 @@ Item {
         height: 34
         radius: 17
         color: "#cc333333"
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
         Text { id: statusText; anchors.centerIn: parent; text: canvas.status; color: "white"; font.pixelSize: 14 }
     }
 
