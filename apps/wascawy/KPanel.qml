@@ -54,6 +54,14 @@ Rectangle {
     border.width: 1
     // The canvas's drawing cursor (Preferences) stays off the panels.
     HoverHandler { cursorShape: Qt.ArrowCursor }
+    // Takes presses that miss the panel's controls (its padding, the gaps,
+    // the header), so they don't fall through to the canvas as strokes. A
+    // pen press the canvas leaves to a panel arrives here as a mouse press.
+    // Below everything else, so the controls and the header's drag go first.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+    }
 
     function moveTo(nx, ny) {
         const p = parent

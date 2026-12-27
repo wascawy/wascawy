@@ -366,6 +366,15 @@ void DocCanvas::mouseReleaseEvent(QMouseEvent *e)
     pointer(Phase::Release, e->position(), mousePressure(e));
 }
 
+// The mouse taken away mid-drag (a handler or popup grabbed it): no
+// release will come, so drop what the press started, as touchUngrabEvent
+// does. Qt calls this after an ordinary release too, when m_drag is None.
+void DocCanvas::mouseUngrabEvent()
+{
+    if (m_drag != Drag::None && !m_tabletStroke && m_touchId < 0)
+        abandonDrag();
+}
+
 // One finger is the mouse (pressure 1). A second finger drops what the
 // first started and the two pan, zoom and rotate: the canvas point under
 // their centre stays under it, scaled by how far they've spread and, once
