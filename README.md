@@ -5,6 +5,8 @@ Still making mischief in 2027.
 > “I aim to misbehave.”\
 > — Malcolm Reynolds, *Serenity*
 
+<img src="docs/screenshots/ipad.jpeg" alt="Wascawy on an iPad: a kookaburra drawing on the canvas, with the colour, brush, tool and layer panels around it" width="420">
+
 Wascawy is a digital art programme with infinite zoom and infinite canvas - it aims to work like the Mischief app, without using any of the original’s code or assets. (In particular, it does not use Adaptively Sampled Distance Fields.)
 
 Pressure sensitivity has been confirmed in development on these platforms:
