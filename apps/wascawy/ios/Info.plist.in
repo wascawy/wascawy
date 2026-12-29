@@ -6,9 +6,9 @@ License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 Qt's default iOS Info.plist (Qt6/ios/Info.plist.app.in), with the home
-screen name "Wascawy" (Qt's uses the executable's name), and no export
-compliance question for each TestFlight or App Store upload: the app
-uses no encryption beyond the system's.
+screen name "Wascawy" (Qt's uses the executable's name), no export
+compliance question for each TestFlight or App Store upload (the app
+uses no encryption beyond the system's), and the .art file type.
 -->
 <plist version="1.0">
 <dict>
@@ -56,6 +56,31 @@ uses no encryption beyond the system's.
         <string>UIInterfaceOrientationPortraitUpsideDown</string>
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+
+    <!-- The .art file type, as in the macOS Info.plist.in. Without it the
+         save picker doesn't know .art is the extension: it adds .art to a
+         name already ending in .art (#26). No document type yet: opening
+         drawings from the Files app is a separate change. -->
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>io.github.wascawy.mischief-art</string>
+            <key>UTTypeDescription</key>
+            <string>Mischief Drawing</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>art</string>
+                </array>
+            </dict>
+        </dict>
     </array>
 </dict>
 </plist>
