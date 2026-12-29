@@ -341,6 +341,9 @@ if(WASCAWY_TESTS)
     file(GLOB _ts_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/i18n/*.ts)
     add_test(NAME menu_roles COMMAND ${WASCAWY_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-menu-roles.py
         ${CMAKE_CURRENT_SOURCE_DIR}/Main.qml ${_ts_files})
+    # The macOS and iOS Info.plists declare the .art file type alike.
+    add_test(NAME plist_art_type COMMAND ${WASCAWY_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-plist-art-type.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in ${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in)
 
     # The GPU renderer's cached drawing against a full redraw, on every
     # sample in testdata/ and the uncommitted samples/ (see --benchmark).
