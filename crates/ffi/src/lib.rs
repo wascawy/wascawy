@@ -250,6 +250,21 @@ mod ffi {
         fn add_pin(self: &mut Editor, name: &str, matrix: Xf) -> bool;
         fn remove_pin(self: &mut Editor, index: usize);
 
+        /// The document's history, for playing it back (see
+        /// `wascawy_engine::playback`); valid until the document changes.
+        fn playback(self: &Editor) -> Box<Playback>;
+
+        type Playback;
+        /// Visible steps of the drawing (strokes, shapes, cuts, pastes,
+        /// images, merges, layer moves).
+        fn beat_count(self: &Playback) -> usize;
+        /// How many of the editor's scene ops draw the first `beat` beats.
+        fn ops_at(self: &Playback, beat: usize) -> usize;
+        /// The layers as they were after the first `beat` beats.
+        fn layers_at(self: &Playback, beat: usize) -> Vec<Layer>;
+        /// Display order for playback, bottom first.
+        fn order(self: &Playback) -> Vec<u32>;
+
         type Thumbnails;
         /// Renders the thumbnails (slow for big drawings: use a worker).
         fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<Thumb>;
@@ -300,6 +315,26 @@ fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<ff
 }
 
 pub struct Editor(editor::Editor);
+
+pub struct Playback(wascawy_engine::playback::Playback);
+
+impl Playback {
+    fn beat_count(&self) -> usize {
+        self.0.beats().len()
+    }
+
+    fn ops_at(&self, beat: usize) -> usize {
+        self.0.ops_at(beat)
+    }
+
+    fn layers_at(&self, beat: usize) -> Vec<ffi::Layer> {
+        self.0.layers_at(beat).iter().map(ffi_layer).collect()
+    }
+
+    fn order(&self) -> Vec<u32> {
+        self.0.order().to_vec()
+    }
+}
 
 fn shape(kind: u8, v: &[f32]) -> Option<editor::Shape> {
     use editor::Shape;
@@ -437,6 +472,10 @@ impl Editor {
     }
     fn scene_order(&self) -> Vec<u32> {
         self.0.scene().order.clone()
+    }
+
+    fn playback(&self) -> Box<Playback> {
+        Box::new(Playback(self.0.playback()))
     }
     fn snapshot(&self) -> Box<Scene> {
         Box::new(Scene(self.0.scene().clone()))
@@ -705,7 +744,11 @@ fn ffi_ops(ops: &[GpuOp], images: usize) -> Vec<ffi::Op> {
 }
 
 fn layers_of(scene: &GpuScene) -> Vec<ffi::Layer> {
-    scene.layers.iter().map(|l| ffi::Layer { visible: l.visible, opacity: l.opacity, matrix: xf(&l.matrix) }).collect()
+    scene.layers.iter().map(ffi_layer).collect()
+}
+
+fn ffi_layer(l: &gpu::GpuLayer) -> ffi::Layer {
+    ffi::Layer { visible: l.visible, opacity: l.opacity, matrix: xf(&l.matrix) }
 }
 
 fn xf(a: &Affine) -> ffi::Xf {

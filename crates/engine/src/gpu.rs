@@ -158,6 +158,10 @@ pub struct GpuScene {
     /// Display order, bottom first.
     pub order: Vec<u32>,
     pub ops: Vec<GpuOp>,
+    /// The action each op was drawn for (an index into the action log),
+    /// one per op, never decreasing: the first ops for a prefix of the log
+    /// draw that much of it (see `playback`).
+    pub op_actions: Vec<u32>,
     pub marker: Vec<f32>,
     pub chisel: Vec<f32>,
     pub pencil: Vec<f32>,
@@ -234,6 +238,7 @@ pub fn build(doc: &Document, replay: &Replay, px_per_unit: f64) -> GpuScene {
             }
             _ => add_op(&mut scene, op, &replay.sketch, px_per_unit),
         }
+        scene.tag_ops(op.action());
     }
     scene
 }
@@ -375,10 +380,16 @@ impl GpuScene {
     /// Drops everything appended after `lens` was taken.
     pub fn truncate(&mut self, lens: SceneLens) {
         self.ops.truncate(lens[0]);
+        self.op_actions.truncate(lens[0]);
         self.marker.truncate(lens[1]);
         self.chisel.truncate(lens[2]);
         self.pencil.truncate(lens[3]);
         self.fill.truncate(lens[4]);
+    }
+
+    /// Records that the ops not yet tagged were drawn for `action`.
+    pub fn tag_ops(&mut self, action: usize) {
+        self.op_actions.resize(self.ops.len(), action as u32);
     }
 
     /// The scene without its ops and geometry: paper, view, layers, images.

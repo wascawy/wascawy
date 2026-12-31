@@ -43,6 +43,7 @@ public:
         const bool newDocument = canvas->m_editorGeneration != m_generation;
         m_generation = canvas->m_editorGeneration;
         m_scene.syncEditor(*canvas->m_editor, newDocument);
+        syncPlayback(*canvas);
         m_view = canvas->view();
         m_scene.setLayerPreview(canvas->m_drag == DocCanvas::Drag::Layer ? int(canvas->m_editor->active_layer()) : -1,
                                 canvas->m_layerPreview);
@@ -75,6 +76,27 @@ public:
     }
 
 private:
+    // Playback shows a prefix of the scene with the layers as they were
+    // then; set again when it moves, and after syncEditor put the editor's
+    // layers back (a layer shown or hidden meanwhile).
+    void syncPlayback(DocCanvas &canvas)
+    {
+        const uint64_t revision = canvas.m_editor->revision();
+        if (canvas.m_playbackSerial == m_playbackSerial && (!canvas.m_playback || revision == m_playbackRevision))
+            return;
+        m_playbackSerial = canvas.m_playbackSerial;
+        m_playbackRevision = revision;
+        if (canvas.m_playback) {
+            const wy::Playback &p = **canvas.m_playback;
+            const size_t beat = size_t(canvas.m_playbackBeat);
+            m_scene.setLayers(p.layers_at(beat), p.order());
+            m_scene.setOpLimit(p.ops_at(beat));
+        } else {
+            m_scene.setLayers(canvas.m_editor->scene_layers(), canvas.m_editor->scene_order());
+            m_scene.setOpLimit(SIZE_MAX);
+        }
+    }
+
     // Reads one pixel of what was just drawn (output pixel, y up) and
     // hands its colour to the canvas.
     void readPixel(QRhiCommandBuffer *cb, QPoint at)
@@ -119,6 +141,8 @@ private:
     std::shared_ptr<int> m_readbacksPending = std::make_shared<int>(0);
     Affine2 m_view;
     quint64 m_generation = ~0ull;
+    quint64 m_playbackSerial = 0;
+    uint64_t m_playbackRevision = ~0ull;
     bool m_resync = false;
 };
 

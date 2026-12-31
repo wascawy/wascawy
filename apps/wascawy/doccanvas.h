@@ -20,6 +20,7 @@
 
 #include <array>
 #include <map>
+#include <optional>
 #include <vector>
 #include <QQuickRhiItem>
 #include <QUrl>
@@ -86,6 +87,12 @@ class DocCanvas : public QQuickRhiItem
     // pen pressure only, before strokes are recorded, so documents hold
     // the mapped pressure (docs/pressure-curves.md).
     Q_PROPERTY(QVariantList pressureCurve READ pressureCurve WRITE setPressureCurve NOTIFY preferencesChanged)
+    // Playback: the drawing shown as it was after its first `playbackBeat`
+    // of `playbackBeats` visible steps (see wascawy_engine::playback).
+    // Presses only move the view meanwhile, and any edit ends it.
+    Q_PROPERTY(bool playback READ playback NOTIFY playbackChanged)
+    Q_PROPERTY(int playbackBeats READ playbackBeats NOTIFY playbackChanged)
+    Q_PROPERTY(int playbackBeat READ playbackBeat WRITE setPlaybackBeat NOTIFY playbackChanged)
 
 public:
     DocCanvas();
@@ -122,6 +129,10 @@ public:
     void setScaleBrushWithZoom(bool on);
     QVariantList pressureCurve() const { return m_pressureCurve; }
     void setPressureCurve(const QVariantList &points);
+    bool playback() const { return m_playback.has_value(); }
+    int playbackBeats() const;
+    int playbackBeat() const { return m_playbackBeat; }
+    void setPlaybackBeat(int beat);
 
     int thumbRevision() const { return m_thumbRevision; }
     // image://thumb URL of a layer's thumbnail (changes when it does).
@@ -186,6 +197,10 @@ public:
     Q_INVOKABLE void goToPin(int index);
     Q_INVOKABLE void addPin();
     Q_INVOKABLE void removePin(int index);
+    // Starts playback at the beginning (blank paper), ending whatever was
+    // being drawn or moved; stops it, showing the drawing as it is.
+    Q_INVOKABLE void startPlayback();
+    Q_INVOKABLE void stopPlayback();
 
 signals:
     void statusChanged();
@@ -203,6 +218,7 @@ signals:
     // A file was opened or saved (for Open Recent).
     void fileUsed(const QUrl &url);
     void preferencesChanged();
+    void playbackChanged();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
@@ -354,4 +370,10 @@ private:
     bool m_spaceHeld = false;
     Qt::KeyboardModifiers m_modifiers; // of the latest pointer event
     QPointer<QObject> m_filteredWindow;
+
+    // Playback, if on: the history, the beat shown, and a count bumped
+    // whenever either changes (for the renderer).
+    std::optional<rust::Box<wy::Playback>> m_playback;
+    int m_playbackBeat = 0;
+    quint64 m_playbackSerial = 0;
 };

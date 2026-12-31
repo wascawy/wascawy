@@ -43,7 +43,7 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
                 m_layerTool = kind == 1 ? 4 : kind == 3 ? 6 : 5;
             }
         }
-        m_drag = navigate                ? Drag::Pan
+        m_drag = navigate || m_playback  ? Drag::Pan
                  : m_spaceHeld           ? space
                  : m_mode == 1           ? Drag::Zoom
                  : m_mode == 2           ? Drag::Pan

@@ -22,6 +22,7 @@
 #include <rhi/qrhi.h>
 
 #include <cmath>
+#include <functional>
 #include <memory>
 
 #include "doccanvas.h"
@@ -1877,6 +1878,93 @@ private slots:
         oneAtATime.releaseResources();
         const int d = Offscreen::maxDiff(gpu.fresh(*e, v), want);
         QVERIFY2(d <= 1, qPrintable(QStringLiteral("full redraw differs by %1").arg(d)));
+    }
+
+    // Playback at each beat looks like the drawing did then: a second
+    // editor given the same steps up to that point, drawn from scratch.
+    // Scrubbing goes forwards and backwards, across a layer move and a
+    // merge (whose upper layer has left the display order).
+    void playbackMatchesTheDrawingAtEachStep()
+    {
+        Offscreen gpu;
+        if (!gpu.create(QSize(320, 240)))
+            QSKIP("no GPU");
+        const Affine2 v = Affine2::translate(20, 10) * Affine2::scale(0.8);
+        const wy::Xf xf = toXf(v);
+        // Each step adds one beat.
+        const std::vector<std::function<void(wy::Editor &)>> steps{
+            [&](wy::Editor &e) {
+                e.set_tool(pen(0, 200, 40, 40, 30));
+                stroke(e, v, {20, 40}, {300, 60});
+            },
+            [&](wy::Editor &e) {
+                e.set_tool(pen(1, 30, 30, 160, 12));
+                stroke(e, v, {20, 120}, {300, 100});
+            },
+            [&](wy::Editor &e) {
+                e.add_layer();
+                e.set_layer_opacity(1, 0.6f);
+                e.set_tool(pen(0, 250, 200, 0, 40));
+                stroke(e, v, {10, 230}, {310, 20});
+            },
+            [&](wy::Editor &e) { QVERIFY(e.transform_active_layer(xf, toXf(Affine2::translate(30, -20) * Affine2::rotate(0.2)), 1)); },
+            [&](wy::Editor &e) {
+                e.set_tool(pen(2, 20, 120, 40, 25));
+                stroke(e, v, {40, 200}, {280, 160});
+            },
+            [&](wy::Editor &e) { QVERIFY(e.merge_active_layer_down()); },
+            [&](wy::Editor &e) {
+                QVERIFY(e.copy_selection(xf, wy::Rgba{60, 40, 140, 120}));
+                QVERIFY(e.paste(xf, 150, 90));
+            },
+            [&](wy::Editor &e) {
+                e.set_tool(pen(0, 0, 0, 0, 20, true));
+                stroke(e, v, {150, 10}, {170, 230});
+            },
+        };
+        auto e = wy::new_editor();
+        for (const auto &step : steps)
+            step(*e);
+        const rust::Box<wy::Playback> p = e->playback();
+        QCOMPARE(p->beat_count(), steps.size());
+
+        SceneRenderer r;
+        r.attach(gpu.rhi.get());
+        r.syncEditor(*e, true);
+        gpu.frame(r, v, false);
+        for (size_t beat : {size_t(8), size_t(0), size_t(1), size_t(2), size_t(3), size_t(4), size_t(5), size_t(6),
+                            size_t(7), size_t(8), size_t(6), size_t(5), size_t(3), size_t(2), size_t(0), size_t(8)}) {
+            r.setLayers(p->layers_at(beat), p->order());
+            r.setOpLimit(p->ops_at(beat));
+            auto then = wy::new_editor();
+            for (size_t i = 0; i < beat; ++i)
+                steps[i](*then);
+            const int d = Offscreen::maxDiff(gpu.frame(r, v), gpu.fresh(*then, v));
+            QVERIFY2(d <= 1, qPrintable(QStringLiteral("beat %1: differs by %2").arg(beat).arg(d)));
+        }
+        r.releaseResources();
+    }
+
+    // Playback freezes the document: presses move the view, and an edit
+    // (here an undo) ends it.
+    void playbackEndsOnEdits()
+    {
+        drag(QPoint(100, 100), QPoint(250, 160));
+        drag(QPoint(100, 200), QPoint(250, 220));
+        m_canvas->startPlayback();
+        QVERIFY(m_canvas->playback());
+        QCOMPARE(m_canvas->playbackBeats(), 2);
+        QCOMPARE(m_canvas->playbackBeat(), 0);
+        m_canvas->setPlaybackBeat(5);
+        QCOMPARE(m_canvas->playbackBeat(), 2);
+        const size_t ops = ed().ops_from(0).size();
+        const Affine2 before = view();
+        drag(QPoint(100, 150), QPoint(200, 150));
+        QCOMPARE(ed().ops_from(0).size(), ops);
+        QVERIFY(!near(view(), before));
+        m_canvas->undo();
+        QVERIFY(!m_canvas->playback());
+        QCOMPARE(m_canvas->playbackBeats(), 0);
     }
 
     // Spread-out redraws take less per frame when frames run slow, and

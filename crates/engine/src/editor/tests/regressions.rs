@@ -49,6 +49,7 @@ fn assert_scene_fresh(e: &Editor) {
     let s = e.scene();
     assert_eq!((&s.marker, &s.chisel, &s.pencil, &s.fill), (&fresh.marker, &fresh.chisel, &fresh.pencil, &fresh.fill));
     assert_eq!(s.ops.len(), fresh.ops.len());
+    assert_eq!(s.op_actions, fresh.op_actions);
     assert_eq!(s.order, fresh.order);
 }
 

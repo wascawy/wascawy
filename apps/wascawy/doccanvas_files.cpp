@@ -114,6 +114,7 @@ bool writeFile(const QString &path, const rust::Vec<uint8_t> &bytes, QString *er
 
 void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
 {
+    stopPlayback();
     m_editor = std::move(editor);
     ++m_editorGeneration;
     ThumbnailStore::instance().keepOnly(m_editorGeneration);

@@ -71,6 +71,7 @@ bool DocCanvas::canRedo() const { return m_editor->can_redo(); }
 
 void DocCanvas::edited()
 {
+    stopPlayback(); // its history is out of date
     m_modified = true;
     emit documentChanged();
     update();

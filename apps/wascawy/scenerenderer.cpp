@@ -234,6 +234,20 @@ void SceneRenderer::syncOps(size_t keep, rust::Vec<wy::Op> tail)
     }
 }
 
+void SceneRenderer::setOpLimit(size_t limit)
+{
+    const size_t shown = std::min(limit, m_ops.size());
+    if (m_building && shown < m_buildNext)
+        m_building = false; // start that redraw again
+    if (shown < m_drawnOps) { // as for an undo (see syncOps)
+        if (m_cacheValid && m_checkpointValid && shown >= m_checkpointOps)
+            m_restoreCheckpoint = true;
+        else
+            m_cacheValid = false;
+    }
+    m_opLimit = limit;
+}
+
 void SceneRenderer::syncGeometry(int kind, rust::Slice<const float> all, size_t keep)
 {
     Geometry &g = m_geometry[kind];
@@ -621,7 +635,7 @@ size_t SceneRenderer::collect(size_t from, const Affine2 &view, QSize size, size
     const size_t layerCount = std::max<size_t>(m_layers.size(), 1);
     size_t cost = 0;
     size_t i = from;
-    for (; i < m_ops.size() && (budget == 0 || cost < budget); ++i) {
+    for (; i < shownOps() && (budget == 0 || cost < budget); ++i) {
         const wy::Op &op = m_ops[i];
         const uint32_t layer = std::min<uint32_t>(op.layer, uint32_t(layerCount - 1));
         const Affine2 layerXf = layer < m_layers.size() ? view * Affine2::from(m_layers[layer].matrix) : view;
@@ -685,7 +699,7 @@ void SceneRenderer::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *t
     }
     ensureTargets(size);
     const size_t layerCount = m_targets.size();
-    const size_t opCount = m_ops.size();
+    const size_t opCount = shownOps();
 
     // What to draw this frame, into which layers:
     //  - Incremental: the view is the cached one; ops added since the last

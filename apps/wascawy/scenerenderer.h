@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 
 // GPU renderer for a Wascawy scene (built by the Rust engine, see
 // crates/engine/src/gpu.rs). Draws each layer into its own texture, in
@@ -91,6 +92,10 @@ public:
     // of which the first `keep` floats are unchanged since the last sync.
     void syncGeometry(int kind, rust::Slice<const float> all, size_t keep);
     void setLayers(rust::Vec<wy::Layer> layers, rust::Vec<uint32_t> order);
+    // Draws only the first `limit` ops (playback; SIZE_MAX, the default:
+    // all). Lowering it goes back like an undo; raising it draws only the
+    // ops it adds. It must not fall inside a paste.
+    void setOpLimit(size_t limit);
     // The in-progress stroke, drawn after the document's operations.
     void setLive(rust::Box<wy::Scene> live);
     // All of the above from the editor: what changed since the last call
@@ -191,6 +196,8 @@ private:
     bool m_loadDocGeometry = false;
     bool m_imagesDirty = false;
     std::vector<wy::Op> m_ops;
+    size_t m_opLimit = SIZE_MAX;
+    size_t shownOps() const { return std::min(m_ops.size(), m_opLimit); }
     rust::Vec<wy::Layer> m_layers;
     rust::Vec<uint32_t> m_order;
     wy::Rgba m_paper{1, 1, 1, 1};
