@@ -17,6 +17,7 @@
 #include <QFileOpenEvent>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest>
 #include <QVariantAnimation>
 #include <rhi/qrhi.h>
@@ -1965,6 +1966,38 @@ private slots:
         m_canvas->undo();
         QVERIFY(!m_canvas->playback());
         QCOMPARE(m_canvas->playbackBeats(), 0);
+    }
+
+    // Playing follows the clock: a stall skips ahead instead of stretching
+    // the playback. It stops at the end, and playing from the end starts
+    // again.
+    void playbackFollowsTheClock()
+    {
+        for (int i = 0; i < 4; ++i)
+            drag(QPoint(100, 60 + 40 * i), QPoint(250, 70 + 40 * i));
+        m_canvas->setPlaybackDuration(1); // clamped
+        QCOMPARE(m_canvas->playbackDuration(), DocCanvas::kMinPlaybackDuration);
+        m_canvas->startPlayback();
+        m_canvas->setPlaying(true);
+        QVERIFY(m_canvas->playing());
+        QThread::msleep(1200); // a stall: no ticks
+        QTRY_VERIFY(m_canvas->playbackTime() > 1.1);
+        QVERIFY(m_canvas->playbackBeat() > 0);
+        m_canvas->setPlaybackTime(m_canvas->playbackDuration() - 0.1);
+        QTRY_VERIFY(!m_canvas->playing());
+        QCOMPARE(m_canvas->playbackTime(), m_canvas->playbackDuration());
+        QCOMPARE(m_canvas->playbackBeat(), 4);
+        m_canvas->setPlaying(true);
+        QVERIFY(m_canvas->playbackTime() < 0.1);
+        QCOMPARE(m_canvas->playbackBeat(), 0);
+        // A new length keeps the beat shown.
+        m_canvas->setPlaying(false);
+        m_canvas->setPlaybackBeat(3);
+        m_canvas->setPlaybackDuration(60);
+        QCOMPARE(m_canvas->playbackBeat(), 3);
+        m_canvas->stopPlayback();
+        QVERIFY(!m_canvas->playing());
+        m_canvas->setPlaybackDuration(30);
     }
 
     // Spread-out redraws take less per frame when frames run slow, and

@@ -14,6 +14,7 @@
 // screens one finger acts as the mouse; two fingers pan, pinch-zoom and,
 // once they've turned a few degrees, rotate.
 
+#include <QElapsedTimer>
 #include <QPointF>
 #include <QPointer>
 #include <QTimer>
@@ -92,7 +93,15 @@ class DocCanvas : public QQuickRhiItem
     // Presses only move the view meanwhile, and any edit ends it.
     Q_PROPERTY(bool playback READ playback NOTIFY playbackChanged)
     Q_PROPERTY(int playbackBeats READ playbackBeats NOTIFY playbackChanged)
-    Q_PROPERTY(int playbackBeat READ playbackBeat WRITE setPlaybackBeat NOTIFY playbackChanged)
+    Q_PROPERTY(int playbackBeat READ playbackBeat WRITE setPlaybackBeat NOTIFY playbackTimeChanged)
+    // Its length in seconds (lead-in on blank paper, the drawing, a hold on
+    // the finished piece), the time shown (seconds from the start), and
+    // whether it's playing. Playing follows the clock: slow frames skip
+    // ahead rather than stretch it. It stops at the end; playing from the
+    // end starts again.
+    Q_PROPERTY(qreal playbackDuration READ playbackDuration WRITE setPlaybackDuration NOTIFY playbackChanged)
+    Q_PROPERTY(qreal playbackTime READ playbackTime WRITE setPlaybackTime NOTIFY playbackTimeChanged)
+    Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playbackChanged)
 
 public:
     DocCanvas();
@@ -133,6 +142,14 @@ public:
     int playbackBeats() const;
     int playbackBeat() const { return m_playbackBeat; }
     void setPlaybackBeat(int beat);
+    qreal playbackDuration() const { return m_playbackDuration; }
+    void setPlaybackDuration(qreal seconds);
+    qreal playbackTime() const { return m_playbackTime; }
+    void setPlaybackTime(qreal seconds);
+    bool playing() const { return m_playTimer && m_playTimer->isActive(); }
+    void setPlaying(bool on);
+    // Playback lengths allowed, in seconds.
+    static constexpr qreal kMinPlaybackDuration = 5, kMaxPlaybackDuration = 600;
 
     int thumbRevision() const { return m_thumbRevision; }
     // image://thumb URL of a layer's thumbnail (changes when it does).
@@ -219,6 +236,7 @@ signals:
     void fileUsed(const QUrl &url);
     void preferencesChanged();
     void playbackChanged();
+    void playbackTimeChanged();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
@@ -376,4 +394,14 @@ private:
     std::optional<rust::Box<wy::Playback>> m_playback;
     int m_playbackBeat = 0;
     quint64 m_playbackSerial = 0;
+    qreal m_playbackDuration = 30;
+    qreal m_playbackTime = 0;
+    // While playing: ticks, and the clock the time is taken from (started
+    // at m_playFrom seconds).
+    QTimer *m_playTimer = nullptr;
+    QElapsedTimer m_playClock;
+    qreal m_playFrom = 0;
+    void playbackTick();
+    // Shows the beat for m_playbackTime.
+    void showPlaybackTime();
 };

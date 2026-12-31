@@ -264,6 +264,11 @@ mod ffi {
         fn layers_at(self: &Playback, beat: usize) -> Vec<Layer>;
         /// Display order for playback, bottom first.
         fn order(self: &Playback) -> Vec<u32>;
+        /// How many beats show `t` seconds into a playback `total` seconds
+        /// long (lead-in, drawing, hold), and when `beat` beats are all
+        /// showing.
+        fn beat_at(self: &Playback, t: f64, total: f64) -> usize;
+        fn time_of(self: &Playback, beat: usize, total: f64) -> f64;
 
         type Thumbnails;
         /// Renders the thumbnails (slow for big drawings: use a worker).
@@ -333,6 +338,14 @@ impl Playback {
 
     fn order(&self) -> Vec<u32> {
         self.0.order().to_vec()
+    }
+
+    fn beat_at(&self, t: f64, total: f64) -> usize {
+        self.0.beat_at(t, total)
+    }
+
+    fn time_of(&self, beat: usize, total: f64) -> f64 {
+        self.0.time_of(beat, total)
     }
 }
 

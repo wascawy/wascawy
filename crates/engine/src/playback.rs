@@ -21,6 +21,14 @@
 //!
 //! Layers that were deleted leave no record (Mischief drops their actions
 //! when saving), so they're never shown.
+//!
+//! Timing: the log has no times, so playback takes a chosen total time: a
+//! short lead-in on blank paper, the drawing, then a hold on the finished
+//! piece. Each beat appears whole and gets a share of the drawing time by
+//! its weight: about √ of a stroke's or shape's length as recorded, in
+//! screen pixels of the view it was drawn in (so detail drawn zoomed in
+//! gets its time), and a fixed weight for cuts, pastes, images, merges and
+//! layer moves.
 
 use art_format::{ActionKind, Document};
 
@@ -34,6 +42,58 @@ pub struct Beat {
     pub action: usize,
     /// How many of the scene's ops draw everything up to and including it.
     pub ops_end: usize,
+    /// Its share of the drawing time, relative to the others.
+    pub weight: f64,
+}
+
+/// Strokes and shapes shorter than this (screen pixels) weigh as much as
+/// one this long: a dab still takes a moment.
+const MIN_LENGTH: f64 = 16.0;
+/// The weight of a beat that isn't a stroke or shape (√ of a 200-pixel
+/// stroke's length).
+const EVENT_WEIGHT: f64 = 14.0;
+
+/// How long a stroke or shape action is as recorded (pen transform
+/// coordinates: screen pixels of the view it was drawn in), if it is one.
+fn drawn_length(kind: &ActionKind) -> Option<f64> {
+    let path = |pts: &mut dyn Iterator<Item = (f64, f64)>| {
+        let mut len = 0.0;
+        let mut last: Option<(f64, f64)> = None;
+        for (x, y) in pts {
+            if let Some((lx, ly)) = last {
+                len += (x - lx).hypot(y - ly);
+            }
+            last = Some((x, y));
+        }
+        len
+    };
+    let (w, h) = match kind {
+        ActionKind::Stroke(s) => return Some(path(&mut s.points().map(|(x, y, _)| (x, y)))),
+        ActionKind::Line(p) => return Some(path(&mut p.iter().map(|q| (q.x as f64, q.y as f64)))),
+        ActionKind::Polyline { points, .. } => return Some(path(&mut points.iter().map(|q| (q.x as f64, q.y as f64)))),
+        ActionKind::Rect { w, h, .. } | ActionKind::Ellipse { w, h, .. } => ((*w as f64).abs(), (*h as f64).abs()),
+        _ => return None,
+    };
+    // Perimeters: the ellipse's by Ramanujan's first approximation.
+    Some(match kind {
+        ActionKind::Rect { .. } => 2.0 * (w + h),
+        _ => {
+            let (a, b) = (w / 2.0, h / 2.0);
+            std::f64::consts::PI * (3.0 * (a + b) - ((3.0 * a + b) * (a + 3.0 * b)).sqrt())
+        }
+    })
+}
+
+/// A beat's weight for an action of `kind`.
+fn weight(kind: &ActionKind) -> f64 {
+    drawn_length(kind).map_or(EVENT_WEIGHT, |len| len.max(MIN_LENGTH).sqrt())
+}
+
+/// The lead-in and hold for a playback `total` seconds long: about 4% and
+/// 10% of it, within 0.25–1 s and 0.5–3 s.
+pub fn lead_in_and_hold(total: f64) -> (f64, f64) {
+    let total = total.max(0.0);
+    ((total * 0.04).clamp(0.25, 1.0), (total * 0.1).clamp(0.5, 3.0))
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +116,8 @@ pub struct Playback {
     /// Per layer: (action, matrix before it) for each layer transform.
     transforms: Vec<Vec<(usize, Affine)>>,
     merges: Vec<Merge>,
+    /// Where each beat starts, as a fraction of the drawing time.
+    starts: Vec<f64>,
 }
 
 impl Playback {
@@ -85,7 +147,7 @@ impl Playback {
                 _ => {}
             }
             if visible {
-                beats.push(Beat { action: i, ops_end: next_op });
+                beats.push(Beat { action: i, ops_end: next_op, weight: weight(&a.kind) });
             }
         }
 
@@ -100,7 +162,44 @@ impl Playback {
                 order.insert(p + 1, m.from);
             }
         }
-        Playback { beats, layers: scene.layers.clone(), order, transforms, merges }
+        let sum: f64 = beats.iter().map(|b| b.weight).sum();
+        let mut at = 0.0;
+        let starts = beats
+            .iter()
+            .map(|b| {
+                let start = at / sum;
+                at += b.weight;
+                start
+            })
+            .collect();
+        Playback { beats, layers: scene.layers.clone(), order, transforms, merges, starts }
+    }
+
+    /// How many beats show `t` seconds into a playback `total` seconds long
+    /// (none during the lead-in, all from the hold on).
+    pub fn beat_at(&self, t: f64, total: f64) -> usize {
+        let (lead, hold) = lead_in_and_hold(total);
+        let drawing = total - lead - hold;
+        if t < lead {
+            return 0;
+        }
+        if drawing <= 0.0 || t >= lead + drawing {
+            return self.beats.len();
+        }
+        let f = (t - lead) / drawing;
+        // (A little slack, so `time_of` round-trips despite rounding.)
+        self.starts.partition_point(|&s| s <= f + 1e-9)
+    }
+
+    /// When the first `beat` beats are all showing, in seconds into a
+    /// playback `total` seconds long (the inverse of `beat_at`).
+    pub fn time_of(&self, beat: usize, total: f64) -> f64 {
+        let (lead, hold) = lead_in_and_hold(total);
+        let drawing = (total - lead - hold).max(0.0);
+        match beat {
+            0 => 0.0,
+            n => lead + drawing * self.starts.get(n - 1).copied().unwrap_or(1.0),
+        }
     }
 
     pub fn beats(&self) -> &[Beat] {
