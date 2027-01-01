@@ -21,6 +21,9 @@
 
 void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
 {
+    // Playback's camera is its own: presses leave the view alone.
+    if (m_playback && m_drag == Drag::None)
+        return;
     const float p = float(std::clamp(pressure, 0.0, 1.0));
     if (phase == Phase::Press) {
         stopGlide();
@@ -43,7 +46,7 @@ void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
                 m_layerTool = kind == 1 ? 4 : kind == 3 ? 6 : 5;
             }
         }
-        m_drag = navigate || m_playback  ? Drag::Pan
+        m_drag = navigate                ? Drag::Pan
                  : m_spaceHeld           ? space
                  : m_mode == 1           ? Drag::Zoom
                  : m_mode == 2           ? Drag::Pan
@@ -312,7 +315,8 @@ bool DocCanvas::event(QEvent *e)
     if (e->type() == QEvent::NativeGesture) {
         auto *g = static_cast<QNativeGestureEvent *>(e);
         if (g->gestureType() == Qt::ZoomNativeGesture) {
-            zoomAt(g->position(), 1.0 + g->value());
+            if (!m_playback)
+                zoomAt(g->position(), 1.0 + g->value());
             return true;
         }
     }
@@ -321,6 +325,10 @@ bool DocCanvas::event(QEvent *e)
 
 void DocCanvas::wheelEvent(QWheelEvent *e)
 {
+    if (m_playback) {
+        e->accept();
+        return;
+    }
     if (e->modifiers() & (Qt::ControlModifier | Qt::MetaModifier)) {
         zoomAt(e->position(), std::pow(1.0015, e->angleDelta().y()));
     } else {
@@ -389,6 +397,8 @@ constexpr double kTouchRotateThreshold = qDegreesToRadians(8.0);
 void DocCanvas::touchEvent(QTouchEvent *e)
 {
     e->accept();
+    if (m_playback)
+        return;
     if (m_tabletStroke && m_touchId < 0 && !m_pinching)
         return;
     QList<const QEventPoint *> down;

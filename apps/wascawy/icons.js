@@ -48,3 +48,7 @@ var rect = "M5 5h14v14H5z"
 var chevronDown = "M8 10l4 4 4-4"
 // The menu button (Linux, Windows; macOS has its menu bar).
 var menu = "M4 7h16M4 12h16M4 17h16"
+// Playback: play, pause, and leave.
+var play = "M8 5.5v13l10.5-6.5z"
+var pause = "M9 6v12M15 6v12"
+var close = "M6.5 6.5l11 11M17.5 6.5l-11 11"

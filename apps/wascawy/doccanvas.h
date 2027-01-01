@@ -215,8 +215,9 @@ public:
     Q_INVOKABLE void addPin();
     Q_INVOKABLE void removePin(int index);
     // Starts playback at the beginning (blank paper), ending whatever was
-    // being drawn or moved; stops it, showing the drawing as it is.
-    Q_INVOKABLE void startPlayback();
+    // being drawn or moved; false (and a message) if nothing has been
+    // drawn. Stops it, showing the drawing as it is, in the view it had.
+    Q_INVOKABLE bool startPlayback();
     Q_INVOKABLE void stopPlayback();
 
 signals:
@@ -404,4 +405,9 @@ private:
     void playbackTick();
     // Shows the beat for m_playbackTime.
     void showPlaybackTime();
+    // The finished drawing's bounds in canvas units (empty if none), and
+    // the camera: the view playback is drawn in. The user's view (view())
+    // stays as it was, for saving and for when playback ends.
+    QRectF m_playbackBounds;
+    Affine2 playbackView() const;
 };

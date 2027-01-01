@@ -396,10 +396,6 @@ void DocCanvas::zoomAt(QPointF itemPos, double factor)
     update();
 }
 
-// Mischief's zoom range (it warns outside it when fitting a view). Strokes
-// are stored through f32 pen transforms, so far beyond it they'd jitter.
-static constexpr double kMinZoom = 1e-9, kMaxZoom = 50000;
-
 void DocCanvas::limitZoom(QPointF about)
 {
     const double s = view().uniformScale();

@@ -44,7 +44,7 @@ public:
         m_generation = canvas->m_editorGeneration;
         m_scene.syncEditor(*canvas->m_editor, newDocument);
         syncPlayback(*canvas);
-        m_view = canvas->view();
+        m_view = canvas->m_playback ? canvas->playbackView() : canvas->view();
         m_scene.setLayerPreview(canvas->m_drag == DocCanvas::Drag::Layer ? int(canvas->m_editor->active_layer()) : -1,
                                 canvas->m_layerPreview);
         if (canvas->m_pickPending) {

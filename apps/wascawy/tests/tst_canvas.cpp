@@ -1946,13 +1946,13 @@ private slots:
         r.releaseResources();
     }
 
-    // Playback freezes the document: presses move the view, and an edit
-    // (here an undo) ends it.
+    // Playback freezes the document: presses do nothing (not even move
+    // the view), and an edit (here an undo) ends it.
     void playbackEndsOnEdits()
     {
         drag(QPoint(100, 100), QPoint(250, 160));
         drag(QPoint(100, 200), QPoint(250, 220));
-        m_canvas->startPlayback();
+        QVERIFY(m_canvas->startPlayback());
         QVERIFY(m_canvas->playback());
         QCOMPARE(m_canvas->playbackBeats(), 2);
         QCOMPARE(m_canvas->playbackBeat(), 0);
@@ -1962,10 +1962,44 @@ private slots:
         const Affine2 before = view();
         drag(QPoint(100, 150), QPoint(200, 150));
         QCOMPARE(ed().ops_from(0).size(), ops);
-        QVERIFY(!near(view(), before));
+        QVERIFY(near(view(), before));
         m_canvas->undo();
         QVERIFY(!m_canvas->playback());
         QCOMPARE(m_canvas->playbackBeats(), 0);
+    }
+
+    // Playback's camera shows the whole finished drawing, upright and
+    // inside the window, whatever view it was drawn in. The drawing's own
+    // view stays as it was. With nothing drawn there's nothing to play.
+    void playbackShowsTheWholeDrawingUpright()
+    {
+        QVERIFY(!m_canvas->startPlayback());
+        QVERIFY(!m_canvas->playback());
+        drag(QPoint(100, 100), QPoint(250, 160));
+        m_canvas->setView(m_canvas->aboutCentre(Affine2::rotate(0.7) * Affine2::scale(3)) * m_canvas->view());
+        drag(QPoint(150, 120), QPoint(180, 200));
+        const Affine2 before = view();
+        QVERIFY(m_canvas->startPlayback());
+        const Affine2 cam = m_canvas->playbackView();
+        QVERIFY(std::abs(cam.b) < 1e-9 && std::abs(cam.c) < 1e-9);
+        QVERIFY(cam.a > 0);
+        QCOMPARE(cam.a, cam.d);
+        const QPointF size = m_canvas->toOutput({m_canvas->width(), 0});
+        const wy::Rgba b = ed().content_bounds(toXf(cam));
+        const double slack = 0.5;
+        QVERIFY(b.r >= -slack && b.g >= -slack && b.b <= size.x() + slack && b.a <= size.y() + slack);
+        // Centred, filling the window but for its margin one way.
+        QVERIFY(std::abs((b.r + b.b) / 2 - size.x() / 2) < 1 && std::abs((b.g + b.a) / 2 - size.y() / 2) < 1);
+        const double fill = std::max((b.b - b.r) / size.x(), (b.a - b.g) / size.y());
+        QVERIFY2(std::abs(fill - 0.88) < 0.01, qPrintable(QString::number(fill)));
+        // The renderer draws it in the camera's view; a resize refits it.
+        m_canvas->setWidth(m_canvas->width() / 2);
+        const Affine2 smaller = m_canvas->playbackView();
+        QVERIFY(smaller.a < cam.a);
+        m_canvas->setWidth(m_canvas->width() * 2);
+        QVERIFY(near(view(), before));
+        m_canvas->stopPlayback();
+        QVERIFY(near(view(), before));
     }
 
     // Playing follows the clock: a stall skips ahead instead of stretching
@@ -1977,7 +2011,7 @@ private slots:
             drag(QPoint(100, 60 + 40 * i), QPoint(250, 70 + 40 * i));
         m_canvas->setPlaybackDuration(1); // clamped
         QCOMPARE(m_canvas->playbackDuration(), DocCanvas::kMinPlaybackDuration);
-        m_canvas->startPlayback();
+        QVERIFY(m_canvas->startPlayback());
         m_canvas->setPlaying(true);
         QVERIFY(m_canvas->playing());
         QThread::msleep(1200); // a stall: no ticks
