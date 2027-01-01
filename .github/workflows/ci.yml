@@ -23,7 +23,7 @@ jobs:
     name: Rust format and clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -42,7 +42,7 @@ jobs:
           git gcc-c++ cmake ninja-build rust cargo
           qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel qt6-qttools-devel
           xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # All of main's history: the build number counts its commits.
           fetch-depth: 0
@@ -78,7 +78,7 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1920x1200x24" sh apps/wascawy/compare-samples.sh --check build/wascawy
       - name: Upload GPU exports and diffs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-gpu-export
           path: target/gpu-export
@@ -89,7 +89,7 @@ jobs:
     name: macOS build and test
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # All of main's history: the build number counts its commits.
           fetch-depth: 0
@@ -113,7 +113,7 @@ jobs:
         run: sh apps/wascawy/compare-samples.sh --check build/wascawy.app/Contents/MacOS/wascawy
       - name: Upload GPU exports and diffs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-gpu-export
           path: target/gpu-export

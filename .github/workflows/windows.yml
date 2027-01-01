@@ -28,7 +28,7 @@ jobs:
     name: Windows build and test (x64)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # All of main's history: the build number counts its commits.
           fetch-depth: 0
@@ -72,7 +72,7 @@ jobs:
           sh apps/wascawy/compare-samples.sh --check build/wascawy.exe
       - name: Upload GPU exports and diffs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-gpu-export
           path: target/gpu-export
@@ -84,7 +84,7 @@ jobs:
           Copy-Item build/wascawy.exe dist/Wascawy/
           Copy-Item build/LICENCES.txt dist/Wascawy/Licences.txt
           windeployqt --release --no-translations --qmldir apps/wascawy dist/Wascawy/wascawy.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wascawy-windows-x64
           path: dist
