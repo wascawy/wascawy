@@ -289,7 +289,9 @@ impl Editor {
     /// The document's history, to play back over `scene()` (valid until
     /// the document changes).
     pub fn playback(&self) -> crate::playback::Playback {
-        crate::playback::Playback::new(&self.art.document, &self.cache.scene)
+        let mut p = crate::playback::Playback::new(&self.art.document, &self.cache.scene);
+        p.set_whole(self.content_bounds(&crate::affine::Affine::IDENTITY));
+        p
     }
 
     pub fn revision(&self) -> u64 {

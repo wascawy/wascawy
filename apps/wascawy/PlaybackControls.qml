@@ -8,7 +8,8 @@ import "theme.js" as T
 import "icons.js" as Icons
 
 // Playback's screen: the drawing alone, with a bar of controls along the
-// bottom (play or pause, the scrubber, the time, the length, leave). While
+// bottom (play or pause, the scrubber, the time, the camera, the length,
+// leave). While
 // it plays, the bar and the pointer fade away when the pointer rests; a
 // move brings them back. A click or tap on the drawing plays or pauses,
 // as Space does. Presses never reach the canvas: playback's view is its
@@ -20,6 +21,7 @@ Item {
     // The lengths offered, in seconds (DocCanvas allows 5 to 600).
     readonly property var lengths: [10, 20, 30, 60, 120, 300, 600]
     signal lengthChosen(real seconds)
+    signal followChosen(bool follow)
     // The length menu is open (Esc closes it before it stops playback).
     readonly property bool menuOpen: lengthPopup.opened
 
@@ -118,13 +120,27 @@ Item {
         }
         Text {
             id: timeText
-            anchors.right: lengthButton.left
+            anchors.right: followButton.left
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             text: root.clock(root.canvas.playbackTime) + " / " + root.clock(root.canvas.playbackDuration)
             color: T.text
             font.pixelSize: 14
             font.features: { "tnum": 1 } // the width stays put as it counts
+        }
+        KButton {
+            id: followButton
+            anchors.right: lengthButton.left
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            icon: Icons.follow
+            checked: root.canvas.playbackFollow
+            tip: root.canvas.playbackFollow ? qsTr("Following the artist (click for the whole drawing)")
+                                            : qsTr("Showing the whole drawing (click to follow the artist)")
+            onClicked: {
+                root.followChosen(!root.canvas.playbackFollow)
+                root.wake()
+            }
         }
         KTextButton {
             id: lengthButton

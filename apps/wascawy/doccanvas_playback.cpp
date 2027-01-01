@@ -13,7 +13,6 @@
 #include "doccanvas_p.h"
 
 #include <algorithm>
-#include <cmath>
 
 int DocCanvas::playbackBeats() const
 {
@@ -39,6 +38,10 @@ bool DocCanvas::startPlayback()
     // erased or moved away earlier can fall outside them.)
     const wy::Rgba b = m_editor->content_bounds(toXf(Affine2{}));
     m_playbackBounds = QRectF(QPointF(b.r, b.g), QPointF(b.b, b.a)).normalized();
+    // It ends on the drawing as it opens: its saved view, centred on the
+    // point it puts in the middle of the window now (before full screen).
+    const QPointF size = toOutput({width(), 0});
+    (*m_playback)->set_end_view(toXf(m_docView), size.x(), size.y());
     m_playbackBeat = 0;
     m_playbackTime = 0;
     ++m_playbackSerial;
@@ -80,6 +83,7 @@ void DocCanvas::setPlaybackDuration(qreal seconds)
         m_playbackTime = (*m_playback)->time_of(size_t(m_playbackBeat), seconds);
         m_playFrom = m_playbackTime;
         m_playClock.restart();
+        update(); // the camera's path is another
         emit playbackTimeChanged();
     }
     emit playbackChanged();
@@ -96,6 +100,8 @@ void DocCanvas::setPlaybackTime(qreal seconds)
         return;
     m_playbackTime = seconds;
     showPlaybackTime();
+    if (m_playbackFollow)
+        update(); // the camera moves with time
     emit playbackTimeChanged();
 }
 
@@ -139,28 +145,30 @@ void DocCanvas::playbackTick()
     if (t != m_playbackTime) {
         m_playbackTime = t;
         showPlaybackTime();
+        if (m_playbackFollow)
+            update(); // the camera moves with time
         emit playbackTimeChanged();
     }
     if (t >= m_playbackDuration)
         setPlaying(false);
 }
 
-// The whole finished drawing, upright and centred, filling the window but
-// for a margin (the same at any window size: it's worked out each frame).
-Affine2 DocCanvas::playbackView() const
+// The camera's view now (see wascawy_engine::playback::camera): worked
+// out each frame, so it refits as the window changes.
+Affine2 DocCanvas::playbackView()
 {
     const QPointF size = toOutput({width(), 0}); // output pixels
-    const QRectF &r = m_playbackBounds;
-    if (r.isNull() || !(size.x() > 0) || !(size.y() > 0))
+    if (m_playbackBounds.isNull() || !(size.x() > 0) || !(size.y() > 0))
         return view();
-    constexpr double margin = 0.06; // of the window, each side
-    const double kx = r.width() > 0 ? size.x() * (1 - 2 * margin) / r.width() : HUGE_VAL;
-    const double ky = r.height() > 0 ? size.y() * (1 - 2 * margin) / r.height() : HUGE_VAL;
-    // A dot or a line along an axis has no size to fit: it keeps the zoom.
-    double k = std::min(kx, ky);
-    if (!std::isfinite(k))
-        k = view().uniformScale();
-    k = std::clamp(k, kMinZoom, kMaxZoom);
-    const QPointF c = outputCentre();
-    return Affine2::translate(c.x(), c.y()) * Affine2::scale(k) * Affine2::translate(-r.center().x(), -r.center().y());
+    return Affine2::from(
+        (*m_playback)->camera_at(m_playbackTime, m_playbackDuration, size.x(), size.y(), m_playbackFollow));
+}
+
+void DocCanvas::setPlaybackFollow(bool on)
+{
+    if (on == m_playbackFollow)
+        return;
+    m_playbackFollow = on;
+    emit playbackChanged();
+    update();
 }

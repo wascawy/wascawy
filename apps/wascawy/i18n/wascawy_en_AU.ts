@@ -661,6 +661,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Following the artist (click for the whole drawing)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Showing the whole drawing (click to follow the artist)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Playback length</source>
         <translation type="unfinished"></translation>
     </message>

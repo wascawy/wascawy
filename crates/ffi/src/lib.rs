@@ -269,6 +269,14 @@ mod ffi {
         /// showing.
         fn beat_at(self: &Playback, t: f64, total: f64) -> usize;
         fn time_of(self: &Playback, beat: usize, total: f64) -> f64;
+        /// The camera's view `t` seconds into a playback `total` seconds
+        /// long, in a window `width` × `height` output pixels: canvas to
+        /// output pixels, following the artist or showing the whole
+        /// drawing. (Worked out ahead once for each length, size and mode.)
+        fn camera_at(self: &mut Playback, t: f64, total: f64, width: f64, height: f64, follow: bool) -> Xf;
+        /// The view the camera ends on: `view` in a window `width` ×
+        /// `height` output pixels (centred on the same point in others).
+        fn set_end_view(self: &mut Playback, view: Xf, width: f64, height: f64);
 
         type Thumbnails;
         /// Renders the thumbnails (slow for big drawings: use a worker).
@@ -321,7 +329,7 @@ fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<ff
 
 pub struct Editor(editor::Editor);
 
-pub struct Playback(wascawy_engine::playback::Playback);
+pub struct Playback(wascawy_engine::playback::Playback, Option<((f64, f64, f64, bool), wascawy_engine::playback::Camera)>);
 
 impl Playback {
     fn beat_count(&self) -> usize {
@@ -346,6 +354,20 @@ impl Playback {
 
     fn time_of(&self, beat: usize, total: f64) -> f64 {
         self.0.time_of(beat, total)
+    }
+
+    fn camera_at(&mut self, t: f64, total: f64, width: f64, height: f64, follow: bool) -> ffi::Xf {
+        let key = (total, width, height, follow);
+        let camera = match &mut self.1 {
+            Some((k, c)) if *k == key => c,
+            slot => &mut slot.insert((key, self.0.camera(total, (width, height), follow))).1,
+        };
+        xf(&camera.at(t))
+    }
+
+    fn set_end_view(&mut self, view: ffi::Xf, width: f64, height: f64) {
+        self.0.set_end_view(affine(&view), (width, height));
+        self.1 = None;
     }
 }
 
@@ -488,7 +510,7 @@ impl Editor {
     }
 
     fn playback(&self) -> Box<Playback> {
-        Box::new(Playback(self.0.playback()))
+        Box::new(Playback(self.0.playback(), None))
     }
     fn snapshot(&self) -> Box<Scene> {
         Box::new(Scene(self.0.scene().clone()))

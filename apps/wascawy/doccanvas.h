@@ -102,6 +102,9 @@ class DocCanvas : public QQuickRhiItem
     Q_PROPERTY(qreal playbackDuration READ playbackDuration WRITE setPlaybackDuration NOTIFY playbackChanged)
     Q_PROPERTY(qreal playbackTime READ playbackTime WRITE setPlaybackTime NOTIFY playbackTimeChanged)
     Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playbackChanged)
+    // The camera: following the artist (the view each stroke was drawn
+    // in), or the whole drawing.
+    Q_PROPERTY(bool playbackFollow READ playbackFollow WRITE setPlaybackFollow NOTIFY playbackChanged)
 
 public:
     DocCanvas();
@@ -145,6 +148,8 @@ public:
     qreal playbackDuration() const { return m_playbackDuration; }
     void setPlaybackDuration(qreal seconds);
     qreal playbackTime() const { return m_playbackTime; }
+    bool playbackFollow() const { return m_playbackFollow; }
+    void setPlaybackFollow(bool on);
     void setPlaybackTime(qreal seconds);
     bool playing() const { return m_playTimer && m_playTimer->isActive(); }
     void setPlaying(bool on);
@@ -409,5 +414,6 @@ private:
     // the camera: the view playback is drawn in. The user's view (view())
     // stays as it was, for saving and for when playback ends.
     QRectF m_playbackBounds;
-    Affine2 playbackView() const;
+    bool m_playbackFollow = true;
+    Affine2 playbackView();
 };

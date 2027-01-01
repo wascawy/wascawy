@@ -52,3 +52,5 @@ var menu = "M4 7h16M4 12h16M4 17h16"
 var play = "M8 5.5v13l10.5-6.5z"
 var pause = "M9 6v12M15 6v12"
 var close = "M6.5 6.5l11 11M17.5 6.5l-11 11"
+// Playback's camera following the artist: a viewfinder on a stroke.
+var follow = "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8.5 14.5c1.5-3 4.5-5 7-5"

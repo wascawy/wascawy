@@ -299,6 +299,7 @@ ApplicationWindow {
         scaleBrushWithZoom: prefs.scaleBrushWithZoom
         pressureCurve: app.pressureCurvePoints
         playbackDuration: playbackPrefs.duration
+        playbackFollow: playbackPrefs.follow
         onColorPicked: c => { app.penColor = c; app.erasing = false }
         tool: ({
             kind: app.slot.kind,
@@ -411,6 +412,7 @@ ApplicationWindow {
         id: playbackPrefs
         category: "playback"
         property real duration: 30
+        property bool follow: true
     }
     PlaybackControls {
         id: playbackControls
@@ -418,6 +420,7 @@ ApplicationWindow {
         canvas: canvas
         uiScale: app.uiScale
         onLengthChosen: seconds => playbackPrefs.duration = seconds
+        onFollowChosen: follow => playbackPrefs.follow = follow
     }
     function togglePlayback() {
         if (canvas.playback)

@@ -1968,11 +1968,12 @@ private slots:
         QCOMPARE(m_canvas->playbackBeats(), 0);
     }
 
-    // Playback's camera shows the whole finished drawing, upright and
-    // inside the window, whatever view it was drawn in. The drawing's own
-    // view stays as it was. With nothing drawn there's nothing to play.
+    // Playback's whole-drawing camera shows the finished drawing, upright
+    // and inside the window, whatever view it was drawn in. The drawing's
+    // own view stays as it was. With nothing drawn there's nothing to play.
     void playbackShowsTheWholeDrawingUpright()
     {
+        m_canvas->setPlaybackFollow(false);
         QVERIFY(!m_canvas->startPlayback());
         QVERIFY(!m_canvas->playback());
         drag(QPoint(100, 100), QPoint(250, 160));
@@ -2000,6 +2001,33 @@ private slots:
         QVERIFY(near(view(), before));
         m_canvas->stopPlayback();
         QVERIFY(near(view(), before));
+        m_canvas->setPlaybackFollow(true);
+    }
+
+    // Following the artist, the camera sees a stroke as it was drawn
+    // (turned and zoomed in) and ends on the drawing's saved view (a new
+    // drawing's: the plain view), as the whole-drawing camera does.
+    void playbackFollowsTheArtist()
+    {
+        QVERIFY(m_canvas->playbackFollow()); // the default
+        drag(QPoint(60, 60), QPoint(340, 240));
+        m_canvas->setView(m_canvas->aboutCentre(Affine2::rotate(0.7) * Affine2::scale(4)) * m_canvas->view());
+        for (int i = 0; i < 6; ++i)
+            drag(QPoint(150, 100 + 15 * i), QPoint(250, 110 + 15 * i));
+        QVERIFY(m_canvas->startPlayback());
+        m_canvas->setPlaybackBeat(6);
+        const Affine2 detail = m_canvas->playbackView();
+        QVERIFY2(std::abs(std::atan2(detail.b, detail.a) - 0.7) < 1e-3, qPrintable(QString::number(std::atan2(detail.b, detail.a))));
+        // No closer than it was drawn (the view now).
+        QVERIFY(detail.uniformScale() <= view().uniformScale() + 1e-6);
+        m_canvas->setPlaybackTime(m_canvas->playbackDuration());
+        const Affine2 end = m_canvas->playbackView();
+        QVERIFY(near(Affine2{end.a, end.b, end.c, end.d, 0, 0}, Affine2{}));
+        QVERIFY2(detail.uniformScale() > 1.5 * end.a, qPrintable(QStringLiteral("%1 vs %2").arg(detail.uniformScale()).arg(end.a)));
+        m_canvas->setPlaybackFollow(false);
+        QVERIFY(near(m_canvas->playbackView(), end));
+        m_canvas->setPlaybackFollow(true);
+        m_canvas->stopPlayback();
     }
 
     // Playing follows the clock: a stall skips ahead instead of stretching

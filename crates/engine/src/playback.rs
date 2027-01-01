@@ -7,9 +7,11 @@
 //! rebuilt, so going to any point costs only drawing.
 //!
 //! What the log doesn't record comes from the document as it is now:
-//! layer visibility, names, the display order and the paper. Hidden
-//! layers stay hidden. What it does record is put back as it was at each
-//! point:
+//! layer visibility, names, the display order and the paper. What it does
+//! record is put back as it was at each point:
+//! - Hidden layers: a layer hidden now (a sketch, say) was shown while it
+//!   was worked on, so it shows from the start until the last thing done
+//!   to it (its last stroke, cut, paste or move), then hides.
 //! - Layer transforms: action `0x0d` holds the layer's matrix *before*
 //!   the move, so a layer's matrix at a point is the one its next
 //!   transform recorded, or the header's if none follows. (Clearing a
@@ -29,11 +31,18 @@
 //! screen pixels of the view it was drawn in (so detail drawn zoomed in
 //! gets its time), and a fixed weight for cuts, pastes, images, merges and
 //! layer moves.
+//!
+//! The camera (`camera`) either shows the whole finished drawing or
+//! follows the artist, from the view each stroke was drawn in.
 
 use art_format::{ActionKind, Document};
 
 use crate::affine::Affine;
-use crate::gpu::{GpuLayer, GpuScene};
+use crate::gpu::{GpuLayer, GpuOp, GpuScene};
+use crate::thumbnail::{EMPTY, Rect, is_empty, mapped, union};
+
+mod camera;
+pub use camera::Camera;
 
 /// One visible step of the drawing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -96,6 +105,16 @@ pub fn lead_in_and_hold(total: f64) -> (f64, f64) {
     ((total * 0.04).clamp(0.25, 1.0), (total * 0.1).clamp(0.5, 3.0))
 }
 
+/// Where a beat drew and how the artist saw it then, for the camera.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Frame {
+    /// What it drew covers this, in canvas units.
+    bounds: Rect,
+    /// The view it was drawn in: canvas units to the artist's screen
+    /// pixels.
+    view: Affine,
+}
+
 #[derive(Debug, Clone)]
 struct Merge {
     action: usize,
@@ -118,39 +137,34 @@ pub struct Playback {
     merges: Vec<Merge>,
     /// Where each beat starts, as a fraction of the drawing time.
     starts: Vec<f64>,
+    /// Per beat: where it drew and the view it was drawn in (`None` for
+    /// beats that drew nothing visible, or only moved or merged layers).
+    frames: Vec<Option<Frame>>,
+    /// The finished drawing's bounds in canvas units (visible layers).
+    whole: Option<Rect>,
+    /// The view it ends on (canvas units to output pixels) and the window
+    /// size it's for, if set.
+    end: Option<(Affine, (f64, f64))>,
+    /// Per layer hidden now: the last action that changed it, after which
+    /// it hides.
+    hide_after: Vec<Option<usize>>,
 }
 
 impl Playback {
     /// The history of `doc`, whose scene is `scene` (tagged with its
     /// actions, see `GpuScene::op_actions`).
     pub fn new(doc: &Document, scene: &GpuScene) -> Self {
-        let mut beats = Vec::new();
-        let mut transforms = vec![Vec::new(); scene.layers.len()];
-        let mut merges = Vec::new();
-        let mut next_op = 0;
-        for (i, a) in doc.actions.iter().enumerate() {
-            let start = next_op;
-            while next_op < scene.op_actions.len() && scene.op_actions[next_op] as usize <= i {
-                next_op += 1;
-            }
-            let mut visible = next_op > start;
-            match &a.kind {
-                ActionKind::LayerTransform { matrix, .. } => {
-                    if let Some(t) = transforms.get_mut(a.layer as usize) {
-                        t.push((i, Affine::from_matrix(matrix)));
-                        visible = true;
-                    }
-                }
+        let merges: Vec<Merge> = doc
+            .actions
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| match &a.kind {
                 ActionKind::MergeLayer { from_layer, opacity_src, opacity_dst, .. } => {
-                    merges.push(Merge { action: i, into: a.layer, from: *from_layer, opacity_src: *opacity_src, opacity_dst: *opacity_dst })
+                    Some(Merge { action: i, into: a.layer, from: *from_layer, opacity_src: *opacity_src, opacity_dst: *opacity_dst })
                 }
-                _ => {}
-            }
-            if visible {
-                beats.push(Beat { action: i, ops_end: next_op, weight: weight(&a.kind) });
-            }
-        }
-
+                _ => None,
+            })
+            .collect();
         // Put merged layers back, latest merge first, so a layer merged into
         // one that was itself merged later finds that one already there.
         let mut order = scene.order.clone();
@@ -160,6 +174,74 @@ impl Playback {
             }
             if let Some(p) = order.iter().position(|&l| l == m.into) {
                 order.insert(p + 1, m.from);
+            }
+        }
+        let mut p = Playback {
+            beats: Vec::new(),
+            layers: scene.layers.clone(),
+            order,
+            transforms: vec![Vec::new(); scene.layers.len()],
+            merges,
+            starts: Vec::new(),
+            frames: Vec::new(),
+            whole: None,
+            end: None,
+            hide_after: vec![None; scene.layers.len()],
+        };
+        for (i, a) in doc.actions.iter().enumerate() {
+            if let ActionKind::LayerTransform { matrix, .. } = &a.kind
+                && let Some(t) = p.transforms.get_mut(a.layer as usize)
+            {
+                t.push((i, Affine::from_matrix(matrix)));
+            }
+            let changes = drawn_length(&a.kind).is_some()
+                || matches!(
+                    a.kind,
+                    ActionKind::Cut { .. }
+                        | ActionKind::Paste { .. }
+                        | ActionKind::DrawImage { .. }
+                        | ActionKind::LayerTransform { .. }
+                        | ActionKind::MergeLayer { .. }
+                );
+            if changes
+                && let Some(l) = p.layers.get(a.layer as usize)
+                && !l.visible
+            {
+                p.hide_after[a.layer as usize] = Some(i);
+            }
+        }
+
+        // The beats: actions that change what shows (drawing on a layer
+        // that shows then, moving one, merging into one).
+        let mut beats = Vec::new();
+        let mut next_op = 0;
+        // The pen transform (view to layer) in effect, and each beat's.
+        let mut pen = Affine::IDENTITY;
+        let mut pens = Vec::new();
+        for (i, a) in doc.actions.iter().enumerate() {
+            if let ActionKind::PenTransform { matrix, .. } = &a.kind {
+                pen = Affine::from_matrix(matrix);
+            }
+            let start = next_op;
+            while next_op < scene.op_actions.len() && scene.op_actions[next_op] as usize <= i {
+                next_op += 1;
+            }
+            let shows = |layer: u32| p.shows_at(layer, i);
+            let visible = match &a.kind {
+                ActionKind::LayerTransform { .. } => (a.layer as usize) < p.transforms.len() && shows(a.layer),
+                _ => scene.ops[start..next_op].iter().any(|op| match op {
+                    GpuOp::Stroke(s) => shows(s.layer),
+                    GpuOp::Clear { layer, .. }
+                    | GpuOp::Image { layer, .. }
+                    | GpuOp::Raster { layer, .. }
+                    | GpuOp::PasteBegin { layer }
+                    | GpuOp::PasteEnd { layer, .. } => shows(*layer),
+                    GpuOp::Merge { into, .. } => shows(*into),
+                }),
+            };
+            if visible {
+                beats.push(Beat { action: i, ops_end: next_op, weight: weight(&a.kind) });
+                pens.push(drawn_length(&a.kind).map(|_| pen));
             }
         }
         let sum: f64 = beats.iter().map(|b| b.weight).sum();
@@ -172,7 +254,79 @@ impl Playback {
                 start
             })
             .collect();
-        Playback { beats, layers: scene.layers.clone(), order, transforms, merges, starts }
+        p.beats = beats;
+        p.starts = starts;
+        p.frames = p.frames(scene, &pens);
+        p
+    }
+
+    /// Sets the finished drawing's bounds (canvas units), which the camera
+    /// shows whole.
+    pub fn set_whole(&mut self, bounds: Option<Rect>) {
+        self.whole = bounds;
+    }
+
+    /// Sets the view the camera ends on: `view` (canvas units to output
+    /// pixels) in a window `size` output pixels, as the drawing opens. In
+    /// another window it's centred on the same point.
+    pub fn set_end_view(&mut self, view: Affine, size: (f64, f64)) {
+        self.end = Some((view, size));
+    }
+
+    /// Layer `layer`'s matrix (layer to canvas units) just after action
+    /// `action`.
+    fn matrix_at(&self, layer: u32, action: usize) -> Option<Affine> {
+        let l = self.layers.get(layer as usize)?;
+        let t = &self.transforms[layer as usize];
+        Some(t.get(t.partition_point(|&(a, _)| a <= action)).map_or(l.matrix, |&(_, m)| m))
+    }
+
+    /// Whether `layer` shows just after action `action`: layers out of the
+    /// display order (sketch layers) don't, nor hidden ones after the last
+    /// change to them, unless merged later (see `layers_at`).
+    fn shows_at(&self, layer: u32, action: usize) -> bool {
+        self.order.contains(&layer)
+            && (self.layers.get(layer as usize).is_some_and(|l| l.visible)
+                || self.hide_after.get(layer as usize).copied().flatten().is_some_and(|a| action <= a)
+                || self.merges.iter().any(|m| m.from == layer && m.action > action))
+    }
+
+    /// Each beat's frame: strokes and shapes only (`pens`: the pen
+    /// transform each was drawn with), on layers that show.
+    fn frames(&self, scene: &GpuScene, pens: &[Option<Affine>]) -> Vec<Option<Frame>> {
+        let mut from = 0;
+        self.beats
+            .iter()
+            .zip(pens)
+            .map(|(b, pen)| {
+                let ops = &scene.ops[from.min(b.ops_end)..b.ops_end];
+                from = b.ops_end;
+                let pen = (*pen)?;
+                let mut bounds = EMPTY;
+                let mut layer = None;
+                for op in ops {
+                    if let GpuOp::Stroke(s) = op
+                        && s.count > 0
+                        && self.shows_at(s.layer, b.action)
+                        && let Some(m) = self.matrix_at(s.layer, b.action)
+                    {
+                        bounds = union(bounds, mapped(&m.then_after(&s.geom_to_layer), s.bounds.map(f64::from)));
+                        layer.get_or_insert(s.layer);
+                    }
+                }
+                if is_empty(&bounds) {
+                    return None;
+                }
+                let view = self.matrix_at(layer?, b.action)?.then_after(&pen).try_inverse()?;
+                Some(Frame { bounds, view })
+            })
+            .collect()
+    }
+
+    /// The camera for a playback `total` seconds long in a window `size`
+    /// output pixels: following the artist, or showing the whole drawing.
+    pub fn camera(&self, total: f64, size: (f64, f64), follow: bool) -> Camera {
+        Camera::new(self, total, size, follow)
     }
 
     /// How many beats show `t` seconds into a playback `total` seconds long
@@ -223,6 +377,12 @@ impl Playback {
             n => self.beats[n - 1].action + 1,
         };
         let mut layers = self.layers.clone();
+        // Hidden layers show until the last change to them has happened.
+        for (l, hide) in layers.iter_mut().zip(&self.hide_after) {
+            if let Some(a) = hide {
+                l.visible = until <= a + 1;
+            }
+        }
         for (l, t) in layers.iter_mut().zip(&self.transforms) {
             let next = t.partition_point(|&(a, _)| a < until);
             if let Some((_, m)) = t.get(next) {

@@ -90,14 +90,35 @@ fn merges_of_merged_layers_stack_in_order() {
 }
 
 #[test]
-fn hidden_layers_stay_hidden() {
+fn hidden_layers_show_until_the_last_change_to_them() {
+    // A sketch on the lower layer, drawn over on the upper, then hidden.
     let mut e = Editor::new();
     draw(&mut e, 10.0);
+    draw(&mut e, 12.0);
     let upper = e.add_layer();
     draw(&mut e, 20.0);
-    e.set_layer_visible(upper, false);
+    draw(&mut e, 22.0);
+    e.set_layer_visible(0, false);
     let p = e.playback();
-    assert!((0..=2).all(|b| !p.layers_at(b)[upper as usize].visible));
+    assert_eq!(p.beats().len(), 4); // its strokes take time
+    let shows = |b: usize| p.layers_at(b)[0].visible;
+    assert!(shows(1) && shows(2)); // while drawn
+    assert!(!shows(3) && !shows(4)); // then hidden, as it ends
+    assert!((0..=4).all(|b| p.layers_at(b)[upper as usize].visible));
+}
+
+#[test]
+fn hidden_layers_moved_later_show_until_the_move() {
+    let mut e = Editor::new();
+    draw(&mut e, 10.0);
+    e.add_layer();
+    draw(&mut e, 20.0);
+    e.set_active_layer(0);
+    assert!(e.transform_active_layer(&Affine::IDENTITY, &Affine { tx: 5.0, ..Affine::IDENTITY }, 1.0));
+    e.set_layer_visible(0, false);
+    let p = e.playback();
+    assert_eq!(p.beats().len(), 3);
+    assert!(p.layers_at(2)[0].visible && p.layers_at(3)[0].visible);
 }
 
 #[test]
@@ -179,4 +200,102 @@ fn short_playbacks_keep_some_drawing_time() {
     assert!(lead + hold < 2.0);
     let (lead, hold) = super::lead_in_and_hold(600.0);
     assert_eq!((lead, hold), (1.0, 3.0));
+}
+
+fn zoom_and_angle(v: &Affine) -> (f64, f64) {
+    ((v.a * v.d - v.b * v.c).abs().sqrt(), v.b.atan2(v.a))
+}
+
+/// Thirty strokes in the plain view, then thirty drawn zoomed in 8× and
+/// turned, on a small patch elsewhere.
+fn overview_then_detail() -> Editor {
+    let mut e = Editor::new();
+    for i in 0..30 {
+        draw_at(&mut e, &Affine::IDENTITY, 10.0 + i as f32 * 10.0, 400.0);
+    }
+    let (c, s) = (0.6f64.cos() * 8.0, 0.6f64.sin() * 8.0);
+    // Canvas (1000, 1000) at screen (100, 100).
+    let detail = Affine { a: c, b: s, c: -s, d: c, tx: 100.0 - (c - s) * 1000.0, ty: 100.0 - (s + c) * 1000.0 };
+    for i in 0..30 {
+        draw_at(&mut e, &detail, 10.0 + i as f32 * 10.0, 200.0);
+    }
+    e
+}
+
+#[test]
+fn the_whole_drawing_camera_is_upright_and_still() {
+    let e = overview_then_detail();
+    let p = e.playback();
+    let size = (800.0, 600.0);
+    let cam = p.camera(30.0, size, false);
+    let v = cam.at(0.0);
+    assert_eq!(v.b, 0.0);
+    assert!([7.5, 15.0, 30.0].iter().all(|&t| cam.at(t) == v));
+    // The finished drawing inside the window, but for the margin.
+    let w = p.whole.unwrap();
+    for (x, y) in [(w[0], w[1]), (w[2], w[3])] {
+        let (ox, oy, _) = v.apply((x, y, 0.0));
+        assert!(ox >= 0.05 * size.0 - 0.01 && ox <= 0.95 * size.0 + 0.01, "{ox}");
+        assert!(oy >= 0.05 * size.1 - 0.01 && oy <= 0.95 * size.1 + 0.01, "{oy}");
+    }
+}
+
+#[test]
+fn the_follow_camera_sees_strokes_as_they_were_drawn() {
+    let e = overview_then_detail();
+    let p = e.playback();
+    let (total, size) = (40.0, (800.0, 600.0));
+    let cam = p.camera(total, size, true);
+    let whole = zoom_and_angle(&p.camera(total, size, false).at(0.0)).0;
+    // Overview strokes: as the artist saw them, upright and no closer.
+    let (z, a) = zoom_and_angle(&cam.at(p.time_of(15, total)));
+    assert!(z <= 1.0 + 1e-9 && z >= whole && a.abs() < 1e-6, "overview {z} {a}");
+    // Detail: much closer, turned as drawn, no closer than drawn.
+    let (z, a) = zoom_and_angle(&cam.at(p.time_of(50, total)));
+    assert!(z > 4.0 && z <= 8.0 + 1e-6 && (a - 0.6).abs() < 1e-6, "detail {z} {a}");
+    // It ends on the whole drawing, upright.
+    assert_eq!(cam.at(total), p.camera(total, size, false).at(total));
+    // Each stroke lands on screen as it appears.
+    for (k, f) in p.frames.iter().enumerate() {
+        let b = f.unwrap().bounds;
+        let v = cam.at(p.time_of(k + 1, total));
+        let (x, y, _) = v.apply(((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, 0.0));
+        assert!(x > 0.0 && x < size.0 && y > 0.0 && y < size.1, "stroke {k} at {x}, {y}");
+    }
+    // And it moves smoothly: no jumps from one frame to the next.
+    let mut last = cam.at(0.0);
+    for i in 1..=(total * 60.0) as usize {
+        let v = cam.at(i as f64 / 60.0);
+        let ((z0, a0), (z1, a1)) = (zoom_and_angle(&last), zoom_and_angle(&v));
+        let (cx, cy, _) = v.apply(last.inverse().apply((size.0 / 2.0, size.1 / 2.0, 0.0)));
+        assert!((z1 / z0).ln().abs() < 0.15 && super::camera::wrap(a1 - a0).abs() < 0.08, "frame {i}");
+        assert!((cx - size.0 / 2.0).hypot(cy - size.1 / 2.0) < 120.0, "frame {i}: pans {cx}, {cy}");
+        last = v;
+    }
+}
+
+#[test]
+fn both_cameras_end_on_the_saved_view() {
+    let e = overview_then_detail();
+    // Saved turned, flipped and zoomed, in a 400 × 300 window.
+    let (c, s) = (0.9f64.cos() * 0.5, 0.9f64.sin() * 0.5);
+    let saved = Affine { a: c, b: s, c: s, d: -c, tx: 120.0, ty: 80.0 };
+    let mut p = e.playback();
+    p.set_end_view(saved, (400.0, 300.0));
+    let centre = saved.inverse().apply((200.0, 150.0, 0.0));
+    let (total, size) = (30.0, (800.0, 600.0));
+    for follow in [true, false] {
+        let cam = p.camera(total, size, follow);
+        let v = cam.at(total);
+        // The same view, centred on the same point of the drawing.
+        for (x, y) in [(v.a, saved.a), (v.b, saved.b), (v.c, saved.c), (v.d, saved.d)] {
+            assert!((x - y).abs() < 1e-9, "follow {follow}: {v:?}");
+        }
+        let (x, y, _) = v.apply(centre);
+        assert!((x - 400.0).abs() < 1e-6 && (y - 300.0).abs() < 1e-6, "follow {follow}: {x}, {y}");
+        // Until the drawing is done, the whole-drawing camera stays upright.
+        if !follow {
+            assert!(cam.at(0.0) == cam.at(20.0) && cam.at(0.0).b == 0.0);
+        }
+    }
 }

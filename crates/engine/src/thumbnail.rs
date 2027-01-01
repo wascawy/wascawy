@@ -24,20 +24,20 @@ use crate::replay::{Op, replay};
 pub const SIMPLIFY_PX: f64 = 0.5;
 
 /// Bounds `[x0, y0, x1, y1]` in canvas units.
-type Rect = [f64; 4];
+pub(crate) type Rect = [f64; 4];
 
-const EMPTY: Rect = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+pub(crate) const EMPTY: Rect = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
 
-fn union(a: Rect, b: Rect) -> Rect {
+pub(crate) fn union(a: Rect, b: Rect) -> Rect {
     [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
-fn is_empty(r: &Rect) -> bool {
+pub(crate) fn is_empty(r: &Rect) -> bool {
     r[0] > r[2] || r[1] > r[3]
 }
 
 /// The canvas-space bounds of `[x0, y0, x1, y1]` mapped by `xf`.
-fn mapped(xf: &Affine, r: [f64; 4]) -> Rect {
+pub(crate) fn mapped(xf: &Affine, r: [f64; 4]) -> Rect {
     [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])].into_iter().fold(EMPTY, |acc, (x, y)| {
         let (px, py, _) = xf.apply((x, y, 0.0));
         union(acc, [px, py, px, py])
