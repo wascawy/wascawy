@@ -20,7 +20,9 @@ Mischief (`fonts/`, Apache 2.0, from googlefonts/roboto-2).
 - Tools (right): zoom, pan and rotate the view; brush; eraser; colour
   picker (reads the canvas as shown; I); shapes (U: line, rectangle,
   ellipse, polyline, polygon, drawn with the current pen as Mischief
-  records them); selection (M: drag a rectangle, Shift for a square;
+  records them; a rectangle or ellipse stays editable with the
+  selection's handles until a press elsewhere, Return or Escape);
+  selection (M: drag a rectangle, Shift for a square;
   drag inside it to move it, a corner to scale it, just outside a corner
   to rotate it; Return or a press elsewhere finishes); undo; redo.
 - Cut, copy, paste and deselect (Edit menu, Cmd+X/C/V/D): pasting puts

@@ -60,14 +60,18 @@ class DocCanvas : public QQuickRhiItem
     // 4 polygon. Lines, rectangles (corner to corner) and ellipses (from the
     // centre) are dragged, Shift keeping them square; polylines and polygons
     // take a point per click, finished with a double-click or Return
-    // (Escape cancels).
+    // (Escape cancels). A rectangle or ellipse stays editable after it's
+    // drawn, as in Mischief: it takes the selection's handles (move, scale,
+    // rotate) until a press elsewhere, Return or Escape, or another command
+    // commits it.
     Q_PROPERTY(int shapeKind READ shapeKind WRITE setShapeKind NOTIFY shapeKindChanged)
     // The selection (select mode): its corners in item coordinates, empty
     // if none. Drag a rectangle to select (Shift: square); drag inside it to
     // move it, a corner to scale it (Shift: keeping its shape), or just
     // outside a corner to rotate it; Return or a press elsewhere finishes.
     Q_PROPERTY(QVariantList selection READ selection NOTIFY selectionChanged)
-    // Whether the selection is being moved (its handles show).
+    // Whether the selection is being moved, or a shape is still editable
+    // (its handles show).
     Q_PROPERTY(bool movingSelection READ movingSelection NOTIFY selectionChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY selectionChanged)
     // Preferences, as in Mischief's dialog. Cursor while drawing (brush and
@@ -112,7 +116,7 @@ public:
     qreal zoom() const { return view().uniformScale(); }
 
     QVariantList selection() const;
-    bool movingSelection() const { return m_moving; }
+    bool movingSelection() const { return m_moving || m_shapePending; }
     bool canPaste() const;
     int cursorStyle() const { return m_cursorStyle; }
     void setCursorStyle(int style);
@@ -235,6 +239,11 @@ private:
     enum class Handle { Outside, Move, Scale, Rotate };
     void selectPointer(Phase phase, QPointF pos);
     Handle handleAt(QPointF output, QPointF *corner) const;
+    // What a press at `p` does to box `b` (both in the same pixels, `unit`
+    // output pixels each); `turn`: whether just outside a corner rotates.
+    Handle boxHandleAt(const Box &b, QPointF p, double unit, bool turn, QPointF *corner) const;
+    // Box `b0` dragged by m_handle from `from` to `to`.
+    Box draggedBox(const Box &b0, QPointF from, QPointF to) const;
     // The box's corners in output pixels.
     std::array<QPointF, 4> boxCorners(const Box &b) const;
     // Ends a selection move (keeping it) and drops the selection.
@@ -246,6 +255,11 @@ private:
     std::pair<uint8_t, std::vector<float>> shapeNow(QPointF to, float pressure) const;
     void shapePointer(Phase phase, QPointF pos, float pressure);
     void finishPolyline(bool keep);
+    // The editable rectangle or ellipse: shows it with m_box, commits it.
+    void showPendingShape();
+    void finishPendingShape();
+    // From its box's pixels (the view it was drawn in) to output pixels now.
+    Affine2 shapeToOutput() const;
     // The layer transform for a drag from m_dragStart to `pos` in layer
     // mode (output pixels), and the factor it scales the layer's zoom by.
     Affine2 layerDrag(QPointF pos, double *zoomScale) const;
@@ -318,6 +332,8 @@ private:
     int m_shapeKind = 1;
     QPointF m_shapeAnchor;              // output pixels
     std::vector<float> m_polyPoints;    // x, y, pressure; dragging moves the last
+    bool m_shapePending = false; // a rectangle or ellipse still editable (in m_box)
+    Affine2 m_shapeView;         // the view it was drawn in
     qint64 m_lastPolyClick = 0;
     QPointF m_lastPolyClickPos;
     QPoint m_pickAt;        // colour picker: output pixel to read (y up)

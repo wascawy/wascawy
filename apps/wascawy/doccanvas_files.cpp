@@ -130,6 +130,7 @@ void DocCanvas::setEditor(rust::Box<wy::Editor> editor, const QString &name)
     m_drag = Drag::None;
     m_selection = {};
     m_moving = false;
+    m_shapePending = false; // it belonged to the old document
     emit selectionChanged();
     m_modified = false;
     m_name = name;
@@ -201,6 +202,7 @@ void DocCanvas::open(const QUrl &url)
 
 bool DocCanvas::saveAs(const QUrl &url)
 {
+    finishPendingShape();
     const QString path = withSuffix(url, localPath(url), QLatin1String(".art"));
     QString error;
     if (!writeFile(path, m_editor->save_bytes(toXf(view())), &error)) {
@@ -249,6 +251,7 @@ bool DocCanvas::exportImage(const QUrl &url, int w, int h)
 {
     if (m_moving)
         finishSelection();
+    finishPendingShape();
     const QSize window = exportSize();
     if (w <= 0 || h <= 0 || window.isEmpty())
         return false;

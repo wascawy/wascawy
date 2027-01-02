@@ -143,5 +143,5 @@ whether a first point follows, and no sample shows it.
 - Document fields `0x13`–`0x1f`, `0x42`, `0x46`
 - Layer `unknown_count`
 - Brush type values, and how noise, size_min and opacity_min apply
-- Action `0x08`'s argument; shape angle (always 0 so far); the paper transform
+- Action `0x08`'s argument; the paper transform
 - Whether stroke positions accumulate in `f32` or `f64` in Mischief

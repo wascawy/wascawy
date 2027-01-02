@@ -406,7 +406,7 @@ fn shapes_are_recorded_like_mischief_and_drawn() {
     let mut e = Editor::new();
     // Zoomed 2x: shapes are in input pixels, mapped by the pen transform.
     let view = Affine { a: 2.0, b: 0.0, c: 0.0, d: 2.0, tx: 0.0, ty: 0.0 };
-    let rect = Shape::Rect { cx: 200.0, cy: 200.0, w: 200.0, h: 100.0 };
+    let rect = Shape::Rect { cx: 200.0, cy: 200.0, w: 200.0, h: 100.0, angle: 0.0 };
     e.set_live_shape(&view, Some(&rect));
     let live = e.live_scene().marker.clone();
     assert!(!live.is_empty(), "no live preview");
@@ -421,7 +421,7 @@ fn shapes_are_recorded_like_mischief_and_drawn() {
     assert!(ink_at(&mut e, 100, 125) > 0.9, "top edge");
     assert!(ink_at(&mut e, 100, 100) < 0.01, "inside");
 
-    e.add_shape(&Affine::IDENTITY, &Shape::Ellipse { cx: 300.0, cy: 150.0, w: 100.0, h: 100.0 });
+    e.add_shape(&Affine::IDENTITY, &Shape::Ellipse { cx: 300.0, cy: 150.0, w: 100.0, h: 100.0, angle: 0.0 });
     assert!(ink_at(&mut e, 350, 150) > 0.9 && ink_at(&mut e, 300, 150) < 0.01);
     e.add_shape(&Affine::IDENTITY, &Shape::Line([s(20.0, 250.0), s(380.0, 250.0)]));
     assert!(ink_at(&mut e, 200, 250) > 0.9);
@@ -432,6 +432,22 @@ fn shapes_are_recorded_like_mischief_and_drawn() {
     assert_scene_fresh(&e);
     assert!(e.undo());
     assert!(ink_at(&mut e, 45, 40) < 0.01);
+    assert_scene_fresh(&e);
+}
+
+#[test]
+fn turned_shapes_keep_their_angle_and_draw_turned() {
+    let mut e = Editor::new();
+    // 200 x 100, turned a quarter: 100 wide and 200 tall on the canvas.
+    e.add_shape(&Affine::IDENTITY, &Shape::Rect { cx: 250.0, cy: 150.0, w: 200.0, h: 100.0, angle: 90.0 });
+    assert!(matches!(e.document().actions.last().unwrap().kind, ActionKind::Rect { angle: 90.0, .. }));
+    assert!(ink_at(&mut e, 200, 150) > 0.9, "left edge, now 50 from the centre");
+    assert!(ink_at(&mut e, 250, 250) > 0.9, "top edge, now 100 from the centre");
+    assert!(ink_at(&mut e, 150, 150) < 0.01, "where the unturned left edge was");
+    // An ellipse 160 x 60 turned a quarter: its long axis is vertical.
+    e.add_shape(&Affine::IDENTITY, &Shape::Ellipse { cx: 100.0, cy: 150.0, w: 160.0, h: 60.0, angle: 90.0 });
+    assert!(ink_at(&mut e, 100, 230) > 0.9 && ink_at(&mut e, 130, 150) > 0.9);
+    assert!(ink_at(&mut e, 180, 150) < 0.01, "where the unturned right end was");
     assert_scene_fresh(&e);
 }
 

@@ -42,12 +42,14 @@ void DocCanvas::setActiveLayer(int layer)
 {
     if (layer < 0 || layer == activeLayer())
         return;
+    finishPendingShape(); // it belongs to the active layer
     m_editor->set_active_layer(uint32_t(layer));
     emit documentChanged();
 }
 
 void DocCanvas::addLayer()
 {
+    finishPendingShape(); // it belongs to the active layer
     m_editor->add_layer();
     edited();
 }
@@ -72,18 +74,21 @@ void DocCanvas::renameLayer(int layer, const QString &name)
 
 void DocCanvas::moveActiveLayer(bool up)
 {
+    finishPendingShape(); // it belongs to the active layer
     if (m_editor->move_layer(m_editor->active_layer(), up))
         edited();
 }
 
 void DocCanvas::deleteActiveLayer()
 {
+    finishPendingShape(); // it belongs to the active layer
     if (m_editor->delete_active_layer())
         edited();
 }
 
 void DocCanvas::clearActiveLayer()
 {
+    finishPendingShape(); // it belongs to the active layer
     if (m_editor->clear_active_layer())
         edited();
     else
@@ -105,6 +110,7 @@ void DocCanvas::flipLayer(bool horizontally)
 
 void DocCanvas::mergeActiveLayerDown()
 {
+    finishPendingShape(); // it belongs to the active layer
     if (m_editor->merge_active_layer_down())
         edited();
     else

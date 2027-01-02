@@ -32,7 +32,7 @@ png_size() {
 failed=0
 # art file : Mischief export : expected PSNR (dB) on macOS
 for entry in brushes:brushes:51.6 brushes_zoom_pan:brushes_zoom_pan:47.8 shapes:shapes:80.2 \
-    shapes_rotated:shapes_rotated:78.3 shape_drawn_rotated:shape_drawn_rotated:69.2 \
+    shapes_rotated:shapes_rotated:78.3 shape_angle:shape_angle:85.6 shape_drawn_rotated:shape_drawn_rotated:69.2 \
     shape_drawn_rotated_tilted:shape_drawn_rotated_tilted:69.1 zoom_draw:zoom_draw:60.5 \
     zoom_draw_zoomed:zoom_draw_zoomed:55.4 layers:layers_hidden:63.6 layer_order:layer_order:68.7 \
     merge:merge:68.2 cut_paste:cut_paste:46.1 paper_colour:paper_colour:53.4 image:image:37.4 \

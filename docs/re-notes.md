@@ -211,7 +211,37 @@ Shapes are built as point lists with pressure 1.0 and drawn by the pen:
 - Ellipse (`0x06`): 120 points, one every 3°, center `(a, b)`, radii
   `(c/2, d/2)`. **This contradicts** the Python reference's conversion
   (`cx + rx/4`); confirmed against an export. The fifth field (angle)
-  isn't used here; unknown: where.
+  isn't used here; it turns the outline elsewhere (see "Editable shapes"
+  below).
+
+### Editable shapes (observed)
+
+A rectangle or ellipse isn't finished when the pen lifts: it stays
+editable, with its centre, size and angle held by the app, and every
+change rewrites the same action (the log records only the final shape,
+one undo step). Lines, polylines and polygons are finished at once. An
+imported image being placed goes through the same code, then the tool
+returns to the one before.
+
+- Hovering picks what a press does, measured along the shape's own
+  (rotated) axes from its edges: within 5 px of a corner, **scale**
+  about the centre (the size becomes twice the pointer's offset along
+  each axis; with Shift, the proportions at the press are kept); inside,
+  **move**; within 15 px outside a corner, **rotate** by the angle swept
+  about the centre; anywhere else, **commit**. The committing press
+  doesn't start a new shape. The cursor changes to match.
+- Escape commits (it doesn't cancel), as do choosing a tool or shape
+  and starting anything else. Undo commits, then undoes, so the shape
+  goes. Changing the pen colour or brush doesn't commit, but the shape
+  keeps the pen it was drawn with.
+- The angle is stored in degrees, counter-clockwise with y up, about the
+  centre (`shape_angle`: a square turned −29°, 88.8 dB). Images store
+  theirs the same way; whether it's drawn for them isn't known.
+
+Wascawy: rectangles and ellipses stay editable with the selection's
+handles (its grab sizes, not Mischief's), keep the view they were drawn
+in if the view changes, and are committed before a pen change, a layer
+command, saving or exporting (so the pen can't change under them).
 
 ## Rendering check against Mischief's export (observed)
 
@@ -275,7 +305,7 @@ in the layer list but leaves the display order.
 `shape_drawn_rotated_tilted`, 69.2 dB; same log, two views): shapes are
 recorded like strokes, in the coordinates of the view they were drawn in,
 and placed by the pen transform (here a 31° rotation). Their angle field
-stays 0, so it may never be used.
+stays 0: it only changes when a shape is turned while still editable.
 
 **Paper colour** (`paper_colour`, 53.3 dB): the background is the paper
 colour as plain RGB (`RenderCanvasPaper` fills a quad with `glColor3ubv`).
@@ -390,7 +420,7 @@ both). Reset Canvas View sets the identity matrix and zoom 1.
 created. The meaning of its argument is unknown.
 
 Not yet matched: paper under zoomed/panned views, image minification (mipmaps?),
-merges or pastes with non-identity matrices; shape angles have never been
+merges or pastes with non-identity matrices; image angles have never been
 non-zero. Chisel strokes on a rotated canvas differ between Wascawy's
 GPU and CPU renderers (about 20 dB); no Mischief sample shows which is
 right.

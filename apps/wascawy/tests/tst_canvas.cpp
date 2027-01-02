@@ -412,6 +412,7 @@ private slots:
 
     // Rectangles go corner to corner, ellipses out from the centre, Shift
     // makes both square (Mischief's rules); each is one undo step.
+    // Rectangles and ellipses stay editable until Return.
     void dragShapes()
     {
         QFETCH(int, kind);
@@ -422,6 +423,13 @@ private slots:
         const QPoint a(120, 90), b(260, 140);
         const Qt::KeyboardModifiers mods = shift ? Qt::ShiftModifier : Qt::NoModifier;
         drag(a, b, mods);
+        QCOMPARE(m_canvas->movingSelection(), kind != 0);
+        if (kind != 0) {
+            QVERIFY(!ed().can_undo()); // not in the document yet
+            QCOMPARE(ed().live_snapshot()->ops().size(), size_t(1));
+            QTest::keyClick(m_win, Qt::Key_Return);
+            QVERIFY(!m_canvas->movingSelection());
+        }
 
         const QPointF oa = out(a), ob = out(b);
         double w = ob.x() - oa.x(), h = ob.y() - oa.y(); // signed
@@ -445,6 +453,143 @@ private slots:
         QVERIFY(m_canvas->canUndo());
         m_canvas->undo();
         QVERIFY(!m_canvas->canUndo());
+    }
+
+    void editShape_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<int>("handle"); // 0 move, 1 scale, 2 rotate
+        for (int kind : {1, 2}) {
+            const char *name = kind == 1 ? "rectangle" : "ellipse";
+            QTest::newRow(qPrintable(QStringLiteral("%1 move").arg(name))) << kind << 0;
+            QTest::newRow(qPrintable(QStringLiteral("%1 scale").arg(name))) << kind << 1;
+            QTest::newRow(qPrintable(QStringLiteral("%1 rotate").arg(name))) << kind << 2;
+        }
+    }
+
+    // A rectangle or ellipse just drawn takes the selection's handles, as
+    // in Mischief: inside moves it, a corner scales it about its centre,
+    // just outside a corner turns it (the angle is stored, in degrees).
+    void editShape()
+    {
+        QFETCH(int, kind);
+        QFETCH(int, handle);
+        tiltView();
+        m_canvas->setMode(8);
+        m_canvas->setShapeKind(kind);
+        // A rectangle's box is what was dragged; an ellipse grows from the
+        // press, so press at the centre and drag to a corner of its box.
+        const QPoint a = kind == 1 ? QPoint(120, 90) : QPoint(190, 130), b(260, 170);
+        drag(a, b);
+        QVERIFY(m_canvas->movingSelection());
+        QCOMPARE(m_canvas->selection().size(), 4);
+        const QPointF oa = out(a), ob = out(b);
+        QPointF c = kind == 1 ? (oa + ob) / 2 : oa;
+        const double k = kind == 1 ? 1 : 2;
+        double w = k * std::abs(ob.x() - oa.x()), h = k * std::abs(ob.y() - oa.y()), angle = 0;
+
+        const QPoint corner = kind == 1 ? b : QPoint(260, 170);
+        const QPoint from = handle == 0 ? QPoint(190, 130) : handle == 1 ? corner : corner + QPoint(12, 12);
+        const QPoint to = from + QPoint(40, -30);
+        drag(from, to);
+        QVERIFY(m_canvas->movingSelection()); // still editable
+        QVERIFY(!ed().can_undo());
+        const QPointF f = out(from), t = out(to);
+        if (handle == 0) {
+            c += t - f;
+        } else if (handle == 1) {
+            w = 2 * std::abs(t.x() - c.x());
+            h = 2 * std::abs(t.y() - c.y());
+        } else {
+            angle = std::atan2(t.y() - c.y(), t.x() - c.x()) - std::atan2(f.y() - c.y(), f.x() - c.x());
+        }
+        QTest::keyClick(m_win, Qt::Key_Return);
+        QVERIFY(!m_canvas->movingSelection());
+        const auto ref = reference(kind == 1 ? 3 : 4, {float(c.x()), float(c.y()), float(w), float(h),
+                                                       float(qRadiansToDegrees(angle))});
+        const double d = geometryDiff(ed(), *ref);
+        QVERIFY2(d < 1e-2, qPrintable(QStringLiteral("differs by %1").arg(d)));
+        // One undo step, as drawn and edited.
+        m_canvas->undo();
+        QVERIFY(!m_canvas->canUndo());
+    }
+
+    // Mischief commits an editable shape on a press elsewhere (which draws
+    // nothing), Escape, another tool or shape, or a pen change; Undo
+    // commits it and undoes it.
+    void editableShapeIsCommitted_data()
+    {
+        QTest::addColumn<int>("how");
+        QTest::newRow("press elsewhere") << 0;
+        QTest::newRow("escape") << 1;
+        QTest::newRow("another tool") << 2;
+        QTest::newRow("another shape") << 3;
+        QTest::newRow("pen change") << 4;
+        QTest::newRow("another layer") << 5;
+        QTest::newRow("undo") << 6;
+    }
+
+    void editableShapeIsCommitted()
+    {
+        QFETCH(int, how);
+        m_canvas->setMode(8);
+        drag(QPoint(120, 90), QPoint(260, 170));
+        QVERIFY(m_canvas->movingSelection());
+        QVERIFY(m_canvas->canUndo()); // undo would take it away
+        switch (how) {
+        case 0:
+            drag(QPoint(20, 20), QPoint(60, 50));
+            break;
+        case 1:
+            QTest::keyClick(m_win, Qt::Key_Escape);
+            break;
+        case 2:
+            m_canvas->setMode(0);
+            break;
+        case 3:
+            m_canvas->setShapeKind(2);
+            break;
+        case 4:
+            m_canvas->setTool({{QStringLiteral("color"), QColor(Qt::red)}});
+            break;
+        case 5:
+            m_canvas->addLayer();
+            break;
+        case 6:
+            m_canvas->undo();
+            break;
+        }
+        QVERIFY(!m_canvas->movingSelection());
+        QVERIFY(m_canvas->selection().isEmpty());
+        QCOMPARE(ed().live_snapshot()->ops().size(), size_t(0));
+        QCOMPARE(ed().snapshot()->ops().size(), size_t(how == 6 ? 0 : 1));
+        if (how == 4) // drawn with the pen it had
+            QCOMPARE(ed().snapshot()->ops()[0].color.r, 0.0f);
+    }
+
+    // The shape stays where it was drawn when the view changes, and its
+    // handles follow it.
+    void editableShapeSurvivesAViewChange()
+    {
+        m_canvas->setMode(8);
+        const QPoint a(120, 90), b(200, 150);
+        drag(a, b);
+        const Affine2 drawnIn = view();
+        const QPointF oa = out(a), ob = out(b);
+        m_canvas->zoomAt(QPointF(50, 50), 1.5); // about (50, 50): the box moves away from it
+        QVERIFY(m_canvas->movingSelection());
+        // Drag its (moved) centre: item (50, 50) + 1.5 × ((160, 120) − (50, 50)).
+        const QPoint centre(215, 155);
+        drag(centre, centre + QPoint(30, 0));
+        QTest::keyClick(m_win, Qt::Key_Return);
+        auto ref = wy::new_editor();
+        ref->set_tool(ed().tool());
+        // 30 item px at 1.5× is 20 in the pixels it was drawn in.
+        const std::vector<float> v{float((oa.x() + ob.x()) / 2 + 20 * dpr()), float((oa.y() + ob.y()) / 2),
+                                   float(std::abs(ob.x() - oa.x())), float(std::abs(ob.y() - oa.y()))};
+        ref->add_shape(toXf(drawnIn), 3, rust::Slice<const float>(v.data(), v.size()));
+        const double d = geometryDiff(ed(), *ref);
+        QVERIFY2(d < 1e-2, qPrintable(QStringLiteral("differs by %1").arg(d)));
     }
 
     void clickWithoutDragAddsNoShape()

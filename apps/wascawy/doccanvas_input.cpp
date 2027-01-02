@@ -17,6 +17,7 @@
 #include <QtMath>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 void DocCanvas::pointer(Phase phase, QPointF pos, qreal pressure, bool navigate)
@@ -148,6 +149,7 @@ void DocCanvas::setShapeKind(int kind)
     if (kind == m_shapeKind)
         return;
     finishPolyline(true);
+    finishPendingShape();
     m_shapeKind = kind;
     emit shapeKindChanged();
 }
@@ -180,6 +182,33 @@ void DocCanvas::shapePointer(Phase phase, QPointF pos, float pressure)
 {
     const QPointF o = toOutput(pos);
     const bool poly = m_shapeKind >= 3;
+    if (m_shapePending) {
+        // Editing the rectangle or ellipse just drawn (in its own view's
+        // pixels, so it stays put if the view has changed since).
+        const Affine2 fromOut = shapeToOutput().inverse();
+        const QPointF p = QPointF(fromOut.a * o.x() + fromOut.c * o.y() + fromOut.tx,
+                                  fromOut.b * o.x() + fromOut.d * o.y() + fromOut.ty);
+        if (phase == Phase::Press) {
+            QPointF corner;
+            m_handle = boxHandleAt(m_box, p, shapeToOutput().uniformScale(), true, &corner);
+            if (m_handle == Handle::Outside) { // committed; this press draws nothing
+                finishPendingShape();
+                m_drag = Drag::None;
+                return;
+            }
+            m_handleCorner = corner;
+            m_boxAtPress = m_box;
+            m_shapeAnchor = p; // where the edit started
+            return;
+        }
+        if (m_handle == Handle::Outside)
+            return;
+        m_box = draggedBox(m_boxAtPress, m_shapeAnchor, p);
+        if (phase == Phase::Release)
+            m_handle = Handle::Outside;
+        showPendingShape();
+        return;
+    }
     if (phase == Phase::Press) {
         if (poly) {
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -207,16 +236,62 @@ void DocCanvas::shapePointer(Phase phase, QPointF pos, float pressure)
     const rust::Slice<const float> v(values.data(), values.size());
     if (phase == Phase::Release && !poly) {
         const QPointF d = o - m_shapeAnchor;
-        if (QPointF::dotProduct(d, d) >= 1) {
+        if (QPointF::dotProduct(d, d) < 1) {
+            m_editor->clear_live_shape();
+        } else if (kind == 3 || kind == 4) { // stays editable until committed
+            m_shapePending = true;
+            m_shapeView = view();
+            m_box = Box{{values[0], values[1]}, {values[2], values[3]}, 0};
+            m_handle = Handle::Outside;
+            showPendingShape();
+            return;
+        } else {
             m_editor->add_shape(toXf(view()), kind, v);
             edited();
-        } else {
-            m_editor->clear_live_shape();
         }
     } else {
         m_editor->set_live_shape(toXf(view()), kind, v);
     }
     update();
+}
+
+Affine2 DocCanvas::shapeToOutput() const
+{
+    return view() * m_shapeView.inverse();
+}
+
+namespace {
+// The bridge's values for an editable shape's box: centre, size, and the
+// angle in degrees (counter-clockwise), as Mischief stores it.
+std::array<float, 5> boxValues(QPointF centre, QSizeF size, double angle)
+{
+    return {float(centre.x()), float(centre.y()), float(size.width()), float(size.height()),
+            float(qRadiansToDegrees(angle))};
+}
+} // namespace
+
+void DocCanvas::showPendingShape()
+{
+    const auto v = boxValues(m_box.centre, m_box.size, m_box.angle);
+    m_editor->set_live_shape(toXf(m_shapeView), m_shapeKind == 2 ? 4 : 3, rust::Slice<const float>(v.data(), v.size()));
+    emit selectionChanged();
+    update();
+}
+
+// Mischief's FinalizeDrawing for a rectangle or ellipse still editable: it
+// goes into the document as it now is (one undo step).
+void DocCanvas::finishPendingShape()
+{
+    if (!m_shapePending)
+        return;
+    m_shapePending = false;
+    m_handle = Handle::Outside;
+    if (m_drag == Drag::Shape)
+        m_drag = Drag::None;
+    const auto v = boxValues(m_box.centre, m_box.size, m_box.angle);
+    m_editor->add_shape(toXf(m_shapeView), m_shapeKind == 2 ? 4 : 3, rust::Slice<const float>(v.data(), v.size()));
+    emit selectionChanged();
+    edited();
 }
 
 // Ends a polyline or polygon: adds it (if it has two points) or drops it.
@@ -478,6 +553,10 @@ void DocCanvas::abandonDrag()
         m_editor->cancel_stroke();
         break;
     case Drag::Shape:
+        if (m_shapePending) { // keeps what the edit got to
+            m_handle = Handle::Outside;
+            break;
+        }
         if (m_shapeKind >= 3 && m_polyPoints.size() >= 3) // the point this press added
             m_polyPoints.resize(m_polyPoints.size() - 3);
         if (m_shapeKind >= 3 && !m_polyPoints.empty()) {
@@ -510,6 +589,12 @@ void DocCanvas::keyPressEvent(QKeyEvent *e)
     if (m_mode == 9 && (m_moving || !m_selection.isEmpty())
         && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_Escape)) {
         finishSelection();
+        return;
+    }
+    // Mischief's Escape commits an editable shape, as Return does.
+    if (m_mode == 8 && m_shapePending
+        && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_Escape)) {
+        finishPendingShape();
         return;
     }
     if (m_mode == 8 && !m_polyPoints.empty()) {

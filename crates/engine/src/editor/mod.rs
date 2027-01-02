@@ -61,19 +61,22 @@ pub enum Shape {
         points: Vec<Sample>,
         closed: bool,
     },
-    /// Centre and size.
+    /// Centre and size; `angle` in degrees, counter-clockwise about the
+    /// centre (turned while still editable, as in Mischief).
     Rect {
         cx: f32,
         cy: f32,
         w: f32,
         h: f32,
+        angle: f32,
     },
-    /// Centre and full width and height.
+    /// Centre, full width and height, and angle as for `Rect`.
     Ellipse {
         cx: f32,
         cy: f32,
         w: f32,
         h: f32,
+        angle: f32,
     },
 }
 
@@ -85,8 +88,8 @@ impl Shape {
             Shape::Polyline { points, closed } => {
                 ActionKind::Polyline { code: if *closed { 4 } else { 3 }, points: points.iter().map(pt).collect() }
             }
-            &Shape::Rect { cx, cy, w, h } => ActionKind::Rect { x: cx, y: cy, w, h, angle: 0.0 },
-            &Shape::Ellipse { cx, cy, w, h } => ActionKind::Ellipse { cx, cy, w, h, angle: 0.0 },
+            &Shape::Rect { cx, cy, w, h, angle } => ActionKind::Rect { x: cx, y: cy, w, h, angle },
+            &Shape::Ellipse { cx, cy, w, h, angle } => ActionKind::Ellipse { cx, cy, w, h, angle },
         }
     }
 }
