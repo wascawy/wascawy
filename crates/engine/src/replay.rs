@@ -177,13 +177,13 @@ impl PenState {
 
     /// A stroke or shape action as something to draw, if it is one. Both
     /// are recorded in the coordinates of the view they were drawn in
-    /// (shapes keep angle 0 even on a rotated canvas), so both go through
-    /// the pen transform.
-    fn drawable(&self, kind: &ActionKind, action: usize, layer: u32, warnings: &mut Vec<String>) -> Option<StrokeOp> {
+    /// (a shape's angle is its own turn, 0 even on a rotated canvas), so
+    /// both go through the pen transform.
+    fn drawable(&self, kind: &ActionKind, action: usize, layer: u32) -> Option<StrokeOp> {
         let (raw, freehand): (Vec<(f64, f64, f64)>, bool) = match kind {
             ActionKind::Stroke(stroke) => (stroke.points().collect(), true),
             ActionKind::Line(_) | ActionKind::Polyline { .. } | ActionKind::Rect { .. } | ActionKind::Ellipse { .. } => {
-                (shape_points(kind, action, warnings)?, false)
+                (shape_points(kind)?, false)
             }
             _ => return None,
         };
@@ -237,7 +237,7 @@ impl Replayer {
         if state.update(kind) {
             return;
         }
-        if let Some(stroke) = state.drawable(kind, i, action.layer, &mut out.warnings) {
+        if let Some(stroke) = state.drawable(kind, i, action.layer) {
             out.ops.push(Op::Draw(stroke));
             return;
         }
@@ -444,7 +444,7 @@ pub fn replay_sketch(doc: &Document, layer: u32, actions: &[ActionKind], matrix:
 
 /// Point lists for shape actions, at full pressure, as built in Mischief's
 /// `MakeCellVertices` (docs/re-notes.md, "Shapes").
-fn shape_points(kind: &ActionKind, index: usize, warnings: &mut Vec<String>) -> Option<Vec<(f64, f64, f64)>> {
+fn shape_points(kind: &ActionKind) -> Option<Vec<(f64, f64, f64)>> {
     let full = |x: f32, y: f32| (x as f64, y as f64, 1.0);
     let mut points: Vec<(f64, f64, f64)> = match kind {
         ActionKind::Line(p) => p.iter().map(|s| full(s.x, s.y)).collect(),
@@ -467,8 +467,18 @@ fn shape_points(kind: &ActionKind, index: usize, warnings: &mut Vec<String>) -> 
         ActionKind::Rect { angle, .. } | ActionKind::Ellipse { angle, .. } => (true, *angle),
         _ => (false, 0.0),
     };
+    // Rectangles and ellipses turned while still editable: degrees,
+    // counter-clockwise (y up) about their centre (`testdata/shape_angle`).
     if angle != 0.0 {
-        warnings.push(format!("action {index}: shape angle {angle} ignored (units and pivot unknown)"));
+        let (ActionKind::Rect { x: cx, y: cy, .. } | ActionKind::Ellipse { cx, cy, .. }) = kind else {
+            unreachable!("only rectangles and ellipses have an angle")
+        };
+        let (cx, cy) = (*cx as f64, *cy as f64);
+        let (s, c) = (angle as f64).to_radians().sin_cos();
+        for p in &mut points {
+            let (dx, dy) = (p.0 - cx, p.1 - cy);
+            (p.0, p.1) = (cx + c * dx - s * dy, cy + s * dx + c * dy);
+        }
     }
     if closed && let Some(&first) = points.first() {
         points.push(first);

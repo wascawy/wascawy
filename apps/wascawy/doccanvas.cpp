@@ -66,7 +66,8 @@ void DocCanvas::setStatus(const QString &s)
     emit statusChanged();
 }
 
-bool DocCanvas::canUndo() const { return m_editor->can_undo(); }
+// An editable shape can be undone: Mischief commits it, then undoes it.
+bool DocCanvas::canUndo() const { return m_shapePending || m_editor->can_undo(); }
 bool DocCanvas::canRedo() const { return m_editor->can_redo(); }
 
 void DocCanvas::edited()
@@ -112,6 +113,8 @@ void DocCanvas::setTool(const QVariantMap &tool)
 
 void DocCanvas::applyTool()
 {
+    // An editable shape keeps the pen it was drawn with (Mischief's does).
+    finishPendingShape();
     const QColor c = m_tool.value(QStringLiteral("color")).value<QColor>();
     wy::ToolSettings t{};
     t.kind = uint32_t(std::clamp(m_tool.value(QStringLiteral("kind")).toInt(), 0, 2));

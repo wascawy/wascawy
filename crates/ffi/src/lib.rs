@@ -180,7 +180,8 @@ mod ffi {
         fn end_stroke(self: &mut Editor);
         /// Shapes, in input pixels for `view`. `kind`: 0 line, 1 polyline,
         /// 2 polygon (`values`: x, y, pressure per point), 3 rectangle,
-        /// 4 ellipse (`values`: centre x, y, width, height).
+        /// 4 ellipse (`values`: centre x, y, width, height, and optionally
+        /// the angle in degrees, counter-clockwise).
         fn set_live_shape(self: &mut Editor, view: Xf, kind: u8, values: &[f32]);
         fn clear_live_shape(self: &mut Editor);
         fn add_shape(self: &mut Editor, view: Xf, kind: u8, values: &[f32]);
@@ -374,7 +375,7 @@ impl Playback {
 fn shape(kind: u8, v: &[f32]) -> Option<editor::Shape> {
     use editor::Shape;
     let points = || -> Vec<Sample> { v.as_chunks::<3>().0.iter().map(|&[x, y, pressure]| Sample { x, y, pressure }).collect() };
-    let box4 = || (v.len() >= 4).then(|| (v[0], v[1], v[2], v[3]));
+    let box4 = || (v.len() >= 4).then(|| (v[0], v[1], v[2], v[3], v.get(4).copied().unwrap_or(0.0)));
     match kind {
         0 => {
             let p = points();
@@ -384,8 +385,8 @@ fn shape(kind: u8, v: &[f32]) -> Option<editor::Shape> {
             let points = points();
             (points.len() >= 2).then_some(Shape::Polyline { points, closed: kind == 2 })
         }
-        3 => box4().map(|(cx, cy, w, h)| Shape::Rect { cx, cy, w, h }),
-        4 => box4().map(|(cx, cy, w, h)| Shape::Ellipse { cx, cy, w, h }),
+        3 => box4().map(|(cx, cy, w, h, angle)| Shape::Rect { cx, cy, w, h, angle }),
+        4 => box4().map(|(cx, cy, w, h, angle)| Shape::Ellipse { cx, cy, w, h, angle }),
         _ => None,
     }
 }

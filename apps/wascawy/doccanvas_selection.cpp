@@ -19,6 +19,10 @@ QPointF rotated(QPointF p, double angle)
     const double c = std::cos(angle), s = std::sin(angle);
     return {c * p.x() - s * p.y(), s * p.x() + c * p.y()};
 }
+QPointF mapped(const Affine2 &m, QPointF p)
+{
+    return {m.a * p.x() + m.c * p.y() + m.tx, m.b * p.x() + m.d * p.y() + m.ty};
+}
 QString nothingSelectedText()
 {
     return QCoreApplication::translate("DocCanvas", "Nothing on this layer is in the selection");
@@ -37,13 +41,16 @@ std::array<QPointF, 4> DocCanvas::boxCorners(const Box &b) const
 
 QVariantList DocCanvas::selection() const
 {
-    if (!m_moving && m_selection.isEmpty())
+    if (!m_moving && !m_shapePending && m_selection.isEmpty())
         return {};
     const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-    const Box b = m_moving ? m_box : Box{m_selection.center(), m_selection.size(), 0};
+    const Box b = m_moving || m_shapePending ? m_box : Box{m_selection.center(), m_selection.size(), 0};
+    const Affine2 toOut = m_shapePending ? shapeToOutput() : Affine2{};
     QVariantList out;
-    for (QPointF p : boxCorners(b))
+    for (QPointF p : boxCorners(b)) {
+        p = mapped(toOut, p);
         out << QPointF(p.x() / dpr, height() - p.y() / dpr);
+    }
     return out;
 }
 
@@ -65,18 +72,23 @@ DocCanvas::Handle DocCanvas::handleAt(QPointF o, QPointF *corner) const
 {
     if (!m_moving && m_selection.isEmpty())
         return Handle::Outside;
-    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
     const Box b = m_moving ? m_box : Box{m_selection.center(), m_selection.size(), 0};
-    const QPointF local = rotated(o - b.centre, -b.angle);
+    // Images are placed by moving and scaling only (Mischief can turn them
+    // too, but whether it draws their angle isn't known).
+    return boxHandleAt(b, o, 1, !m_placing, corner);
+}
+
+DocCanvas::Handle DocCanvas::boxHandleAt(const Box &b, QPointF p, double unit, bool canTurn, QPointF *corner) const
+{
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    const QPointF local = rotated(p - b.centre, -b.angle);
     const double w = b.size.width() / 2, h = b.size.height() / 2;
-    const double grab = 8 * dpr, turn = 28 * dpr;
+    const double grab = 8 * dpr / unit, turn = 28 * dpr / unit;
     for (QPointF sign : {QPointF(-1, -1), QPointF(1, -1), QPointF(1, 1), QPointF(-1, 1)}) {
         const QPointF d = local - QPointF(sign.x() * w, sign.y() * h);
         const double dist = std::hypot(d.x(), d.y());
         const bool outside = std::abs(local.x()) > w || std::abs(local.y()) > h;
-        // Images are placed by moving and scaling only (Mischief stores an
-        // angle for them, but its units aren't known).
-        if (dist <= grab || (outside && dist <= turn && !m_placing)) {
+        if (dist <= grab || (outside && dist <= turn && canTurn)) {
             *corner = sign;
             return dist <= grab ? Handle::Scale : Handle::Rotate;
         }
@@ -84,6 +96,39 @@ DocCanvas::Handle DocCanvas::handleAt(QPointF o, QPointF *corner) const
     if (std::abs(local.x()) <= w && std::abs(local.y()) <= h)
         return Handle::Move;
     return Handle::Outside;
+}
+
+// Mischief's _UpdateEditing: moves follow the pointer, scaling keeps the
+// centre (Shift: the proportions at the press), rotation adds the angle
+// swept about the centre.
+DocCanvas::Box DocCanvas::draggedBox(const Box &b0, QPointF from, QPointF o) const
+{
+    Box b = b0;
+    switch (m_handle) {
+    case Handle::Move:
+        b.centre = b0.centre + (o - from);
+        break;
+    case Handle::Scale: {
+        // The dragged corner follows the pointer; the box stays centred.
+        const QPointF local = rotated(o - b0.centre, -b0.angle);
+        double w = std::max(2 * std::abs(local.x()), 1.0), h = std::max(2 * std::abs(local.y()), 1.0);
+        if ((m_modifiers & Qt::ShiftModifier) && b0.size.width() > 0 && b0.size.height() > 0) {
+            const double k = std::max(w / b0.size.width(), h / b0.size.height());
+            w = b0.size.width() * k;
+            h = b0.size.height() * k;
+        }
+        b.size = QSizeF(w, h);
+        break;
+    }
+    case Handle::Rotate: {
+        const QPointF u = from - b0.centre, v = o - b0.centre;
+        b.angle = b0.angle + std::atan2(v.y(), v.x()) - std::atan2(u.y(), u.x());
+        break;
+    }
+    case Handle::Outside:
+        break;
+    }
+    return b;
 }
 
 void DocCanvas::selectPointer(Phase phase, QPointF pos)
@@ -128,33 +173,7 @@ void DocCanvas::selectPointer(Phase phase, QPointF pos)
         return;
     }
     // Moving, scaling or rotating the selection.
-    const Box &b0 = m_boxAtPress;
-    Box b = b0;
-    const QPointF from = toOutput(m_dragStart);
-    switch (m_handle) {
-    case Handle::Move:
-        b.centre = b0.centre + (o - from);
-        break;
-    case Handle::Scale: {
-        // The dragged corner follows the pointer; the box stays centred.
-        const QPointF local = rotated(o - b0.centre, -b0.angle);
-        double w = std::max(2 * std::abs(local.x()), 1.0), h = std::max(2 * std::abs(local.y()), 1.0);
-        if (m_modifiers & Qt::ShiftModifier) {
-            const double k = std::max(w / b0.size.width(), h / b0.size.height());
-            w = b0.size.width() * k;
-            h = b0.size.height() * k;
-        }
-        b.size = QSizeF(w, h);
-        break;
-    }
-    case Handle::Rotate: {
-        const QPointF u = from - b0.centre, v = o - b0.centre;
-        b.angle = b0.angle + std::atan2(v.y(), v.x()) - std::atan2(u.y(), u.x());
-        break;
-    }
-    case Handle::Outside:
-        break;
-    }
+    const Box b = draggedBox(m_boxAtPress, toOutput(m_dragStart), o);
     m_box = b;
     // Where it was → where it is: about the original centre, scaled, turned
     // and moved (Mischief's selection transform).
@@ -195,6 +214,7 @@ void DocCanvas::transformSelection()
 
 void DocCanvas::finishSelection()
 {
+    finishPendingShape();
     if (m_moving) {
         m_moving = false;
         if (m_placing) {

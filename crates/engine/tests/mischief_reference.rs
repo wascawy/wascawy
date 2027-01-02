@@ -81,6 +81,12 @@ fn shapes_drawn_on_rotated_canvas() {
 }
 
 #[test]
+fn shape_turned_while_editable() {
+    // A rectangle turned by its corner before it was committed (angle −29°).
+    check("shape_angle", "shape_angle", false, 85.0); // 88.8 dB
+}
+
+#[test]
 fn strokes_drawn_while_zoomed() {
     check("zoom_draw", "zoom_draw", false, 57.0); // 60.5 dB
     check("zoom_draw_zoomed", "zoom_draw_zoomed", false, 52.0); // 55.4 dB
