@@ -330,6 +330,8 @@ ApplicationWindow {
         smoothing: prefs.smoothing
         scaleBrushWithZoom: prefs.scaleBrushWithZoom
         pressureCurve: app.pressureCurvePoints
+        playbackDuration: playbackPrefs.duration
+        playbackFollow: playbackPrefs.follow
         onColorPicked: c => { app.penColor = c; app.erasing = false }
         tool: ({
             kind: app.slot.kind,
@@ -416,6 +418,7 @@ ApplicationWindow {
     Loader {
         id: panels
         anchors.fill: parent
+        visible: !canvas.playback
         Component.onCompleted: setSource(app.panelsUrl(), { app: app, canvas: canvas })
     }
     function reloadPanels() {
@@ -431,6 +434,60 @@ ApplicationWindow {
         function onChanged() {
             app.reloadPanels()
             console.info("panels reloaded")
+        }
+    }
+
+    // ---- Playback (Window ▸ Play Back Drawing) ----
+    // The drawing redrawn as it was made, over the canvas; its controls
+    // are in PlaybackControls.qml, its length is kept between runs.
+    Settings {
+        id: playbackPrefs
+        category: "playback"
+        property real duration: 30
+        property bool follow: true
+    }
+    PlaybackControls {
+        id: playbackControls
+        anchors.fill: parent
+        canvas: canvas
+        uiScale: app.uiScale
+        onLengthChosen: seconds => playbackPrefs.duration = seconds
+        onFollowChosen: follow => playbackPrefs.follow = follow
+    }
+    function togglePlayback() {
+        if (canvas.playback)
+            canvas.stopPlayback()
+        else if (canvas.startPlayback())
+            canvas.playing = true
+    }
+    Shortcut { sequence: "Space"; enabled: canvas.playback; onActivated: canvas.playing = !canvas.playing }
+    Shortcut { sequence: "Esc"; enabled: canvas.playback && !playbackControls.menuOpen; onActivated: canvas.stopPlayback() }
+    // Playback fills the screen on desktops (phones and tablets are full
+    // screen already), and the window goes back as it was after.
+    readonly property bool desktop: ["osx", "windows", "linux"].indexOf(Qt.platform.os) >= 0
+    property int visibilityBeforePlayback: -1 // -1: playback didn't change it
+    property bool wasPlayback: false
+    Connections {
+        target: canvas
+        function onPlaybackChanged() {
+            if (canvas.playback === app.wasPlayback)
+                return
+            app.wasPlayback = canvas.playback
+            if (canvas.playback) {
+                ToolTip.toolTip.close()
+                app.flyoutAnchor = null
+                if (app.desktop && app.visibility !== Window.FullScreen) {
+                    app.visibilityBeforePlayback = app.visibility
+                    app.showFullScreen()
+                }
+                return
+            }
+            if (app.visibilityBeforePlayback === Window.Maximized)
+                app.showMaximized()
+            else if (app.visibilityBeforePlayback !== -1)
+                app.showNormal()
+            app.visibilityBeforePlayback = -1
+            canvas.forceActiveFocus()
         }
     }
 
@@ -537,6 +594,14 @@ ApplicationWindow {
         text: app.panelsVisible ? qsTr("Hide Interface") : qsTr("Show Interface")
         shortcut: "Tab"
         onTriggered: app.panelsVisible = !app.panelsVisible
+    }
+    // ⌃⌥⇧⌘P is the key Mischief has for playbackDrawing (it has no
+    // command for it); Ctrl+Alt+Shift+P elsewhere.
+    Action {
+        id: playbackAction
+        text: canvas.playback ? qsTr("Stop Playback") : qsTr("Play Back Drawing")
+        shortcut: app.macOS ? "Meta+Alt+Shift+Ctrl+P" : "Ctrl+Alt+Shift+P"
+        onTriggered: app.togglePlayback()
     }
     ActionGroup { id: panelSizeGroup }
     Action { id: seeThroughAction; text: qsTr("Activate Window Opacity"); shortcut: "Ctrl+W"; checkable: true; checked: app.seeThrough; onTriggered: app.seeThrough = checked }
@@ -761,6 +826,8 @@ ApplicationWindow {
     SystemMenu {
         id: windowMenu
         title: qsTr("Window")
+        SystemMenuItem { action: playbackAction }
+        Fusion.MenuSeparator {}
         SystemMenuItem { action: seeThroughAction }
         SystemMenuItem { action: moreOpaqueAction }
         SystemMenuItem { action: lessOpaqueAction }
@@ -829,7 +896,7 @@ ApplicationWindow {
         buttons: MessageDialog.Ok
     }
 
-    ShortcutSheet { id: shortcutSheet; macOS: app.macOS; menuButton: app.useMenuButton }
+    ShortcutSheet { id: shortcutSheet; macOS: app.macOS; menuButton: app.useMenuButton; playbackKey: playbackAction.shortcut }
     LicenceSheet { id: licenceSheet }
     property size exportPixels
     PreferencesDialog {

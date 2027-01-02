@@ -14,6 +14,8 @@ Popup {
     property bool macOS: false
     // F10 opens the menu where there's a menu button (see Main.qml).
     property bool menuButton: false
+    // Play Back Drawing's key, as its Action has it.
+    property string playbackKey: ""
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
@@ -30,17 +32,23 @@ Popup {
             return "⌘"
         if (macOS && name === "Shift")
             return "⇧"
+        if (macOS && name === "Alt")
+            return "⌥"
+        if (macOS && name === "Meta")
+            return "⌃"
         return qsTranslate(qtKeys, name)
     }
+    // The modifiers, in macOS's order (Meta is Control there, Ctrl Command).
+    readonly property var macOsOrder: ["Meta", "Alt", "Shift", "Ctrl"]
     // A key combination such as "Ctrl+Shift+R" as shown here: ⇧⌘R on
     // macOS, Strg+Umschalt+R in German. Other text is shown as it is.
     function keyText(k) {
         const parts = k.split("+")
         const last = parts.pop()
-        if (parts.length === 0 || last === "" || !parts.every(m => m === "Ctrl" || m === "Shift"))
+        if (parts.length === 0 || last === "" || !parts.every(m => macOsOrder.indexOf(m) >= 0))
             return k === "Tab" ? key(k) : k
-        // macOS puts Shift before Command.
-        const mods = macOS ? parts.slice().sort().reverse() : parts
+        // macOS's order: ⌃⌥⇧⌘.
+        const mods = macOS ? parts.slice().sort((a, b) => macOsOrder.indexOf(a) - macOsOrder.indexOf(b)) : parts
         return mods.map(key).concat([last]).join(macOS ? "" : "+")
     }
 
@@ -76,7 +84,9 @@ Popup {
         { title: qsTr("File"), keys: [
             ["Ctrl+N", qsTr("New")], ["Ctrl+O", qsTr("Open")], ["Ctrl+S", qsTr("Save")], ["Ctrl+Shift+S", qsTr("Save as")],
             ["Ctrl+I", qsTr("Import image")], ["Ctrl+E", qsTr("Export image")], ["Ctrl+K", qsTr("Preferences")]]
-            .concat(menuButton ? [["F10", qsTr("Menu")]] : []) }
+            .concat(menuButton ? [["F10", qsTr("Menu")]] : []) },
+        { title: qsTr("Playback"), keys: [
+            [playbackKey, qsTr("Play back drawing")], [key("Space"), qsTr("Play / pause")], [key("Esc"), qsTr("Stop playback")]] }
     ]
 
     // Mischief's column widths, wider for longer text (translations): the

@@ -17,11 +17,13 @@
 #include <QFileOpenEvent>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest>
 #include <QVariantAnimation>
 #include <rhi/qrhi.h>
 
 #include <cmath>
+#include <functional>
 #include <memory>
 
 #include "doccanvas.h"
@@ -1877,6 +1879,187 @@ private slots:
         oneAtATime.releaseResources();
         const int d = Offscreen::maxDiff(gpu.fresh(*e, v), want);
         QVERIFY2(d <= 1, qPrintable(QStringLiteral("full redraw differs by %1").arg(d)));
+    }
+
+    // Playback at each beat looks like the drawing did then: a second
+    // editor given the same steps up to that point, drawn from scratch.
+    // Scrubbing goes forwards and backwards, across a layer move and a
+    // merge (whose upper layer has left the display order).
+    void playbackMatchesTheDrawingAtEachStep()
+    {
+        Offscreen gpu;
+        if (!gpu.create(QSize(320, 240)))
+            QSKIP("no GPU");
+        const Affine2 v = Affine2::translate(20, 10) * Affine2::scale(0.8);
+        const wy::Xf xf = toXf(v);
+        // Each step adds one beat.
+        const std::vector<std::function<void(wy::Editor &)>> steps{
+            [&](wy::Editor &e) {
+                e.set_tool(pen(0, 200, 40, 40, 30));
+                stroke(e, v, {20, 40}, {300, 60});
+            },
+            [&](wy::Editor &e) {
+                e.set_tool(pen(1, 30, 30, 160, 12));
+                stroke(e, v, {20, 120}, {300, 100});
+            },
+            [&](wy::Editor &e) {
+                e.add_layer();
+                e.set_layer_opacity(1, 0.6f);
+                e.set_tool(pen(0, 250, 200, 0, 40));
+                stroke(e, v, {10, 230}, {310, 20});
+            },
+            [&](wy::Editor &e) { QVERIFY(e.transform_active_layer(xf, toXf(Affine2::translate(30, -20) * Affine2::rotate(0.2)), 1)); },
+            [&](wy::Editor &e) {
+                e.set_tool(pen(2, 20, 120, 40, 25));
+                stroke(e, v, {40, 200}, {280, 160});
+            },
+            [&](wy::Editor &e) { QVERIFY(e.merge_active_layer_down()); },
+            [&](wy::Editor &e) {
+                QVERIFY(e.copy_selection(xf, wy::Rgba{60, 40, 140, 120}));
+                QVERIFY(e.paste(xf, 150, 90));
+            },
+            [&](wy::Editor &e) {
+                e.set_tool(pen(0, 0, 0, 0, 20, true));
+                stroke(e, v, {150, 10}, {170, 230});
+            },
+        };
+        auto e = wy::new_editor();
+        for (const auto &step : steps)
+            step(*e);
+        const rust::Box<wy::Playback> p = e->playback();
+        QCOMPARE(p->beat_count(), steps.size());
+
+        SceneRenderer r;
+        r.attach(gpu.rhi.get());
+        r.syncEditor(*e, true);
+        gpu.frame(r, v, false);
+        for (size_t beat : {size_t(8), size_t(0), size_t(1), size_t(2), size_t(3), size_t(4), size_t(5), size_t(6),
+                            size_t(7), size_t(8), size_t(6), size_t(5), size_t(3), size_t(2), size_t(0), size_t(8)}) {
+            r.setLayers(p->layers_at(beat), p->order());
+            r.setOpLimit(p->ops_at(beat));
+            auto then = wy::new_editor();
+            for (size_t i = 0; i < beat; ++i)
+                steps[i](*then);
+            const int d = Offscreen::maxDiff(gpu.frame(r, v), gpu.fresh(*then, v));
+            QVERIFY2(d <= 1, qPrintable(QStringLiteral("beat %1: differs by %2").arg(beat).arg(d)));
+        }
+        r.releaseResources();
+    }
+
+    // Playback freezes the document: presses do nothing (not even move
+    // the view), and an edit (here an undo) ends it.
+    void playbackEndsOnEdits()
+    {
+        drag(QPoint(100, 100), QPoint(250, 160));
+        drag(QPoint(100, 200), QPoint(250, 220));
+        QVERIFY(m_canvas->startPlayback());
+        QVERIFY(m_canvas->playback());
+        QCOMPARE(m_canvas->playbackBeats(), 2);
+        QCOMPARE(m_canvas->playbackBeat(), 0);
+        m_canvas->setPlaybackBeat(5);
+        QCOMPARE(m_canvas->playbackBeat(), 2);
+        const size_t ops = ed().ops_from(0).size();
+        const Affine2 before = view();
+        drag(QPoint(100, 150), QPoint(200, 150));
+        QCOMPARE(ed().ops_from(0).size(), ops);
+        QVERIFY(near(view(), before));
+        m_canvas->undo();
+        QVERIFY(!m_canvas->playback());
+        QCOMPARE(m_canvas->playbackBeats(), 0);
+    }
+
+    // Playback's whole-drawing camera shows the finished drawing, upright
+    // and inside the window, whatever view it was drawn in. The drawing's
+    // own view stays as it was. With nothing drawn there's nothing to play.
+    void playbackShowsTheWholeDrawingUpright()
+    {
+        m_canvas->setPlaybackFollow(false);
+        QVERIFY(!m_canvas->startPlayback());
+        QVERIFY(!m_canvas->playback());
+        drag(QPoint(100, 100), QPoint(250, 160));
+        m_canvas->setView(m_canvas->aboutCentre(Affine2::rotate(0.7) * Affine2::scale(3)) * m_canvas->view());
+        drag(QPoint(150, 120), QPoint(180, 200));
+        const Affine2 before = view();
+        QVERIFY(m_canvas->startPlayback());
+        const Affine2 cam = m_canvas->playbackView();
+        QVERIFY(std::abs(cam.b) < 1e-9 && std::abs(cam.c) < 1e-9);
+        QVERIFY(cam.a > 0);
+        QCOMPARE(cam.a, cam.d);
+        const QPointF size = m_canvas->toOutput({m_canvas->width(), 0});
+        const wy::Rgba b = ed().content_bounds(toXf(cam));
+        const double slack = 0.5;
+        QVERIFY(b.r >= -slack && b.g >= -slack && b.b <= size.x() + slack && b.a <= size.y() + slack);
+        // Centred, filling the window but for its margin one way.
+        QVERIFY(std::abs((b.r + b.b) / 2 - size.x() / 2) < 1 && std::abs((b.g + b.a) / 2 - size.y() / 2) < 1);
+        const double fill = std::max((b.b - b.r) / size.x(), (b.a - b.g) / size.y());
+        QVERIFY2(std::abs(fill - 0.88) < 0.01, qPrintable(QString::number(fill)));
+        // The renderer draws it in the camera's view; a resize refits it.
+        m_canvas->setWidth(m_canvas->width() / 2);
+        const Affine2 smaller = m_canvas->playbackView();
+        QVERIFY(smaller.a < cam.a);
+        m_canvas->setWidth(m_canvas->width() * 2);
+        QVERIFY(near(view(), before));
+        m_canvas->stopPlayback();
+        QVERIFY(near(view(), before));
+        m_canvas->setPlaybackFollow(true);
+    }
+
+    // Following the artist, the camera sees a stroke as it was drawn
+    // (turned and zoomed in) and ends on the drawing's saved view (a new
+    // drawing's: the plain view), as the whole-drawing camera does.
+    void playbackFollowsTheArtist()
+    {
+        QVERIFY(m_canvas->playbackFollow()); // the default
+        drag(QPoint(60, 60), QPoint(340, 240));
+        m_canvas->setView(m_canvas->aboutCentre(Affine2::rotate(0.7) * Affine2::scale(4)) * m_canvas->view());
+        for (int i = 0; i < 6; ++i)
+            drag(QPoint(150, 100 + 15 * i), QPoint(250, 110 + 15 * i));
+        QVERIFY(m_canvas->startPlayback());
+        m_canvas->setPlaybackBeat(6);
+        const Affine2 detail = m_canvas->playbackView();
+        QVERIFY2(std::abs(std::atan2(detail.b, detail.a) - 0.7) < 1e-3, qPrintable(QString::number(std::atan2(detail.b, detail.a))));
+        // No closer than it was drawn (the view now).
+        QVERIFY(detail.uniformScale() <= view().uniformScale() + 1e-6);
+        m_canvas->setPlaybackTime(m_canvas->playbackDuration());
+        const Affine2 end = m_canvas->playbackView();
+        QVERIFY(near(Affine2{end.a, end.b, end.c, end.d, 0, 0}, Affine2{}));
+        QVERIFY2(detail.uniformScale() > 1.5 * end.a, qPrintable(QStringLiteral("%1 vs %2").arg(detail.uniformScale()).arg(end.a)));
+        m_canvas->setPlaybackFollow(false);
+        QVERIFY(near(m_canvas->playbackView(), end));
+        m_canvas->setPlaybackFollow(true);
+        m_canvas->stopPlayback();
+    }
+
+    // Playing follows the clock: a stall skips ahead instead of stretching
+    // the playback. It stops at the end, and playing from the end starts
+    // again.
+    void playbackFollowsTheClock()
+    {
+        for (int i = 0; i < 4; ++i)
+            drag(QPoint(100, 60 + 40 * i), QPoint(250, 70 + 40 * i));
+        m_canvas->setPlaybackDuration(1); // clamped
+        QCOMPARE(m_canvas->playbackDuration(), DocCanvas::kMinPlaybackDuration);
+        QVERIFY(m_canvas->startPlayback());
+        m_canvas->setPlaying(true);
+        QVERIFY(m_canvas->playing());
+        QThread::msleep(1200); // a stall: no ticks
+        QTRY_VERIFY(m_canvas->playbackTime() > 1.1);
+        QVERIFY(m_canvas->playbackBeat() > 0);
+        m_canvas->setPlaybackTime(m_canvas->playbackDuration() - 0.1);
+        QTRY_VERIFY(!m_canvas->playing());
+        QCOMPARE(m_canvas->playbackTime(), m_canvas->playbackDuration());
+        QCOMPARE(m_canvas->playbackBeat(), 4);
+        m_canvas->setPlaying(true);
+        QVERIFY(m_canvas->playbackTime() < 0.1);
+        QCOMPARE(m_canvas->playbackBeat(), 0);
+        // A new length keeps the beat shown.
+        m_canvas->setPlaying(false);
+        m_canvas->setPlaybackBeat(3);
+        m_canvas->setPlaybackDuration(60);
+        QCOMPARE(m_canvas->playbackBeat(), 3);
+        m_canvas->stopPlayback();
+        QVERIFY(!m_canvas->playing());
+        m_canvas->setPlaybackDuration(30);
     }
 
     // Spread-out redraws take less per frame when frames run slow, and

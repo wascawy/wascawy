@@ -14,6 +14,10 @@
 #include <QString>
 #include <QUrl>
 
+// Mischief's zoom range (it warns outside it when fitting a view). Strokes
+// are stored through f32 pen transforms, so far beyond it they'd jitter.
+inline constexpr double kMinZoom = 1e-9, kMaxZoom = 50000;
+
 inline wy::Xf toXf(const Affine2 &a)
 {
     return {a.a, a.b, a.c, a.d, a.tx, a.ty};

@@ -81,6 +81,14 @@ pub enum Op {
 }
 
 impl Op {
+    /// The action log entry this op replays.
+    pub fn action(&self) -> usize {
+        match self {
+            Op::Draw(s) => s.action,
+            Op::Image { action, .. } | Op::Merge { action, .. } | Op::Cut { action, .. } | Op::Paste { action, .. } => *action,
+        }
+    }
+
     /// Corners of a paste's clip rectangle in the layer it pastes into.
     pub fn paste_clip(rect: &[f32; 4], place: &Affine) -> [(f64, f64); 4] {
         let [x, y, w, h] = rect.map(f64::from);

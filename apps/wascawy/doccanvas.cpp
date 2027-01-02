@@ -71,6 +71,7 @@ bool DocCanvas::canRedo() const { return m_editor->can_redo(); }
 
 void DocCanvas::edited()
 {
+    stopPlayback(); // its history is out of date
     m_modified = true;
     emit documentChanged();
     update();
@@ -394,10 +395,6 @@ void DocCanvas::zoomAt(QPointF itemPos, double factor)
     emit viewChanged();
     update();
 }
-
-// Mischief's zoom range (it warns outside it when fitting a view). Strokes
-// are stored through f32 pen transforms, so far beyond it they'd jitter.
-static constexpr double kMinZoom = 1e-9, kMaxZoom = 50000;
 
 void DocCanvas::limitZoom(QPointF about)
 {

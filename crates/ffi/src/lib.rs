@@ -250,6 +250,34 @@ mod ffi {
         fn add_pin(self: &mut Editor, name: &str, matrix: Xf) -> bool;
         fn remove_pin(self: &mut Editor, index: usize);
 
+        /// The document's history, for playing it back (see
+        /// `wascawy_engine::playback`); valid until the document changes.
+        fn playback(self: &Editor) -> Box<Playback>;
+
+        type Playback;
+        /// Visible steps of the drawing (strokes, shapes, cuts, pastes,
+        /// images, merges, layer moves).
+        fn beat_count(self: &Playback) -> usize;
+        /// How many of the editor's scene ops draw the first `beat` beats.
+        fn ops_at(self: &Playback, beat: usize) -> usize;
+        /// The layers as they were after the first `beat` beats.
+        fn layers_at(self: &Playback, beat: usize) -> Vec<Layer>;
+        /// Display order for playback, bottom first.
+        fn order(self: &Playback) -> Vec<u32>;
+        /// How many beats show `t` seconds into a playback `total` seconds
+        /// long (lead-in, drawing, hold), and when `beat` beats are all
+        /// showing.
+        fn beat_at(self: &Playback, t: f64, total: f64) -> usize;
+        fn time_of(self: &Playback, beat: usize, total: f64) -> f64;
+        /// The camera's view `t` seconds into a playback `total` seconds
+        /// long, in a window `width` × `height` output pixels: canvas to
+        /// output pixels, following the artist or showing the whole
+        /// drawing. (Worked out ahead once for each length, size and mode.)
+        fn camera_at(self: &mut Playback, t: f64, total: f64, width: f64, height: f64, follow: bool) -> Xf;
+        /// The view the camera ends on: `view` in a window `width` ×
+        /// `height` output pixels (centred on the same point in others).
+        fn set_end_view(self: &mut Playback, view: Xf, width: f64, height: f64);
+
         type Thumbnails;
         /// Renders the thumbnails (slow for big drawings: use a worker).
         fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<Thumb>;
@@ -300,6 +328,48 @@ fn render_thumbnails(thumbs: Box<Thumbnails>, width: u32, height: u32) -> Vec<ff
 }
 
 pub struct Editor(editor::Editor);
+
+pub struct Playback(wascawy_engine::playback::Playback, Option<((f64, f64, f64, bool), wascawy_engine::playback::Camera)>);
+
+impl Playback {
+    fn beat_count(&self) -> usize {
+        self.0.beats().len()
+    }
+
+    fn ops_at(&self, beat: usize) -> usize {
+        self.0.ops_at(beat)
+    }
+
+    fn layers_at(&self, beat: usize) -> Vec<ffi::Layer> {
+        self.0.layers_at(beat).iter().map(ffi_layer).collect()
+    }
+
+    fn order(&self) -> Vec<u32> {
+        self.0.order().to_vec()
+    }
+
+    fn beat_at(&self, t: f64, total: f64) -> usize {
+        self.0.beat_at(t, total)
+    }
+
+    fn time_of(&self, beat: usize, total: f64) -> f64 {
+        self.0.time_of(beat, total)
+    }
+
+    fn camera_at(&mut self, t: f64, total: f64, width: f64, height: f64, follow: bool) -> ffi::Xf {
+        let key = (total, width, height, follow);
+        let camera = match &mut self.1 {
+            Some((k, c)) if *k == key => c,
+            slot => &mut slot.insert((key, self.0.camera(total, (width, height), follow))).1,
+        };
+        xf(&camera.at(t))
+    }
+
+    fn set_end_view(&mut self, view: ffi::Xf, width: f64, height: f64) {
+        self.0.set_end_view(affine(&view), (width, height));
+        self.1 = None;
+    }
+}
 
 fn shape(kind: u8, v: &[f32]) -> Option<editor::Shape> {
     use editor::Shape;
@@ -437,6 +507,10 @@ impl Editor {
     }
     fn scene_order(&self) -> Vec<u32> {
         self.0.scene().order.clone()
+    }
+
+    fn playback(&self) -> Box<Playback> {
+        Box::new(Playback(self.0.playback(), None))
     }
     fn snapshot(&self) -> Box<Scene> {
         Box::new(Scene(self.0.scene().clone()))
@@ -705,7 +779,11 @@ fn ffi_ops(ops: &[GpuOp], images: usize) -> Vec<ffi::Op> {
 }
 
 fn layers_of(scene: &GpuScene) -> Vec<ffi::Layer> {
-    scene.layers.iter().map(|l| ffi::Layer { visible: l.visible, opacity: l.opacity, matrix: xf(&l.matrix) }).collect()
+    scene.layers.iter().map(ffi_layer).collect()
+}
+
+fn ffi_layer(l: &gpu::GpuLayer) -> ffi::Layer {
+    ffi::Layer { visible: l.visible, opacity: l.opacity, matrix: xf(&l.matrix) }
 }
 
 fn xf(a: &Affine) -> ffi::Xf {

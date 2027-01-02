@@ -109,6 +109,7 @@ impl SceneCache {
         }
         for op in &out.ops {
             gpu::add_op(&mut self.scene, op, &self.sketch, self.px_per_unit);
+            self.scene.tag_ops(op.action());
         }
         self.scene.warnings.extend(out.warnings);
         self.revision += 1;

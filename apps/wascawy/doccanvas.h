@@ -14,12 +14,14 @@
 // screens one finger acts as the mouse; two fingers pan, pinch-zoom and,
 // once they've turned a few degrees, rotate.
 
+#include <QElapsedTimer>
 #include <QPointF>
 #include <QPointer>
 #include <QTimer>
 
 #include <array>
 #include <map>
+#include <optional>
 #include <vector>
 #include <QQuickRhiItem>
 #include <QUrl>
@@ -86,6 +88,23 @@ class DocCanvas : public QQuickRhiItem
     // pen pressure only, before strokes are recorded, so documents hold
     // the mapped pressure (docs/pressure-curves.md).
     Q_PROPERTY(QVariantList pressureCurve READ pressureCurve WRITE setPressureCurve NOTIFY preferencesChanged)
+    // Playback: the drawing shown as it was after its first `playbackBeat`
+    // of `playbackBeats` visible steps (see wascawy_engine::playback).
+    // Presses only move the view meanwhile, and any edit ends it.
+    Q_PROPERTY(bool playback READ playback NOTIFY playbackChanged)
+    Q_PROPERTY(int playbackBeats READ playbackBeats NOTIFY playbackChanged)
+    Q_PROPERTY(int playbackBeat READ playbackBeat WRITE setPlaybackBeat NOTIFY playbackTimeChanged)
+    // Its length in seconds (lead-in on blank paper, the drawing, a hold on
+    // the finished piece), the time shown (seconds from the start), and
+    // whether it's playing. Playing follows the clock: slow frames skip
+    // ahead rather than stretch it. It stops at the end; playing from the
+    // end starts again.
+    Q_PROPERTY(qreal playbackDuration READ playbackDuration WRITE setPlaybackDuration NOTIFY playbackChanged)
+    Q_PROPERTY(qreal playbackTime READ playbackTime WRITE setPlaybackTime NOTIFY playbackTimeChanged)
+    Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playbackChanged)
+    // The camera: following the artist (the view each stroke was drawn
+    // in), or the whole drawing.
+    Q_PROPERTY(bool playbackFollow READ playbackFollow WRITE setPlaybackFollow NOTIFY playbackChanged)
 
 public:
     DocCanvas();
@@ -122,6 +141,20 @@ public:
     void setScaleBrushWithZoom(bool on);
     QVariantList pressureCurve() const { return m_pressureCurve; }
     void setPressureCurve(const QVariantList &points);
+    bool playback() const { return m_playback.has_value(); }
+    int playbackBeats() const;
+    int playbackBeat() const { return m_playbackBeat; }
+    void setPlaybackBeat(int beat);
+    qreal playbackDuration() const { return m_playbackDuration; }
+    void setPlaybackDuration(qreal seconds);
+    qreal playbackTime() const { return m_playbackTime; }
+    bool playbackFollow() const { return m_playbackFollow; }
+    void setPlaybackFollow(bool on);
+    void setPlaybackTime(qreal seconds);
+    bool playing() const { return m_playTimer && m_playTimer->isActive(); }
+    void setPlaying(bool on);
+    // Playback lengths allowed, in seconds.
+    static constexpr qreal kMinPlaybackDuration = 5, kMaxPlaybackDuration = 600;
 
     int thumbRevision() const { return m_thumbRevision; }
     // image://thumb URL of a layer's thumbnail (changes when it does).
@@ -186,6 +219,11 @@ public:
     Q_INVOKABLE void goToPin(int index);
     Q_INVOKABLE void addPin();
     Q_INVOKABLE void removePin(int index);
+    // Starts playback at the beginning (blank paper), ending whatever was
+    // being drawn or moved; false (and a message) if nothing has been
+    // drawn. Stops it, showing the drawing as it is, in the view it had.
+    Q_INVOKABLE bool startPlayback();
+    Q_INVOKABLE void stopPlayback();
 
 signals:
     void statusChanged();
@@ -203,6 +241,8 @@ signals:
     // A file was opened or saved (for Open Recent).
     void fileUsed(const QUrl &url);
     void preferencesChanged();
+    void playbackChanged();
+    void playbackTimeChanged();
 
 protected:
     QQuickRhiItemRenderer *createRenderer() override;
@@ -354,4 +394,26 @@ private:
     bool m_spaceHeld = false;
     Qt::KeyboardModifiers m_modifiers; // of the latest pointer event
     QPointer<QObject> m_filteredWindow;
+
+    // Playback, if on: the history, the beat shown, and a count bumped
+    // whenever either changes (for the renderer).
+    std::optional<rust::Box<wy::Playback>> m_playback;
+    int m_playbackBeat = 0;
+    quint64 m_playbackSerial = 0;
+    qreal m_playbackDuration = 30;
+    qreal m_playbackTime = 0;
+    // While playing: ticks, and the clock the time is taken from (started
+    // at m_playFrom seconds).
+    QTimer *m_playTimer = nullptr;
+    QElapsedTimer m_playClock;
+    qreal m_playFrom = 0;
+    void playbackTick();
+    // Shows the beat for m_playbackTime.
+    void showPlaybackTime();
+    // The finished drawing's bounds in canvas units (empty if none), and
+    // the camera: the view playback is drawn in. The user's view (view())
+    // stays as it was, for saving and for when playback ends.
+    QRectF m_playbackBounds;
+    bool m_playbackFollow = true;
+    Affine2 playbackView();
 };

@@ -14,6 +14,7 @@ pub mod geometry;
 pub mod gpu;
 pub mod image;
 pub mod paper;
+pub mod playback;
 pub mod pressure;
 pub mod render;
 pub mod replay;

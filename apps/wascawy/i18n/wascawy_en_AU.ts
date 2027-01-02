@@ -146,6 +146,10 @@
         <source>Nothing to paste</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Nothing to play back yet</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ExportDialog</name>
@@ -451,6 +455,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Stop Playback</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play Back Drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Activate Window Opacity</source>
         <translation type="unfinished"></translation>
     </message>
@@ -625,6 +637,43 @@
     <name>Panels</name>
     <message>
         <source>Menu (F10)</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>PlaybackControls</name>
+    <message>
+        <source>%1 min</source>
+        <extracomment>A playback length in minutes; keep %1.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <extracomment>A playback length in seconds; keep %1.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pause (Space)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play (Space)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Following the artist (click for the whole drawing)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Showing the whole drawing (click to follow the artist)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Playback length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop playback (Esc)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1073,6 +1122,22 @@
     </message>
     <message>
         <source>Menu</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Playback</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play back drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Play / pause</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stop playback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
