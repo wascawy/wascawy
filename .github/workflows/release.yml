@@ -73,7 +73,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: version
         name: Version, release notes and existing releases
         run: |
@@ -111,7 +111,7 @@ jobs:
       SIGNED: ${{ secrets.MAC_CERTIFICATES_P12 != '' }}
       NOTARISED: ${{ secrets.NOTARY_KEY != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # All of main's history: the build number counts its commits.
           fetch-depth: 0
@@ -175,7 +175,7 @@ jobs:
             xcrun stapler validate "$dmg"
             spctl --assess --type open --context context:primary-signature -v "$dmg"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wascawy-macos
           path: target/mac-release/dist/*.dmg
@@ -206,8 +206,8 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Collect the files
@@ -236,7 +236,7 @@ jobs:
           cat release/SHA256SUMS
       - name: Upload (dry run)
         if: needs.check.outputs.mode == 'dry-run'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wascawy-${{ env.VERSION }}-release
           path: |
