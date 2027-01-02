@@ -43,6 +43,13 @@ ApplicationWindow {
     property var eraserSlots: Presets.erasers.slice()
     property int brushIndex: 0
     property int eraserIndex: 0
+    // A preset can be selected instead of a slot, as in Mischief: the slot
+    // is left as it was, and changes to the preset last for this session
+    // only (the lists are not saved; a relaunch is back on a slot).
+    property var brushPresets: Presets.presets.slice()
+    property var eraserPresets: Presets.presets.slice()
+    property int brushPreset: -1
+    property int eraserPreset: -1
     property bool erasing: false
     property color penColor: "black"
     // Colour palettes (see palettes.js); one is active, which the compact
@@ -60,14 +67,35 @@ ApplicationWindow {
     // Panel size: 1 matches Mischief; 1.5 and 2 are larger.
     property real uiScale: settings.panelSize
     readonly property var slots: erasing ? eraserSlots : brushSlots
-    readonly property int slotIndex: erasing ? eraserIndex : brushIndex
-    readonly property var slot: slots[slotIndex]
+    readonly property var presets: erasing ? eraserPresets : brushPresets
+    readonly property int presetIndex: erasing ? eraserPreset : brushPreset
+    // -1 while a preset is selected.
+    readonly property int slotIndex: presetIndex >= 0 ? -1 : erasing ? eraserIndex : brushIndex
+    // The brush in use: the selected slot's, or the selected preset's.
+    readonly property var slot: presetIndex >= 0 ? presets[presetIndex] : slots[slotIndex]
 
     function selectSlot(i) {
-        if (erasing) eraserIndex = i
-        else brushIndex = i
+        if (erasing) {
+            eraserIndex = i
+            eraserPreset = -1
+        } else {
+            brushIndex = i
+            brushPreset = -1
+        }
     }
+    function selectPreset(i) {
+        if (erasing) eraserPreset = i
+        else brushPreset = i
+    }
+    // Changes the brush in use: a slot's change is saved, a preset's is not.
     function updateSlot(changes) {
+        if (presetIndex >= 0) {
+            const list = presets.slice()
+            list[presetIndex] = Object.assign({}, list[presetIndex], changes)
+            if (erasing) eraserPresets = list
+            else brushPresets = list
+            return
+        }
         const list = slots.slice()
         list[slotIndex] = Object.assign({}, list[slotIndex], changes)
         if (erasing) eraserSlots = list
@@ -245,6 +273,10 @@ ApplicationWindow {
         eraserSlots = Presets.erasers.slice()
         brushIndex = 0
         eraserIndex = 0
+        brushPresets = Presets.presets.slice()
+        eraserPresets = Presets.presets.slice()
+        brushPreset = -1
+        eraserPreset = -1
         settings.brushes = ""
         settings.erasers = ""
     }

@@ -5,7 +5,6 @@
 import QtQuick
 import "theme.js" as T
 import "icons.js" as Icons
-import "presets.js" as Presets
 import "numbers.js" as Numbers
 
 // Brushes and erasers: six slots each. Compact: slots plus size and
@@ -210,21 +209,28 @@ KPanel {
             padding: 12
             spacing: 6
             Repeater {
-                model: Presets.presets
-                delegate: Item {
+                model: app.presets
+                delegate: Rectangle {
                     id: preset
                     required property var modelData
+                    required property int index
+                    readonly property bool selected: index === app.presetIndex
                     width: 110
                     height: 40
+                    radius: 3
+                    color: selected ? T.selectedFill : T.panel
+                    border.color: T.accent
+                    border.width: selected ? 1.5 : 0
                     Image {
                         anchors.fill: parent
-                        source: panel.expanded ? app.previewUrl(preset.modelData, app.erasing, T.panel) : ""
+                        anchors.margins: 2
+                        source: panel.expanded ? app.previewUrl(preset.modelData, app.erasing, preset.color) : ""
                         sourceSize: Qt.size(width, height)
                         asynchronous: true
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: app.updateSlot(Object.assign({}, preset.modelData))
+                        onClicked: app.selectPreset(preset.index)
                     }
                 }
             }
